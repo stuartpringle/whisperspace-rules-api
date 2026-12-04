@@ -1,7 +1,7 @@
 {
   "description": "Whisperspace TTRPG rules, one file per chapter. Each chapter file holds that chapter's nested sections (title, content blocks, sections) exactly as in rules.json.",
   "version": "0.2.0",
-  "updatedAt": "2026-12-04T06:30:41.455Z",
+  "updatedAt": "2026-12-04T07:00:26.800Z",
   "fullRulebook": "https://rules-api.whisperspace.com/rules-api/latest/rules.json",
   "chapters": [
     {
@@ -45,18 +45,18 @@
       "slug": "combat",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/combat.json",
       "docsUrl": "https://docs.whisperspace.com/combat/",
-      "bytes": 44778,
-      "sha256": "0b48b40128f37d04e4fbc2d22e633caa33f7f104656637e7cfb89f5d0d8abfa6",
-      "updatedAt": "2026-10-29T01:57:24.000Z"
+      "bytes": 44975,
+      "sha256": "4240711e4f29ab7d4b9d654623b3e64226d4180afb5366792ca57e92fb382498",
+      "updatedAt": "2026-12-04T06:58:21.490Z"
     },
     {
       "title": "Conditions",
       "slug": "conditions",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/conditions.json",
       "docsUrl": "https://docs.whisperspace.com/conditions/",
-      "bytes": 9759,
-      "sha256": "19f69bfd64df97b6d4dbb5f64d1035d3074a36708ee453ba80e82673bf1ca506",
-      "updatedAt": "2026-09-11T03:26:08.000Z"
+      "bytes": 9842,
+      "sha256": "0a6ae905ce78075dad4d01c2e66571842f98be625474ea357edbf14a881cd2fa",
+      "updatedAt": "2026-12-04T06:54:41.731Z"
     },
     {
       "title": "Core Game Principles",
@@ -99,18 +99,18 @@
       "slug": "empaths",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/empaths.json",
       "docsUrl": "https://docs.whisperspace.com/empaths/",
-      "bytes": 13527,
-      "sha256": "a70a4cd8eb06410f8cdfb57a7c33dcad05b51a886ed5c1074776dc06f408401b",
-      "updatedAt": "2026-08-26T00:42:34.000Z"
+      "bytes": 13607,
+      "sha256": "9e4b484290b294c7fa69f8a62a3df15297676f5c819281e296f6fb0891f863cf",
+      "updatedAt": "2026-12-04T06:58:21.490Z"
     },
     {
       "title": "Enemy NPCs, Villains, and Monsters",
       "slug": "enemy-npcs-villains-and-monsters",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/enemy-npcs-villains-and-monsters.json",
       "docsUrl": "https://docs.whisperspace.com/enemy-npcs-villains-and-monsters/",
-      "bytes": 43057,
-      "sha256": "2dd490b3567f5ab9170a76c85efdc5497064a2f62ebf442f3efa38780f602cd9",
-      "updatedAt": "2026-12-04T06:30:41.455Z"
+      "bytes": 44134,
+      "sha256": "0273cbf116f60468c10ef42e4ecf5b3b8c66ce2bd42a08debb15b81896aca513",
+      "updatedAt": "2026-12-04T07:00:26.800Z"
     },
     {
       "title": "Environments",
@@ -126,9 +126,9 @@
       "slug": "equipment-gear",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/equipment-gear.json",
       "docsUrl": "https://docs.whisperspace.com/equipment-gear/",
-      "bytes": 57341,
-      "sha256": "a8c4873c18283137f99a907a778835418bac43ba67d3c72c2426d4e754f51e9e",
-      "updatedAt": "2026-10-29T01:57:24.000Z"
+      "bytes": 57381,
+      "sha256": "c3bedbcc3b24836b6bec2721bb8ce892af2f6c68de96ddc6b49f324f62bc7cb9",
+      "updatedAt": "2026-12-04T06:58:21.490Z"
     },
     {
       "title": "Exploration",
@@ -171,9 +171,9 @@
       "slug": "nanomancy",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/nanomancy.json",
       "docsUrl": "https://docs.whisperspace.com/nanomancy/",
-      "bytes": 19377,
-      "sha256": "dff447534e0ab946a8f0e9c5fe80e99fb935282369e6f7adc644ece9ada9c19f",
-      "updatedAt": "2026-08-26T00:42:34.000Z"
+      "bytes": 19418,
+      "sha256": "cfe937e46792469016e33b68b4bd8f4546707beea692584424d46ddee920580b",
+      "updatedAt": "2026-12-04T06:58:21.490Z"
     },
     {
       "title": "Resting",
@@ -217,8 +217,8 @@
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/starships.json",
       "docsUrl": "https://docs.whisperspace.com/starships/",
       "bytes": 28914,
-      "sha256": "f97fce99ed61479b7d545f88e44f7c84a2a6e40edd4b3369e990511f8b20ce9a",
-      "updatedAt": "2026-12-04T06:30:41.455Z"
+      "sha256": "0b1616e526fc66e875046d3d71554f06b0ce330489fe3336e8dc8c5bffe905f2",
+      "updatedAt": "2026-12-04T07:00:26.800Z"
     },
     {
       "title": "Stealth",
@@ -243,9 +243,9 @@
       "slug": "table-of-contents",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/table-of-contents.json",
       "docsUrl": "https://docs.whisperspace.com/table-of-contents/",
-      "bytes": 17959,
-      "sha256": "22787978bb6a2f00b833b5afdda266b1f93e9cbf9bae2bcebcdb2efc9aba3012",
-      "updatedAt": "2026-09-04T04:45:50.000Z"
+      "bytes": 17961,
+      "sha256": "ecdd7fb2c8f30388cd96608f45c31d00cbb785b1168e72b65ca62e2063e72140",
+      "updatedAt": "2026-12-04T06:54:41.731Z"
     },
     {
       "title": "The World",

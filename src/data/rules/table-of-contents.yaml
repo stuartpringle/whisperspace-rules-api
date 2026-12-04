@@ -403,7 +403,7 @@ content:
   spans:
   - style: link_underline
     text: Blinded 50
-    href: conditions.yaml#blinded
+    href: conditions.yaml#blinded-x
 - type: paragraph
   text: Bleeding (X) 50
   spans:

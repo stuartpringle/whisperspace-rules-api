@@ -918,15 +918,8 @@ sections:
         - text: 'You prepare to assist an ally with a skill check.
 
             Choose a specific skill your ally is about to use and describe how you
-            will help them with that skill check.
-
-            You must have at least 1 rank in the skill being aided. Only one character
-            may Aid a check. Aid cannot be used on attacks, reactions, or checks made
-            to resist an effect. GM discretion is encouraged to determine whether
-            a task can benefit from the proposed assistance.'
-          spans:
-          - style: bold
-            text: at least 1 rank
+            will help them with that skill check.'
+          spans: []
           blocks:
           - type: list
             ordered: false
@@ -940,18 +933,23 @@ sections:
               spans:
               - style: bold
                 text: +1 bonus die
+          - type: paragraph
+            text: You must have at least 1 rank in the skill being aided. Only one
+              character may Aid a check. Aid cannot be used on attacks, reactions,
+              or checks made to resist an effect. GM discretion is encouraged to determine
+              whether a task can benefit from the proposed assistance.
+            spans:
+            - style: bold
+              text: at least 1 rank
       - - text: Suppressing Fire
           spans: []
         - text: 1 action
           spans: []
-        - text: 'Choose a direction or a location within your weapon’s range, then
+        - text: Choose a direction or a location within your weapon’s range, then
             spend 1 ammo. Until the start of your next turn, the first time each enemy
             you can see enters or moves from that direction or location, they must
             make a Cool Under Fire (DC4 + ammo used) check. This effect occurs once
             per ammo spent, up to a maximum of three times.
-
-
-            Suppressing fire may only be used with a ranged weapon.'
           spans:
           - style: bold
             text: Cool Under Fire (DC4 + ammo used)
@@ -978,6 +976,9 @@ sections:
               spans:
               - style: bold
                 text: Extreme failure
+          - type: paragraph
+            text: Suppressing fire may only be used with a ranged weapon.
+            spans: []
       - - text: Hack an interface or enemy
           spans: []
         - text: 2 action
@@ -992,13 +993,10 @@ sections:
           spans: []
         - text: 1 action
           spans: []
-        - text: 'Attempt to demoralize or frighten an enemy. Roll Bearing, Persuade,
+        - text: Attempt to demoralize or frighten an enemy. Roll Bearing, Persuade,
             or Subterfuge (DC 12 - enemy’s stress level). Gain a bonus die to this
             roll if the enemy was injured within the last round, another enemy was
             killed during combat, or the enemy is outnumbered.
-
-            Using Intimidate for a second time during a round uses 2 actions instead
-            of 1.'
           spans:
           - style: bold
             text: Bearing
@@ -1027,6 +1025,10 @@ sections:
               - style: link_underline
                 text: Demoralized (1)
                 href: conditions.yaml#demoralized-x
+          - type: paragraph
+            text: Using Intimidate for a second time during a round uses 2 actions
+              instead of 1.
+            spans: []
       - - text: Hold Action
           spans: []
         - text: 1 action
@@ -1041,10 +1043,8 @@ sections:
           spans: []
         - text: 1 action
           spans: []
-        - text: 'Co-ordinate with teammates. Choose any number of allies within Near
+        - text: Co-ordinate with teammates. Choose any number of allies within Near
             range; roll Tactics (DC4 + 3 per ally).
-
-            A character may benefit from Teamwork no more than once per round.'
           spans:
           - style: bold
             text: Tactics (DC4 + 3 per ally)
@@ -1065,6 +1065,9 @@ sections:
               spans:
               - style: bold
                 text: Success
+          - type: paragraph
+            text: A character may benefit from Teamwork no more than once per round.
+            spans: []
       - - text: Pick Up/Grab
           spans: []
         - text: 1 action
@@ -1080,11 +1083,8 @@ sections:
           spans: []
         - text: 2 actions
           spans: []
-        - text: 'Make an attack as normal against a character within Melee range who
+        - text: Make an attack as normal against a character within Melee range who
             is Dying, Unconscious, or otherwise completely helpless (GM discretion).
-
-            After a successful Execute action, make a Composure (DC6 + your Empathy)
-            check.'
           spans:
           - style: bold
             text: Dying
@@ -1092,8 +1092,6 @@ sections:
             text: Unconscious
           - style: bold
             text: completely helpless
-          - style: bold
-            text: Composure (DC6 + your Empathy)
           blocks:
           - type: list
             ordered: false
@@ -1106,6 +1104,12 @@ sections:
               spans:
               - style: bold
                 text: Failure
+          - type: paragraph
+            text: After a successful Execute action, make a Composure (DC6 + your
+              Empathy) check.
+            spans:
+            - style: bold
+              text: Composure (DC6 + your Empathy)
           - type: list
             ordered: false
             items:

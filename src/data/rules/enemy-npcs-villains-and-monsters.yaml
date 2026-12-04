@@ -1204,10 +1204,10 @@ sections:
             spans: []
         - - text: '6'
             spans: []
-          - text: Out of Step
+          - text: Out of Place
             spans:
             - style: bold
-              text: Out of Step
+              text: Out of Place
           - text: Can sometimes be seen in multiple places at once, though claims
               to have no memory of having been there. In rare instances, this may
               be observed across vast distances, like on two different planets.
@@ -1297,7 +1297,7 @@ sections:
               text: The Repeating Moment
           - text: 2 actions. Choose a creature within Near range that can perceive
               the Whisper-Touched. It must make a Willpower (DC8) check. On failure,
-              it must repeat the last action it took, if possible.
+              it must use its next action to repeat the last action it took, if possible.
             spans:
             - style: bold
               text: 2 actions.
@@ -1377,7 +1377,7 @@ sections:
           per encounter.
         spans: []
       - type: paragraph
-        text: Roll 1d8 or choose.
+        text: Roll 1d10 or choose.
         spans: []
       - type: table
         rows:
@@ -1399,11 +1399,9 @@ sections:
             spans:
             - style: bold
               text: Visions of the Void (X)
-          - text: '2 actions. Force a creature within Near range that can see or hear
+          - text: 2 actions. Force a creature within Near range that can see or hear
               the Whisper-Touched to experience the absolute, chilling nothingness
-              within Whisperspace. The target makes a Willpower (DC7 + [X * 2]) check.
-
-              All effects of Visions of the Void end upon the caster’s incapacitation.'
+              within Whisperspace. The target makes a Willpower (DC5 + [X * 2]) check.
             spans:
             - style: bold
               text: 2 actions.
@@ -1415,15 +1413,18 @@ sections:
                 spans:
                 - style: bold
                   text: 'Success:'
-              - text: 'Failure: Gain +X stress and the Blinded (X) condition.'
+              - text: 'Failure: Gain +X stress and the Blinded condition for X rounds.'
                 spans:
                 - style: bold
                   text: 'Failure:'
-              - text: 'Extreme Failure: Gain +X stress, Blinded (X), and Bleeding
-                  2 as blood pours from eyes, nose, and mouth.'
+              - text: 'Extreme Failure: Gain +X stress, Blinded for X rounds, and
+                  Bleeding (2) for 2 rounds as blood pours from eyes, nose, and mouth.'
                 spans:
                 - style: bold
                   text: 'Extreme Failure:'
+            - type: paragraph
+              text: All effects of Visions of the Void end upon the caster’s incapacitation.
+              spans: []
         - - text: '2'
             spans: []
           - text: Invisible Grip
@@ -1480,7 +1481,7 @@ sections:
               text: Echo Strike
           - text: 1 reaction. Immediately after successfully hitting with a melee
               attack, the Whisper-Touched may make an additional melee attack against
-              a different creature within Near range, using the normal successive-attack
+              a different creature within Melee range, using the normal successive-attack
               penalties. This additional attack deals unmitigated damage.
             spans:
             - style: bold
@@ -1515,7 +1516,7 @@ sections:
             - style: bold
               text: Unsettling Presence (X)
           - text: Every enemy that comes within Near range or begins its turn within
-              Near range must make a Willpower (DC 8 + X) check.
+              Near range must make a Willpower (DC 6 + X) check.
             spans: []
             blocks:
             - type: list
@@ -1526,11 +1527,11 @@ sections:
                 spans:
                 - style: bold
                   text: 'Extreme Success:'
-              - text: 'Success: Suffer +1 stress.'
+              - text: 'Success: Suffer 1 stress.'
                 spans:
                 - style: bold
                   text: 'Success:'
-              - text: 'Failure: Suffer X stress.'
+              - text: 'Failure: Suffer X stress and become Frightened (1).'
                 spans:
                 - style: bold
                   text: 'Failure:'
@@ -1544,20 +1545,63 @@ sections:
             spans:
             - style: bold
               text: Dream Eater (X)
-          - text: '1 action. Target one living creature within Medium range. Whisper-Touched
-              are immune. Target must make a Composure check (DC 6 + X). On a failure,
-              target becomes Unconscious. On extreme failure, target also gains Bleeding
-              (X).
+          - text: 'X actions. Target one living creature within Medium range. Whisper-Touched
+              are immune. Target must make a Composure check (DC 6 + X).
 
-              Dream Eater (2): In addition, target gains Sluggish (X) after regaining
-              consciousness.
-
-              Dream Eater (3): Action cost increases to 2. DC increases by 2. Every
-              round the target remains unconscious, heal 2 light wounds. Additionally,
-              the target can no longer dream.'
+              Dream Eater (1)'
             spans:
             - style: bold
-              text: 1 action.
+              text: X actions.
+            - style: bold
+              text: Dream Eater (1)
+            blocks:
+            - type: list
+              ordered: false
+              items:
+              - text: Target gains Sluggish (1).
+                spans: []
+            - type: paragraph
+              text: 'Dream Eater (2):'
+              spans:
+              - style: bold
+                text: Dream Eater (2)
+            - type: list
+              ordered: false
+              items:
+              - text: Target becomes Unconscious for X rounds. After waking, target
+                  gains Sluggish (X).
+                spans: []
+              - text: Target may not dream for 2 days.
+                spans: []
+            - type: paragraph
+              text: 'Dream Eater (3):'
+              spans:
+              - style: bold
+                text: Dream Eater (3)
+            - type: list
+              ordered: false
+              items:
+              - text: DC increases by 2.
+                spans:
+                - style: bold
+                  text: DC increases
+              - text: Target becomes Unconscious for X rounds. After waking, target
+                  gains Sluggish (X).
+                spans: []
+              - text: While enemies are unconscious due to Dream Eater, you heal +1
+                  light wound per unconscious enemy at the start of your turn.
+                spans:
+                - style: bold
+                  text: heal +1 light wound
+              - text: As a reaction, you may choose to allow all unconscious enemies
+                  to awaken, and gain +4 light and/or moderate wounds.
+                spans:
+                - style: bold
+                  text: As a reaction
+              - text: Target may not dream for 3 days. At the end of that time, target
+                  may make a MENT check (DC 8). On a failure, the inability to dream
+                  .
+                spans: []
       sections: []
     - title: Behaviour and Tactics
       slug: behaviour-and-tactics

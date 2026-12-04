@@ -504,17 +504,12 @@ sections:
           spans: []
         - text: '2'
           spans: []
-        - text: 'Impose Blinded on target creature for rounds equal to ND + 1. While
+        - text: Impose Blinded on target creature for rounds equal to ND + 1. While
             affected, target gains +1 stress at the end of each of their turns.
-
-            Target may attempt a Willpower or Composure (DC6 + ND) check at the end
-            of each of their turns to end the effect early.'
           spans:
           - style: link_bold_underline
             text: Blinded
-            href: conditions.yaml#blinded
-          - style: bold
-            text: Willpower or Composure (DC6 + ND)
+            href: conditions.yaml#blinded-x
           blocks:
           - type: list
             ordered: false
@@ -524,6 +519,12 @@ sections:
               spans:
               - style: bold
                 text: Extreme success
+          - type: paragraph
+            text: Target may attempt a Willpower or Composure (DC6 + ND) check at
+              the end of each of their turns to end the effect early.
+            spans:
+            - style: bold
+              text: Willpower or Composure (DC6 + ND)
       - - text: Macabre Puppeteering
           spans: []
         - text: '12'

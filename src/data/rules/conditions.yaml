@@ -201,8 +201,8 @@ sections:
       - text: Unable to move at all. This includes reactions such as Dive for Cover.
         spans: []
     sections: []
-  - title: Blinded
-    slug: blinded
+  - title: Blinded (X)
+    slug: blinded-x
     level: 3
     content:
     - type: list
@@ -210,6 +210,8 @@ sections:
       items:
       - text: Disadvantage to all attack rolls, Dodge or Parry rolls, and any roll
           that involves sight.
+        spans: []
+      - text: Lasts X rounds (minimum 1) unless otherwise specified.
         spans: []
     sections: []
   - title: Bleeding (X)

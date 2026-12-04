@@ -185,10 +185,7 @@ sections:
         spans: []
       - text: '2'
         spans: []
-      - text: 'Form an Empathic Bond with target. When you have an Empathic Bond:
-
-          You may have no more than one Empathic Bond at a time. You may dismiss an
-          Empathic Bond by using 1 action. This ability cannot be Heightened.'
+      - text: 'Form an Empathic Bond with target. When you have an Empathic Bond:'
         spans:
         - style: bold
           text: Empathic Bond
@@ -220,6 +217,10 @@ sections:
               text: half of that stress (rounded up)
             - style: bold
               text: it takes the remainder.
+        - type: paragraph
+          text: You may have no more than one Empathic Bond at a time. You may dismiss
+            an Empathic Bond by using 1 action. This ability cannot be Heightened.
+          spans: []
     - - text: Sense Violence
         spans: []
       - text: '-'
@@ -458,9 +459,7 @@ sections:
         spans: []
       - text: 1-2
         spans: []
-      - text: 'Until the start of your next turn, choose one per action spent:
-
-          You immediately gain 1 stress per action spent when using this ability.'
+      - text: 'Until the start of your next turn, choose one per action spent:'
         spans: []
         blocks:
         - type: list
@@ -474,6 +473,9 @@ sections:
             spans:
             - style: bold
               text: Composure
+        - type: paragraph
+          text: You immediately gain 1 stress per action spent when using this ability.
+          spans: []
         - type: list
           ordered: false
           items:

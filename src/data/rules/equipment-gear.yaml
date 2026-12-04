@@ -1590,9 +1590,7 @@ sections:
         spans: []
       - text: '3'
         spans: []
-      - text: 'When you would take a Moderate or Heavy wound, roll Cybernetics (DC8).
-
-          This effect may only trigger once per instance of damage.'
+      - text: When you would take a Moderate or Heavy wound, roll Cybernetics (DC8).
         spans:
         - style: bold
           text: Cybernetics (DC8)
@@ -1612,6 +1610,9 @@ sections:
             spans:
             - style: bold
               text: Failure
+        - type: paragraph
+          text: This effect may only trigger once per instance of damage.
+          spans: []
       - text: '4'
         spans: []
       - text: '-'

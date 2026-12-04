@@ -5794,13 +5794,8 @@
                       "spans": []
                     },
                     {
-                      "text": "You prepare to assist an ally with a skill check.\nChoose a specific skill your ally is about to use and describe how you will help them with that skill check.\nYou must have at least 1 rank in the skill being aided. Only one character may Aid a check. Aid cannot be used on attacks, reactions, or checks made to resist an effect. GM discretion is encouraged to determine whether a task can benefit from the proposed assistance.",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "at least 1 rank"
-                        }
-                      ],
+                      "text": "You prepare to assist an ally with a skill check.\nChoose a specific skill your ally is about to use and describe how you will help them with that skill check.",
+                      "spans": [],
                       "blocks": [
                         {
                           "type": "list",
@@ -5825,6 +5820,16 @@
                               ]
                             }
                           ]
+                        },
+                        {
+                          "type": "paragraph",
+                          "text": "You must have at least 1 rank in the skill being aided. Only one character may Aid a check. Aid cannot be used on attacks, reactions, or checks made to resist an effect. GM discretion is encouraged to determine whether a task can benefit from the proposed assistance.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "at least 1 rank"
+                            }
+                          ]
                         }
                       ]
                     }
@@ -5839,7 +5844,7 @@
                       "spans": []
                     },
                     {
-                      "text": "Choose a direction or a location within your weapon’s range, then spend 1 ammo. Until the start of your next turn, the first time each enemy you can see enters or moves from that direction or location, they must make a Cool Under Fire (DC4 + ammo used) check. This effect occurs once per ammo spent, up to a maximum of three times.\n\nSuppressing fire may only be used with a ranged weapon.",
+                      "text": "Choose a direction or a location within your weapon’s range, then spend 1 ammo. Until the start of your next turn, the first time each enemy you can see enters or moves from that direction or location, they must make a Cool Under Fire (DC4 + ammo used) check. This effect occurs once per ammo spent, up to a maximum of three times.",
                       "spans": [
                         {
                           "style": "bold",
@@ -5892,6 +5897,11 @@
                               ]
                             }
                           ]
+                        },
+                        {
+                          "type": "paragraph",
+                          "text": "Suppressing fire may only be used with a ranged weapon.",
+                          "spans": []
                         }
                       ]
                     }
@@ -5926,7 +5936,7 @@
                       "spans": []
                     },
                     {
-                      "text": "Attempt to demoralize or frighten an enemy. Roll Bearing, Persuade, or Subterfuge (DC 12 - enemy’s stress level). Gain a bonus die to this roll if the enemy was injured within the last round, another enemy was killed during combat, or the enemy is outnumbered.\nUsing Intimidate for a second time during a round uses 2 actions instead of 1.",
+                      "text": "Attempt to demoralize or frighten an enemy. Roll Bearing, Persuade, or Subterfuge (DC 12 - enemy’s stress level). Gain a bonus die to this roll if the enemy was injured within the last round, another enemy was killed during combat, or the enemy is outnumbered.",
                       "spans": [
                         {
                           "style": "bold",
@@ -5980,6 +5990,11 @@
                               ]
                             }
                           ]
+                        },
+                        {
+                          "type": "paragraph",
+                          "text": "Using Intimidate for a second time during a round uses 2 actions instead of 1.",
+                          "spans": []
                         }
                       ]
                     }
@@ -6008,7 +6023,7 @@
                       "spans": []
                     },
                     {
-                      "text": "Co-ordinate with teammates. Choose any number of allies within Near range; roll Tactics (DC4 + 3 per ally).\nA character may benefit from Teamwork no more than once per round.",
+                      "text": "Co-ordinate with teammates. Choose any number of allies within Near range; roll Tactics (DC4 + 3 per ally).",
                       "spans": [
                         {
                           "style": "bold",
@@ -6045,6 +6060,11 @@
                               ]
                             }
                           ]
+                        },
+                        {
+                          "type": "paragraph",
+                          "text": "A character may benefit from Teamwork no more than once per round.",
+                          "spans": []
                         }
                       ]
                     }
@@ -6078,7 +6098,7 @@
                       "spans": []
                     },
                     {
-                      "text": "Make an attack as normal against a character within Melee range who is Dying, Unconscious, or otherwise completely helpless (GM discretion).\nAfter a successful Execute action, make a Composure (DC6 + your Empathy) check.",
+                      "text": "Make an attack as normal against a character within Melee range who is Dying, Unconscious, or otherwise completely helpless (GM discretion).",
                       "spans": [
                         {
                           "style": "bold",
@@ -6091,10 +6111,6 @@
                         {
                           "style": "bold",
                           "text": "completely helpless"
-                        },
-                        {
-                          "style": "bold",
-                          "text": "Composure (DC6 + your Empathy)"
                         }
                       ],
                       "blocks": [
@@ -6119,6 +6135,16 @@
                                   "text": "Failure"
                                 }
                               ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "paragraph",
+                          "text": "After a successful Execute action, make a Composure (DC6 + your Empathy) check.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Composure (DC6 + your Empathy)"
                             }
                           ]
                         },
@@ -7235,8 +7261,8 @@
             "sections": []
           },
           {
-            "title": "Blinded",
-            "slug": "blinded",
+            "title": "Blinded (X)",
+            "slug": "blinded-x",
             "level": 3,
             "content": [
               {
@@ -7245,6 +7271,10 @@
                 "items": [
                   {
                     "text": "Disadvantage to all attack rolls, Dodge or Parry rolls, and any roll that involves sight.",
+                    "spans": []
+                  },
+                  {
+                    "text": "Lasts X rounds (minimum 1) unless otherwise specified.",
                     "spans": []
                   }
                 ]
@@ -8443,7 +8473,7 @@
                   "spans": []
                 },
                 {
-                  "text": "Form an Empathic Bond with target. When you have an Empathic Bond:\nYou may have no more than one Empathic Bond at a time. You may dismiss an Empathic Bond by using 1 action. This ability cannot be Heightened.",
+                  "text": "Form an Empathic Bond with target. When you have an Empathic Bond:",
                   "spans": [
                     {
                       "style": "bold",
@@ -8499,6 +8529,11 @@
                           ]
                         }
                       ]
+                    },
+                    {
+                      "type": "paragraph",
+                      "text": "You may have no more than one Empathic Bond at a time. You may dismiss an Empathic Bond by using 1 action. This ability cannot be Heightened.",
+                      "spans": []
                     }
                   ]
                 }
@@ -9002,7 +9037,7 @@
                   "spans": []
                 },
                 {
-                  "text": "Until the start of your next turn, choose one per action spent:\nYou immediately gain 1 stress per action spent when using this ability.",
+                  "text": "Until the start of your next turn, choose one per action spent:",
                   "spans": [],
                   "blocks": [
                     {
@@ -9028,6 +9063,11 @@
                           ]
                         }
                       ]
+                    },
+                    {
+                      "type": "paragraph",
+                      "text": "You immediately gain 1 stress per action spent when using this ability.",
+                      "spans": []
                     },
                     {
                       "type": "list",
@@ -11373,11 +11413,11 @@
                           "spans": []
                         },
                         {
-                          "text": "Out of Step",
+                          "text": "Out of Place",
                           "spans": [
                             {
                               "style": "bold",
-                              "text": "Out of Step"
+                              "text": "Out of Place"
                             }
                           ]
                         },
@@ -11554,7 +11594,7 @@
                           ]
                         },
                         {
-                          "text": "2 actions. Choose a creature within Near range that can perceive the Whisper-Touched. It must make a Willpower (DC8) check. On failure, it must repeat the last action it took, if possible.",
+                          "text": "2 actions. Choose a creature within Near range that can perceive the Whisper-Touched. It must make a Willpower (DC8) check. On failure, it must use its next action to repeat the last action it took, if possible.",
                           "spans": [
                             {
                               "style": "bold",
@@ -11705,7 +11745,7 @@
                   },
                   {
                     "type": "paragraph",
-                    "text": "Roll 1d8 or choose.",
+                    "text": "Roll 1d10 or choose.",
                     "spans": []
                   },
                   {
@@ -11755,7 +11795,7 @@
                           ]
                         },
                         {
-                          "text": "2 actions. Force a creature within Near range that can see or hear the Whisper-Touched to experience the absolute, chilling nothingness within Whisperspace. The target makes a Willpower (DC7 + [X * 2]) check.\nAll effects of Visions of the Void end upon the caster’s incapacitation.",
+                          "text": "2 actions. Force a creature within Near range that can see or hear the Whisper-Touched to experience the absolute, chilling nothingness within Whisperspace. The target makes a Willpower (DC5 + [X * 2]) check.",
                           "spans": [
                             {
                               "style": "bold",
@@ -11777,7 +11817,7 @@
                                   ]
                                 },
                                 {
-                                  "text": "Failure: Gain +X stress and the Blinded (X) condition.",
+                                  "text": "Failure: Gain +X stress and the Blinded condition for X rounds.",
                                   "spans": [
                                     {
                                       "style": "bold",
@@ -11786,7 +11826,7 @@
                                   ]
                                 },
                                 {
-                                  "text": "Extreme Failure: Gain +X stress, Blinded (X), and Bleeding 2 as blood pours from eyes, nose, and mouth.",
+                                  "text": "Extreme Failure: Gain +X stress, Blinded for X rounds, and Bleeding (2) for 2 rounds as blood pours from eyes, nose, and mouth.",
                                   "spans": [
                                     {
                                       "style": "bold",
@@ -11795,6 +11835,11 @@
                                   ]
                                 }
                               ]
+                            },
+                            {
+                              "type": "paragraph",
+                              "text": "All effects of Visions of the Void end upon the caster’s incapacitation.",
+                              "spans": []
                             }
                           ]
                         }
@@ -11905,7 +11950,7 @@
                           ]
                         },
                         {
-                          "text": "1 reaction. Immediately after successfully hitting with a melee attack, the Whisper-Touched may make an additional melee attack against a different creature within Near range, using the normal successive-attack penalties. This additional attack deals unmitigated damage.",
+                          "text": "1 reaction. Immediately after successfully hitting with a melee attack, the Whisper-Touched may make an additional melee attack against a different creature within Melee range, using the normal successive-attack penalties. This additional attack deals unmitigated damage.",
                           "spans": [
                             {
                               "style": "bold",
@@ -11972,7 +12017,7 @@
                           ]
                         },
                         {
-                          "text": "Every enemy that comes within Near range or begins its turn within Near range must make a Willpower (DC 8 + X) check.",
+                          "text": "Every enemy that comes within Near range or begins its turn within Near range must make a Willpower (DC 6 + X) check.",
                           "spans": [],
                           "blocks": [
                             {
@@ -11989,7 +12034,7 @@
                                   ]
                                 },
                                 {
-                                  "text": "Success: Suffer +1 stress.",
+                                  "text": "Success: Suffer 1 stress.",
                                   "spans": [
                                     {
                                       "style": "bold",
@@ -11998,7 +12043,7 @@
                                   ]
                                 },
                                 {
-                                  "text": "Failure: Suffer X stress.",
+                                  "text": "Failure: Suffer X stress and become Frightened (1).",
                                   "spans": [
                                     {
                                       "style": "bold",
@@ -12035,11 +12080,102 @@
                           ]
                         },
                         {
-                          "text": "1 action. Target one living creature within Medium range. Whisper-Touched are immune. Target must make a Composure check (DC 6 + X). On a failure, target becomes Unconscious. On extreme failure, target also gains Bleeding (X).\nDream Eater (2): In addition, target gains Sluggish (X) after regaining consciousness.\nDream Eater (3): Action cost increases to 2. DC increases by 2. Every round the target remains unconscious, heal 2 light wounds. Additionally, the target can no longer dream.",
+                          "text": "X actions. Target one living creature within Medium range. Whisper-Touched are immune. Target must make a Composure check (DC 6 + X).\nDream Eater (1)",
                           "spans": [
                             {
                               "style": "bold",
-                              "text": "1 action."
+                              "text": "X actions."
+                            },
+                            {
+                              "style": "bold",
+                              "text": "Dream Eater (1)"
+                            }
+                          ],
+                          "blocks": [
+                            {
+                              "type": "list",
+                              "ordered": false,
+                              "items": [
+                                {
+                                  "text": "Target gains Sluggish (1).",
+                                  "spans": []
+                                }
+                              ]
+                            },
+                            {
+                              "type": "paragraph",
+                              "text": "Dream Eater (2):",
+                              "spans": [
+                                {
+                                  "style": "bold",
+                                  "text": "Dream Eater (2)"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "list",
+                              "ordered": false,
+                              "items": [
+                                {
+                                  "text": "Target becomes Unconscious for X rounds. After waking, target gains Sluggish (X).",
+                                  "spans": []
+                                },
+                                {
+                                  "text": "Target may not dream for 2 days.",
+                                  "spans": []
+                                }
+                              ]
+                            },
+                            {
+                              "type": "paragraph",
+                              "text": "Dream Eater (3):",
+                              "spans": [
+                                {
+                                  "style": "bold",
+                                  "text": "Dream Eater (3)"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "list",
+                              "ordered": false,
+                              "items": [
+                                {
+                                  "text": "DC increases by 2.",
+                                  "spans": [
+                                    {
+                                      "style": "bold",
+                                      "text": "DC increases"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "text": "Target becomes Unconscious for X rounds. After waking, target gains Sluggish (X).",
+                                  "spans": []
+                                },
+                                {
+                                  "text": "While enemies are unconscious due to Dream Eater, you heal +1 light wound per unconscious enemy at the start of your turn.",
+                                  "spans": [
+                                    {
+                                      "style": "bold",
+                                      "text": "heal +1 light wound"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "text": "As a reaction, you may choose to allow all unconscious enemies to awaken, and gain +4 light and/or moderate wounds.",
+                                  "spans": [
+                                    {
+                                      "style": "bold",
+                                      "text": "As a reaction"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "text": "Target may not dream for 3 days. At the end of that time, target may make a MENT check (DC 8). On a failure, the inability to dream .",
+                                  "spans": []
+                                }
+                              ]
                             }
                           ]
                         }
@@ -15313,7 +15449,7 @@
                   "spans": []
                 },
                 {
-                  "text": "When you would take a Moderate or Heavy wound, roll Cybernetics (DC8).\nThis effect may only trigger once per instance of damage.",
+                  "text": "When you would take a Moderate or Heavy wound, roll Cybernetics (DC8).",
                   "spans": [
                     {
                       "style": "bold",
@@ -15348,6 +15484,11 @@
                           ]
                         }
                       ]
+                    },
+                    {
+                      "type": "paragraph",
+                      "text": "This effect may only trigger once per instance of damage.",
+                      "spans": []
                     }
                   ]
                 },
@@ -19167,16 +19308,12 @@
                       "spans": []
                     },
                     {
-                      "text": "Impose Blinded on target creature for rounds equal to ND + 1. While affected, target gains +1 stress at the end of each of their turns.\nTarget may attempt a Willpower or Composure (DC6 + ND) check at the end of each of their turns to end the effect early.",
+                      "text": "Impose Blinded on target creature for rounds equal to ND + 1. While affected, target gains +1 stress at the end of each of their turns.",
                       "spans": [
                         {
                           "style": "link_bold_underline",
                           "text": "Blinded",
-                          "href": "conditions.yaml#blinded"
-                        },
-                        {
-                          "style": "bold",
-                          "text": "Willpower or Composure (DC6 + ND)"
+                          "href": "conditions.yaml#blinded-x"
                         }
                       ],
                       "blocks": [
@@ -19192,6 +19329,16 @@
                                   "text": "Extreme success"
                                 }
                               ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "paragraph",
+                          "text": "Target may attempt a Willpower or Composure (DC6 + ND) check at the end of each of their turns to end the effect early.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Willpower or Composure (DC6 + ND)"
                             }
                           ]
                         }
@@ -20053,7 +20200,7 @@
               {
                 "style": "link_underline",
                 "text": "Whisperspace Prebuilt Ships",
-                "href": "https://www.google.com/url?q=https://docs.google.com/document/d/1XiRWRsOdGWYK-RYJuTo70ptH0Rf6Jq-AZNij4rZ43_o/edit?tab%3Dt.0%23heading%3Dh.athg476geqtz&sa=D&source=editors&ust=1796369431699909&usg=AOvVaw3jJkGWAVC_JnhymFt3i8dG"
+                "href": "https://www.google.com/url?q=https://docs.google.com/document/d/1XiRWRsOdGWYK-RYJuTo70ptH0Rf6Jq-AZNij4rZ43_o/edit?tab%3Dt.0%23heading%3Dh.athg476geqtz&sa=D&source=editors&ust=1796371210349320&usg=AOvVaw1SWMNaPmaKaIADcKN6fJcW"
               }
             ]
           }
@@ -24036,7 +24183,7 @@
           {
             "style": "link_underline",
             "text": "Blinded 50",
-            "href": "conditions.yaml#blinded"
+            "href": "conditions.yaml#blinded-x"
           }
         ]
       },
