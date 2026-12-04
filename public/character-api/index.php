@@ -796,7 +796,7 @@ function validate_value($value, array $schema, string $path, array &$errors): vo
     $items = $schema["items"] ?? [];
     if (is_array($items)) {
       foreach ($value as $idx => $item) {
-        validate_value($item, $items, ($path === "" ? "items" : "$path[$idx]"), $errors);
+        validate_value($item, $items, ($path === "" ? "items" : "{$path}[$idx]"), $errors);
       }
     }
     return;
