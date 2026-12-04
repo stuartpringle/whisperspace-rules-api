@@ -465,6 +465,21 @@ Responses are `{ "record": NpcRecordV1, "meta": { visibility, owned, editable, s
 
 Images only change through the image routes: `images` sent with a create/update is ignored, so records cannot point at external URLs. Files are content-addressed under `storage/npc-media/` (override with `WS_NPC_MEDIA_DIR`; gitignored, outside `dist/` so rebuilds keep them), shared between copies, and deleted once no NPC references them. Image URLs use `WS_CHARACTER_API_PUBLIC_URL` when set, otherwise the request host.
 
+#### AI-generated images (admin only)
+
+Admins can have a portrait or token drawn by Codex's image tool on the ChatGPT plan (no OpenAI API key). The API never runs the model: it queues a job (`npc_image_jobs` table, `public/character-api/npc-image-jobs.php`), and a worker on the host draws it and posts the bytes back, which then go through the same pipeline as an upload.
+
+- `POST /character-api/npcs/:id/images/portrait|token/generate` `{ "prompt": "<subject>" }` → `202 { job }`. Admin + CSRF; 20/hour/IP; one pending job per NPC and kind (`409 job_pending`). The stored prompt is the house style + the subject + per-kind framing.
+- `GET /character-api/npcs/:id/image-jobs` → `{ jobs: { portrait?, token? } }` (latest per kind; `status` queued|running|done|failed, `error`, `notBefore`). Admin.
+- `GET|PUT /character-api/npc-image-style` `{ "style": "..." }`: the house art style (`app_settings` table; empty resets to the built-in default). Admin.
+- Worker only, `Authorization: Bearer $WS_NPC_IMAGE_WORKER_KEY`: `POST /character-api/npc-image-jobs/claim`, `POST /character-api/npc-image-jobs/:id/result` (raw image body), `POST /character-api/npc-image-jobs/:id/fail` `{ error, deferSeconds? }`. A failure is retried up to 3 attempts; `deferSeconds` (plan limit) re-queues without spending one, for up to 24 hours. A job claimed but not reported for 15 minutes is re-queued.
+
+Worker: `scripts/npc-image-worker.mjs`, run by `springle`'s crontab (the user whose `codex` is logged in), every minute under `flock`; each run polls for about 55 seconds. It runs `codex exec --ephemeral --ignore-user-config -s workspace-write` in an empty temp folder, without API keys in its environment (the same approach as the discord-transcribe-bot's `scribe/imagegen/codex.py`). About 45 seconds and 9k plan tokens per image. It reads `WS_NPC_IMAGE_WORKER_KEY` (and optionally `WS_NPC_IMAGE_API_URL`) from `rules-api/.env`; the API reads the same key. `--once` handles at most one job, for testing.
+
+```
+* * * * * cd /hdd/sites/whisperspace/rules-api && PATH=$HOME/.asdf/shims:/usr/local/bin:/usr/bin:/bin flock -n /tmp/ws-npc-image-worker.lock node scripts/npc-image-worker.mjs >> storage/npc-image-worker.log 2>&1 # whisperspace npc image worker
+```
+
 Regression test: `node scripts/test-npcs.mjs` (also run by the root `rules:publish` via `scripts/test-character-auth.sh`).
 
 ## Codex Audit Guardrails

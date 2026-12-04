@@ -14,6 +14,8 @@ declare(strict_types=1);
 // Image files are content-addressed and shared between copies; a file is
 // removed only once no NPC references it.
 
+require_once __DIR__ . "/npc-image-jobs.php";
+
 const NPC_VISIBILITIES = ["private", "public", "official"];
 // Below php-fpm post_max_size (8M), which would otherwise drop the body silently.
 const NPC_IMAGE_MAX_BYTES = 7 * 1024 * 1024;
@@ -412,7 +414,8 @@ function npc_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
   npc_respond(201, $row, $user, $hasValidApiKey);
 }
 
-function npc_set_image(PDO $pdo, array $row, string $kind, ?string $bytes, ?array $user, bool $hasValidApiKey): void {
+/** Store (or with null bytes, remove) one image of an NPC; returns the updated row. */
+function npc_apply_image(PDO $pdo, array $row, string $kind, ?string $bytes): array {
   $record = npc_decode($row);
   $previous = npc_media_file_from_url($record["images"][$kind] ?? null);
   $images = is_array($record["images"] ?? null) ? $record["images"] : [];
@@ -427,7 +430,11 @@ function npc_set_image(PDO $pdo, array $row, string $kind, ?string $bytes, ?arra
   $record["updatedAt"] = gmdate("c");
   $updated = npc_write($pdo, $record, ["visibility" => $row["visibility"]], false);
   if ($previous !== null) npc_cleanup_media($pdo, [$previous]);
-  npc_respond(200, $updated, $user, $hasValidApiKey);
+  return $updated;
+}
+
+function npc_set_image(PDO $pdo, array $row, string $kind, ?string $bytes, ?array $user, bool $hasValidApiKey): void {
+  npc_respond(200, npc_apply_image($pdo, $row, $kind, $bytes), $user, $hasValidApiKey);
 }
 
 function require_csrf_unless_api_key(bool $hasValidApiKey): void {
@@ -475,6 +482,17 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     if ($method !== "POST") respond_error(405, "method_not_allowed");
     require_csrf();
     npc_copy($pdo, $row, $hasValidApiKey);
+  }
+
+  if ($action === "images" && count($tail) === 5 && $tail[4] === "generate" && array_key_exists($tail[3], NPC_IMAGE_KINDS)) {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    npc_image_generate($pdo, $row, $tail[3], $hasValidApiKey);
+  }
+
+  if ($action === "image-jobs" && count($tail) === 3) {
+    if ($method !== "GET") respond_error(405, "method_not_allowed");
+    require_admin($pdo, $hasValidApiKey);
+    respond(200, ["jobs" => npc_image_jobs_latest($pdo, $row["id"])]);
   }
 
   if ($action === "images" && count($tail) === 4 && array_key_exists($tail[3], NPC_IMAGE_KINDS)) {

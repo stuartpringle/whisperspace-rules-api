@@ -421,6 +421,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_password_resets_table($pdo);
   ensure_oauth_accounts_table($pdo);
   ensure_npcs_table($pdo);
+  ensure_npc_image_tables($pdo);
 }
 
 function column_exists(PDO $pdo, string $table, string $column): bool {
@@ -2139,6 +2140,11 @@ if (count($tail) === 0) {
       "POST /character-api/npcs/:id/copy",
       "POST /character-api/npcs/:id/images/portrait|token",
       "DELETE /character-api/npcs/:id/images/portrait|token",
+      "POST /character-api/npcs/:id/images/portrait|token/generate (admin)",
+      "GET /character-api/npcs/:id/image-jobs (admin)",
+      "GET|PUT /character-api/npc-image-style (admin)",
+      "POST /character-api/npc-image-jobs/claim (image worker key)",
+      "POST /character-api/npc-image-jobs/:id/result|fail (image worker key)",
       "GET /character-api/npc-media/:file",
     ],
   ]);
@@ -2175,6 +2181,14 @@ if ($tail[0] === "npc-schema.json") {
 
 if ($tail[0] === "npcs") {
   handle_npcs($pdo, $tail, $hasValidApiKey);
+}
+
+if ($tail[0] === "npc-image-style" && count($tail) === 1) {
+  handle_npc_image_style($pdo, $hasValidApiKey);
+}
+
+if ($tail[0] === "npc-image-jobs") {
+  handle_npc_image_jobs($pdo, $tail);
 }
 
 if ($tail[0] === "auth") {

@@ -19,9 +19,17 @@ const mediaDir = join(work, "media");
 const port = 20000 + Math.floor(Math.random() * 20000);
 const base = `http://127.0.0.1:${port}/character-api`;
 const apiKey = process.env.WS_CHARACTER_API_KEY || "";
+// index.php loads rules-api/.env over the process env, so use its worker key when it has one.
+const envFileKey = (() => {
+  try {
+    const m = readFileSync(join(ROOT, ".env"), "utf8").match(/^WS_NPC_IMAGE_WORKER_KEY=["']?([^"'\n]+)/m);
+    return m ? m[1].trim() : "";
+  } catch { return ""; }
+})();
+const workerKey = envFileKey || "test-worker-key";
 
 const server = spawn(PHP, ["-S", `127.0.0.1:${port}`, "-t", join(ROOT, "public")], {
-  env: { ...process.env, WS_CHARACTER_DB_DRIVER: "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_COOKIE_DOMAIN: "", TMPDIR: work },
+  env: { ...process.env, WS_CHARACTER_DB_DRIVER: "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_COOKIE_DOMAIN: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, TMPDIR: work },
   stdio: ["ignore", "ignore", "pipe"],
 });
 let serverLog = "";
@@ -197,6 +205,76 @@ async function run() {
   assert.equal(countFiles(), 1, "portrait removed with its last reference; token still used by the official NPC");
   assert.equal((await admin.client.req("DELETE", `/npcs/${officialId}`)).status, 200);
   assert.equal(countFiles(), 0);
+
+  // AI image jobs: admins queue, the worker (its own key) claims and returns the picture.
+  const setNotBeforePast = () =>
+    php('$db=new PDO("sqlite:".$argv[1]); $db->exec("UPDATE npc_image_jobs SET not_before=\'2000-01-01T00:00:00+00:00\'");', dbPath);
+  const worker = new Client({ Authorization: `Bearer ${workerKey}` });
+  assert.equal((await owner.client.req("POST", `/npcs/${mineId}/images/portrait/generate`, { json: { prompt: "a guard" } })).status, 403, "generation is admin-only");
+  assert.equal((await owner.client.req("GET", `/npcs/${mineId}/image-jobs`)).status, 403);
+  assert.equal((await owner.client.req("GET", "/npc-image-style")).status, 403);
+  assert.equal((await admin.client.req("POST", `/npcs/${mineId}/images/portrait/generate`, { json: { prompt: "  " } })).status, 400);
+  assert.equal((await admin.client.req("POST", `/npcs/${mineId}/images/portrait/generate`, { json: { prompt: "x".repeat(2001) } })).status, 400);
+
+  const style = await admin.client.req("PUT", "/npc-image-style", { json: { style: "Test house style." } });
+  assert.equal(style.status, 200);
+  assert.equal(style.data.style, "Test house style.");
+  assert.ok(style.data.default.length > 0);
+
+  const queued = await admin.client.req("POST", `/npcs/${mineId}/images/portrait/generate`, { json: { prompt: "A tired station guard" } });
+  assert.equal(queued.status, 202, JSON.stringify(queued.data));
+  assert.equal(queued.data.job.status, "queued");
+  assert.equal((await admin.client.req("POST", `/npcs/${mineId}/images/portrait/generate`, { json: { prompt: "again" } })).status, 409, "one pending job per kind");
+
+  assert.equal((await anon.req("POST", "/npc-image-jobs/claim")).status, 401, "worker key required");
+  assert.equal((await new Client({ Authorization: "Bearer wrong" }).req("POST", "/npc-image-jobs/claim")).status, 401);
+  const claimed = await worker.req("POST", "/npc-image-jobs/claim");
+  assert.equal(claimed.status, 200);
+  assert.equal(claimed.data.job.id, queued.data.job.id);
+  assert.equal(claimed.data.job.kind, "portrait");
+  assert.match(claimed.data.job.prompt, /^Art style: Test house style\.\n\nSubject: A tired station guard\n\nComposition: a portrait/);
+  assert.equal((await worker.req("POST", "/npc-image-jobs/claim")).data.job, null, "a running job is not handed out twice");
+
+  // A plan limit defers without spending an attempt.
+  const deferred = await worker.req("POST", `/npc-image-jobs/${claimed.data.job.id}/fail`, { json: { error: "plan limit", deferSeconds: 1800 } });
+  assert.equal(deferred.data.status, "queued");
+  assert.equal((await worker.req("POST", "/npc-image-jobs/claim")).data.job, null, "deferred job waits");
+  let jobs = await admin.client.req("GET", `/npcs/${mineId}/image-jobs`);
+  assert.equal(jobs.data.jobs.portrait.status, "queued");
+  assert.equal(jobs.data.jobs.portrait.attempts, 0);
+  assert.equal(jobs.data.jobs.portrait.error, "plan limit");
+
+  setNotBeforePast();
+  const again = await worker.req("POST", "/npc-image-jobs/claim");
+  assert.equal(again.data.job.id, queued.data.job.id);
+  const result = await worker.req("POST", `/npc-image-jobs/${again.data.job.id}/result`, { body: makePng(join(work, "ai.png"), 1024, 1536), contentType: "image/png" });
+  assert.equal(result.status, 200, JSON.stringify(result.data));
+  assert.equal(result.data.status, "done");
+  assert.equal((await worker.req("POST", `/npc-image-jobs/${again.data.job.id}/result`, { body: png, contentType: "image/png" })).status, 409, "finished jobs take no more results");
+  jobs = await admin.client.req("GET", `/npcs/${mineId}/image-jobs`);
+  assert.equal(jobs.data.jobs.portrait.status, "done");
+  assert.equal(jobs.data.jobs.portrait.error, null);
+  const withAi = await owner.client.req("GET", `/npcs/${mineId}`);
+  const aiPath = withAi.data.record.images.portrait.slice(withAi.data.record.images.portrait.indexOf("/npc-media/"));
+  assert.equal(imageSize((await anon.req("GET", aiPath)).data), "333x500 image/webp", "generated image goes through the upload pipeline");
+
+  // An ordinary failure is retried until the attempts run out.
+  const tokenJob = await admin.client.req("POST", `/npcs/${mineId}/images/token/generate`, { json: { prompt: "A guard token" } });
+  assert.equal(tokenJob.status, 202);
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    setNotBeforePast();
+    const c = await worker.req("POST", "/npc-image-jobs/claim");
+    assert.equal(c.data.job.kind, "token");
+    const f = await worker.req("POST", `/npc-image-jobs/${c.data.job.id}/fail`, { json: { error: `boom ${attempt}` } });
+    assert.equal(f.data.status, attempt < 3 ? "queued" : "failed");
+  }
+  jobs = await admin.client.req("GET", `/npcs/${mineId}/image-jobs`);
+  assert.equal(jobs.data.jobs.token.status, "failed");
+  assert.equal(jobs.data.jobs.token.error, "boom 3");
+
+  // Resetting the style returns the default.
+  const reset = await admin.client.req("PUT", "/npc-image-style", { json: { style: "" } });
+  assert.equal(reset.data.style, reset.data.default);
 
   console.log("npc API regression test passed");
 }
