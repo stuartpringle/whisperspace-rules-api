@@ -1530,7 +1530,7 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       if (!$user) {
         respond(200, ["user" => null, "csrfToken" => $csrf]);
       }
-      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"]], "csrfToken" => $csrf]);
+      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "isAdmin" => (bool)$user["is_admin"]], "csrfToken" => $csrf]);
       break;
 
     case "csrf":
