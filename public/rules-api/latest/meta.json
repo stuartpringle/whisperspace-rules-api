@@ -1,6 +1,6 @@
 {
   "version": "0.2.0",
-  "generatedAt": "2026-12-04T05:32:26.880Z",
+  "generatedAt": "2026-12-04T06:30:41.455Z",
   "files": {
     "skills.json": {
       "sha256": "bfac1c04a8924cb564578fd830930191ffa9a4c674c19430f860a9e5dbf7c169",
@@ -35,8 +35,8 @@
       "bytes": 1086
     },
     "rules.json": {
-      "sha256": "3b1bf764cee3ef1bd845a128d37eb6af2b354029d642a97e4d8360896ff8246d",
-      "bytes": 793950
+      "sha256": "5598a74ef7a1827889bef712481a294966ef2d7e77f5194cb896cc11d6d1e24a",
+      "bytes": 844962
     },
     "skill_tooltips.json": {
       "sha256": "934ef8115fb845a9ee3a5d9685a6f62b9edeee837770dba35e6b88d3537c2886",

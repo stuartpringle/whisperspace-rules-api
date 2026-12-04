@@ -9091,486 +9091,19 @@
     ],
     "sections": [
       {
-        "title": "STEP 1 — Choose Tier",
-        "slug": "step-1-choose-tier",
+        "title": "Creating NPCs",
+        "slug": "creating-npcs",
         "level": 2,
-        "content": [
-          {
-            "type": "paragraph",
-            "text": "Tier represents an NPC's overall threat level. It determines their wound track, Stress limit, and general level of competence.",
-            "spans": []
-          },
-          {
-            "type": "table",
-            "rows": [
-              [
-                {
-                  "text": "Tier",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Tier"
-                    }
-                  ]
-                },
-                {
-                  "text": "Typical NPC",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Typical NPC"
-                    }
-                  ]
-                },
-                {
-                  "text": "Wounds",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Wounds"
-                    }
-                  ]
-                },
-                {
-                  "text": "Stress Limit",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Stress Limit"
-                    }
-                  ]
-                }
-              ],
-              [
-                {
-                  "text": "0",
-                  "spans": []
-                },
-                {
-                  "text": "Fodder, weak creatures, swarms",
-                  "spans": []
-                },
-                {
-                  "text": "2L",
-                  "spans": []
-                },
-                {
-                  "text": "2",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "1",
-                  "spans": []
-                },
-                {
-                  "text": "Weak threats, common guards",
-                  "spans": []
-                },
-                {
-                  "text": "3L / 1M",
-                  "spans": []
-                },
-                {
-                  "text": "3",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "2",
-                  "spans": []
-                },
-                {
-                  "text": "Standard foes, experienced combatants",
-                  "spans": []
-                },
-                {
-                  "text": "4L / 2M / 1H",
-                  "spans": []
-                },
-                {
-                  "text": "4",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "3",
-                  "spans": []
-                },
-                {
-                  "text": "Dangerous enemies, veterans",
-                  "spans": []
-                },
-                {
-                  "text": "4L / 2M / 1H",
-                  "spans": []
-                },
-                {
-                  "text": "5",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "4",
-                  "spans": []
-                },
-                {
-                  "text": "Elite enemies, powerful leaders",
-                  "spans": []
-                },
-                {
-                  "text": "5L / 3M / 1H",
-                  "spans": []
-                },
-                {
-                  "text": "6",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "5",
-                  "spans": []
-                },
-                {
-                  "text": "Major villains, exceptional threats",
-                  "spans": []
-                },
-                {
-                  "text": "6L / 3M / 2H",
-                  "spans": []
-                },
-                {
-                  "text": "7",
-                  "spans": []
-                }
-              ]
-            ]
-          },
-          {
-            "type": "paragraph",
-            "text": "An NPC uses the normal wound rules. For minor enemies, the GM should simply remove them from the fight when they become incapacitated rather than tracking subsequent Dying checks.",
-            "spans": []
-          }
-        ],
+        "content": [],
         "sections": [
           {
-            "title": "NPC Stress",
-            "slug": "npc-stress",
+            "title": "STEP 1 — Choose Tier",
+            "slug": "step-1-choose-tier",
             "level": 3,
             "content": [
               {
                 "type": "paragraph",
-                "text": "NPCs begin with 0 Stress and accumulate Stress from injuries, critical hits, frightening experiences, abilities, and other sources as normal.",
-                "spans": [
-                  {
-                    "style": "bold",
-                    "text": "0 Stress"
-                  }
-                ]
-              },
-              {
-                "type": "paragraph",
-                "text": "When an NPC reaches its Stress Limit, it breaks. Depending on its nature and circumstances, it might flee, surrender, panic, become incapacitated, or otherwise cease fighting effectively. The GM determines the appropriate response.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "NPCs do not use the normal Stress Penalty, Crucible Test, or PTSD rules. Special NPCs may have abilities that change how they respond to Stress.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "When an NPC is required to make a Cool Under Fire check, use Willpower instead.",
-                "spans": [
-                  {
-                    "style": "bold",
-                    "text": "Willpower"
-                  }
-                ]
-              }
-            ],
-            "sections": []
-          }
-        ]
-      },
-      {
-        "title": "STEP 2 — Assign Competencies",
-        "slug": "step-2-assign-competencies",
-        "level": 2,
-        "content": [
-          {
-            "type": "paragraph",
-            "text": "NPCs use broad Competencies instead of Attributes and individual Skills.",
-            "spans": []
-          },
-          {
-            "type": "paragraph",
-            "text": "When an NPC makes a check, roll:",
-            "spans": []
-          },
-          {
-            "type": "paragraph",
-            "text": "1d12 + relevant Competency",
-            "spans": [
-              {
-                "style": "bold",
-                "text": "1d12 + relevant Competency"
-              }
-            ]
-          },
-          {
-            "type": "paragraph",
-            "text": "Each Competency covers several related player-character skills. If the NPC's stat block does not list a Competency, its modifier is +0.",
-            "spans": [
-              {
-                "style": "bold",
-                "text": "+0"
-              }
-            ]
-          }
-        ],
-        "sections": [
-          {
-            "title": "NPC Competency List",
-            "slug": "npc-competency-list",
-            "level": 3,
-            "content": [
-              {
-                "type": "table",
-                "rows": [
-                  [
-                    {
-                      "text": "Competency",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Competency"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Covers",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Covers"
-                        }
-                      ]
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Physical",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Physical"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Athletics, Powerlift, physical strength and exertion",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Reflex",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Reflex"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Balance, Evade, Finesse, Instinct, Stealth, Initiative",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Social",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Social"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Bearing, Negotiate, Persuade, Streetwise, Subterfuge, Empathic abilities",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Toughness",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Toughness"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Toughness, Endurance, Dying checks, resisting physical hardship",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Willpower",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Willpower"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Willpower, Composure, Cool Under Fire, resisting psychological effects",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Mental",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Mental"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Observe, Psychology, Recall, History, Linguistics, Natural Sciences, Research, Nanomancy",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Cybernetics",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Cybernetics"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Cybernetics checks, implant operation and Overload",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Melee",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Melee"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Melee (Weapons), Melee (Unarmed), Parry, Grapple",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Ranged",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Ranged"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Weapons (Light), (Medium), (Heavy), (Exotic), thrown attacks",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Military",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Military"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Tactics, Explosives, Power Armour",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Technical",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Technical"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Material Sciences, Computers, Cryptology, Electronics, Engineering, First Aid, Forgery",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Piloting",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Piloting"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Piloting, Navigation, Remote Operation, Sensors, Systems Interface",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "Gunnery",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Gunnery"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Gunnery, starship and vehicle-mounted weapons",
-                      "spans": []
-                    }
-                  ]
-                ]
-              }
-            ],
-            "sections": []
-          },
-          {
-            "title": "Competency Ratings",
-            "slug": "competency-ratings",
-            "level": 3,
-            "content": [
-              {
-                "type": "paragraph",
-                "text": "Use the following distribution as a starting point.",
+                "text": "Tier represents an NPC's overall threat level. It determines their wound track, Stress limit, and general level of competence.",
                 "spans": []
               },
               {
@@ -9587,11 +9120,29 @@
                       ]
                     },
                     {
-                      "text": "Competencies",
+                      "text": "Typical NPC",
                       "spans": [
                         {
                           "style": "bold",
-                          "text": "Competencies"
+                          "text": "Typical NPC"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Wounds",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Wounds"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Stress Limit",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Stress Limit"
                         }
                       ]
                     }
@@ -9602,7 +9153,15 @@
                       "spans": []
                     },
                     {
-                      "text": "One at +1",
+                      "text": "Fodder, weak creatures, swarms",
+                      "spans": []
+                    },
+                    {
+                      "text": "2L",
+                      "spans": []
+                    },
+                    {
+                      "text": "2",
                       "spans": []
                     }
                   ],
@@ -9612,7 +9171,15 @@
                       "spans": []
                     },
                     {
-                      "text": "One at +2, one at +1",
+                      "text": "Weak threats, common guards",
+                      "spans": []
+                    },
+                    {
+                      "text": "3L / 1M",
+                      "spans": []
+                    },
+                    {
+                      "text": "3",
                       "spans": []
                     }
                   ],
@@ -9622,7 +9189,15 @@
                       "spans": []
                     },
                     {
-                      "text": "One at +3, two at +2",
+                      "text": "Standard foes, experienced combatants",
+                      "spans": []
+                    },
+                    {
+                      "text": "4L / 2M / 1H",
+                      "spans": []
+                    },
+                    {
+                      "text": "4",
                       "spans": []
                     }
                   ],
@@ -9632,7 +9207,15 @@
                       "spans": []
                     },
                     {
-                      "text": "Two at +3, two at +2",
+                      "text": "Dangerous enemies, veterans",
+                      "spans": []
+                    },
+                    {
+                      "text": "4L / 2M / 1H",
+                      "spans": []
+                    },
+                    {
+                      "text": "5",
                       "spans": []
                     }
                   ],
@@ -9642,7 +9225,15 @@
                       "spans": []
                     },
                     {
-                      "text": "Two at +4, two at +3",
+                      "text": "Elite enemies, powerful leaders",
+                      "spans": []
+                    },
+                    {
+                      "text": "5L / 3M / 1H",
+                      "spans": []
+                    },
+                    {
+                      "text": "6",
                       "spans": []
                     }
                   ],
@@ -9652,7 +9243,15 @@
                       "spans": []
                     },
                     {
-                      "text": "Two at +5, two at +4",
+                      "text": "Major villains, exceptional threats",
+                      "spans": []
+                    },
+                    {
+                      "text": "6L / 3M / 2H",
+                      "spans": []
+                    },
+                    {
+                      "text": "7",
                       "spans": []
                     }
                   ]
@@ -9660,402 +9259,406 @@
               },
               {
                 "type": "paragraph",
-                "text": "Only record Competencies that have a modifier above +0.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "For unusual creatures or major villains, GMs are encouraged to adjust these ratings to better represent their capabilities.",
-                "spans": []
-              }
-            ],
-            "sections": []
-          },
-          {
-            "title": "Using Competencies with Existing Rules",
-            "slug": "using-competencies-with-existing-rules",
-            "level": 3,
-            "content": [
-              {
-                "type": "paragraph",
-                "text": "When a rule calls for a specific skill check, the NPC uses the corresponding Competency. This also applies when a character's skill rank is used to determine a DC.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "For example:",
-                "spans": []
-              },
-              {
-                "type": "list",
-                "ordered": false,
-                "items": [
-                  {
-                    "text": "A Parry check uses Melee.",
-                    "spans": []
-                  },
-                  {
-                    "text": "A Dying check uses Toughness.",
-                    "spans": []
-                  },
-                  {
-                    "text": "A check to resist an Empath uses Willpower.",
-                    "spans": []
-                  },
-                  {
-                    "text": "A check to detect an ambush uses Reflex.",
-                    "spans": []
-                  },
-                  {
-                    "text": "An NPC making an Empathic ability check uses Social, provided it possesses the appropriate ability.",
-                    "spans": []
-                  }
-                ]
-              },
-              {
-                "type": "paragraph",
-                "text": "When a rule calls for a general Attribute check, use the most relevant Competency: Physical for PHYS, Reflex for REF, Social for SOC, or Mental for MENT.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "Nanomancy: NPCs using Nanomancy roll 1d12 + Mental + current Stress, following the normal Nanomancy rules. Their abilities must still be listed under Specials.",
-                "spans": [
-                  {
-                    "style": "bold",
-                    "text": "Nanomancy:"
-                  },
-                  {
-                    "style": "bold",
-                    "text": "1d12 + Mental + current Stress"
-                  }
-                ]
-              }
-            ],
-            "sections": []
-          }
-        ]
-      },
-      {
-        "title": "STEP 3 — Add Combat Profile",
-        "slug": "step-3-add-combat-profile",
-        "level": 2,
-        "content": [
-          {
-            "type": "paragraph",
-            "text": "Choose the NPC's movement speed, attacks, armour, and other combat equipment.",
-            "spans": []
-          }
-        ],
-        "sections": [
-          {
-            "title": "Movement",
-            "slug": "movement",
-            "level": 3,
-            "content": [
-              {
-                "type": "paragraph",
-                "text": "NPCs have a default Movement Speed of 30 ft, unless a special ability or their physical nature changes it.",
-                "spans": [
-                  {
-                    "style": "bold",
-                    "text": "Movement Speed of 30 ft"
-                  }
-                ]
-              }
-            ],
-            "sections": []
-          },
-          {
-            "title": "Weapons and Attacks",
-            "slug": "weapons-and-attacks",
-            "level": 3,
-            "content": [
-              {
-                "type": "paragraph",
-                "text": "For humans and other creatures using manufactured equipment, choose actual weapons and armour from Equipment & Gear whenever possible.",
-                "spans": [
-                  {
-                    "style": "bold",
-                    "text": "Equipment & Gear"
-                  }
-                ]
-              },
-              {
-                "type": "paragraph",
-                "text": "Use those items' normal DC, damage, range, ammunition, keywords, Protection, and Durability.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "A guard carrying a Shotgun uses the same Shotgun statistics as a player character. If the guard is defeated, that Shotgun remains available to be recovered, subject to its actual condition and the circumstances.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "NPC Tier does not change a manufactured weapon's statistics.",
-                "spans": []
-              }
-            ],
-            "sections": []
-          },
-          {
-            "title": "Natural Weapons",
-            "slug": "natural-weapons",
-            "level": 3,
-            "content": [
-              {
-                "type": "paragraph",
-                "text": "Animals, hostile flora, monsters, and unusual creatures may have natural weapons such as claws, bites, spines, acid sprays, or electrical discharges.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "Use the following guidelines when creating these attacks.",
-                "spans": []
-              },
-              {
-                "type": "table",
-                "rows": [
-                  [
-                    {
-                      "text": "Tier",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Tier"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Typical Natural Attack Damage",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Typical Natural Attack Damage"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Typical Protection",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Typical Protection"
-                        }
-                      ]
-                    }
-                  ],
-                  [
-                    {
-                      "text": "0",
-                      "spans": []
-                    },
-                    {
-                      "text": "1",
-                      "spans": []
-                    },
-                    {
-                      "text": "0",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "1",
-                      "spans": []
-                    },
-                    {
-                      "text": "2",
-                      "spans": []
-                    },
-                    {
-                      "text": "1",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "2",
-                      "spans": []
-                    },
-                    {
-                      "text": "2–3",
-                      "spans": []
-                    },
-                    {
-                      "text": "1–2",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "3",
-                      "spans": []
-                    },
-                    {
-                      "text": "3",
-                      "spans": []
-                    },
-                    {
-                      "text": "2",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "4",
-                      "spans": []
-                    },
-                    {
-                      "text": "3–4",
-                      "spans": []
-                    },
-                    {
-                      "text": "2–3",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "5",
-                      "spans": []
-                    },
-                    {
-                      "text": "4+",
-                      "spans": []
-                    },
-                    {
-                      "text": "3",
-                      "spans": []
-                    }
-                  ]
-                ]
-              },
-              {
-                "type": "paragraph",
-                "text": "These are guidelines, not hard limits. A slow, powerful creature may deal considerably more damage than another creature of the same Tier.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "Natural attacks use normal weapon rules, including range, damage types, critical hits, and appropriate keywords.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "If the creature has natural armour, record its Protection and, where relevant, Durability.",
+                "text": "An NPC uses the normal wound rules. For minor enemies, the GM should simply remove them from the fight when they become incapacitated rather than tracking subsequent Dying checks.",
                 "spans": []
               }
             ],
             "sections": [
               {
-                "title": "Optional Natural Attack Generator",
-                "slug": "optional-natural-attack-generator",
+                "title": "NPC Stress",
+                "slug": "npc-stress",
                 "level": 4,
                 "content": [
                   {
                     "type": "paragraph",
-                    "text": "For a quick natural attack, choose a base damage value from the Tier table, then roll 1d6 once during NPC creation, or pick an option.",
+                    "text": "NPCs begin with 0 Stress and accumulate Stress from injuries, critical hits, frightening experiences, abilities, and other sources as normal.",
                     "spans": [
                       {
                         "style": "bold",
-                        "text": "1d6 once during NPC creation"
+                        "text": "0 Stress"
                       }
                     ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "When an NPC reaches its Stress Limit, it breaks. Depending on its nature and circumstances, it might flee, surrender, panic, become incapacitated, or otherwise cease fighting effectively. The GM determines the appropriate response.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "NPCs do not use the normal Stress Penalty, Crucible Test, or PTSD rules. Special NPCs may have abilities that change how they respond to Stress.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "When an NPC is required to make a Cool Under Fire check, use Willpower instead.",
+                    "spans": [
+                      {
+                        "style": "bold",
+                        "text": "Willpower"
+                      }
+                    ]
+                  }
+                ],
+                "sections": []
+              }
+            ]
+          },
+          {
+            "title": "STEP 2 — Assign Competencies",
+            "slug": "step-2-assign-competencies",
+            "level": 3,
+            "content": [
+              {
+                "type": "paragraph",
+                "text": "NPCs use broad Competencies instead of Attributes and individual Skills.",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": "When an NPC makes a check, roll:",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": "1d12 + relevant Competency",
+                "spans": [
+                  {
+                    "style": "bold",
+                    "text": "1d12 + relevant Competency"
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "text": "Each Competency covers several related player-character skills. If the NPC's stat block does not list a Competency, its modifier is +0.",
+                "spans": [
+                  {
+                    "style": "bold",
+                    "text": "+0"
+                  }
+                ]
+              }
+            ],
+            "sections": [
+              {
+                "title": "NPC Competency List",
+                "slug": "npc-competency-list",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "table",
+                    "rows": [
+                      [
+                        {
+                          "text": "Competency",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Competency"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Covers",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Covers"
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Physical",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Physical"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Athletics, Powerlift, physical strength and exertion",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Reflex",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Reflex"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Balance, Evade, Finesse, Instinct, Stealth, Initiative",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Social",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Social"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Bearing, Negotiate, Persuade, Streetwise, Subterfuge, Empathic abilities",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Toughness",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Toughness"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Toughness, Endurance, Dying checks, resisting physical hardship",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Willpower",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Willpower"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Willpower, Composure, Cool Under Fire, resisting psychological effects",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Mental",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Mental"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Observe, Psychology, Recall, History, Linguistics, Natural Sciences, Research, Nanomancy",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Cybernetics",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Cybernetics"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Cybernetics checks, implant operation and Overload",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Melee",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Melee"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Melee (Weapons), Melee (Unarmed), Parry, Grapple",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Ranged",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Ranged"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Weapons (Light), (Medium), (Heavy), (Exotic), thrown attacks",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Military",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Military"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Tactics, Explosives, Power Armour",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Technical",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Technical"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Material Sciences, Computers, Cryptology, Electronics, Engineering, First Aid, Forgery",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Piloting",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Piloting"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Piloting, Navigation, Remote Operation, Sensors, Systems Interface",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "Gunnery",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Gunnery"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Gunnery, starship and vehicle-mounted weapons",
+                          "spans": []
+                        }
+                      ]
+                    ]
+                  }
+                ],
+                "sections": []
+              },
+              {
+                "title": "Competency Ratings",
+                "slug": "competency-ratings",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "Use the following distribution as a starting point.",
+                    "spans": []
                   },
                   {
                     "type": "table",
                     "rows": [
                       [
                         {
-                          "text": "1d6",
+                          "text": "Tier",
                           "spans": [
                             {
                               "style": "bold",
-                              "text": "1d6"
+                              "text": "Tier"
                             }
                           ]
                         },
                         {
-                          "text": "Attack Type",
+                          "text": "Competencies",
                           "spans": [
                             {
                               "style": "bold",
-                              "text": "Attack Type"
-                            }
-                          ]
-                        },
-                        {
-                          "text": "Use DC",
-                          "spans": [
-                            {
-                              "style": "bold",
-                              "text": "Use DC"
-                            }
-                          ]
-                        },
-                        {
-                          "text": "Damage",
-                          "spans": [
-                            {
-                              "style": "bold",
-                              "text": "Damage"
+                              "text": "Competencies"
                             }
                           ]
                         }
                       ],
                       [
                         {
-                          "text": "1–2",
+                          "text": "0",
                           "spans": []
                         },
                         {
-                          "text": "Quick",
-                          "spans": []
-                        },
-                        {
-                          "text": "7",
-                          "spans": []
-                        },
-                        {
-                          "text": "Base damage −1 (minimum 1)",
+                          "text": "One at +1",
                           "spans": []
                         }
                       ],
                       [
                         {
-                          "text": "3–4",
+                          "text": "1",
                           "spans": []
                         },
                         {
-                          "text": "Standard",
-                          "spans": []
-                        },
-                        {
-                          "text": "8",
-                          "spans": []
-                        },
-                        {
-                          "text": "Base damage",
+                          "text": "One at +2, one at +1",
                           "spans": []
                         }
                       ],
                       [
                         {
-                          "text": "5–6",
+                          "text": "2",
                           "spans": []
                         },
                         {
-                          "text": "Powerful",
+                          "text": "One at +3, two at +2",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "3",
                           "spans": []
                         },
                         {
-                          "text": "10",
+                          "text": "Two at +3, two at +2",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "4",
                           "spans": []
                         },
                         {
-                          "text": "Base damage +1",
+                          "text": "Two at +4, two at +3",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "5",
+                          "spans": []
+                        },
+                        {
+                          "text": "Two at +5, two at +4",
                           "spans": []
                         }
                       ]
@@ -10063,22 +9666,455 @@
                   },
                   {
                     "type": "paragraph",
-                    "text": "Assign an appropriate range, damage type, and any keywords.",
+                    "text": "Only record Competencies that have a modifier above +0.",
                     "spans": []
                   },
                   {
                     "type": "paragraph",
-                    "text": "These values are recorded on the NPC's stat block and remain unchanged during play.",
+                    "text": "For unusual creatures or major villains, GMs are encouraged to adjust these ratings to better represent their capabilities.",
+                    "spans": []
+                  }
+                ],
+                "sections": []
+              },
+              {
+                "title": "Using Competencies with Existing Rules",
+                "slug": "using-competencies-with-existing-rules",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "When a rule calls for a specific skill check, the NPC uses the corresponding Competency. This also applies when a character's skill rank is used to determine a DC.",
                     "spans": []
                   },
                   {
                     "type": "paragraph",
-                    "text": "For example, a Tier 2 predator might have a natural claw attack with DC8, 3 Blade damage, and Melee range.",
+                    "text": "For example:",
+                    "spans": []
+                  },
+                  {
+                    "type": "list",
+                    "ordered": false,
+                    "items": [
+                      {
+                        "text": "A Parry check uses Melee.",
+                        "spans": []
+                      },
+                      {
+                        "text": "A Dying check uses Toughness.",
+                        "spans": []
+                      },
+                      {
+                        "text": "A check to resist an Empath uses Willpower.",
+                        "spans": []
+                      },
+                      {
+                        "text": "A check to detect an ambush uses Reflex.",
+                        "spans": []
+                      },
+                      {
+                        "text": "An NPC making an Empathic ability check uses Social, provided it possesses the appropriate ability.",
+                        "spans": []
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "When a rule calls for a general Attribute check, use the most relevant Competency: Physical for PHYS, Reflex for REF, Social for SOC, or Mental for MENT.",
                     "spans": []
                   },
                   {
                     "type": "paragraph",
-                    "text": "For exceptionally dangerous attacks, add an appropriate existing weapon keyword or Special rather than introducing an entirely new attack procedure.",
+                    "text": "Nanomancy: NPCs using Nanomancy roll 1d12 + Mental + current Stress, following the normal Nanomancy rules. Their abilities must still be listed under Specials.",
+                    "spans": [
+                      {
+                        "style": "bold",
+                        "text": "Nanomancy:"
+                      },
+                      {
+                        "style": "bold",
+                        "text": "1d12 + Mental + current Stress"
+                      }
+                    ]
+                  }
+                ],
+                "sections": []
+              }
+            ]
+          },
+          {
+            "title": "STEP 3 — Add Combat Profile",
+            "slug": "step-3-add-combat-profile",
+            "level": 3,
+            "content": [
+              {
+                "type": "paragraph",
+                "text": "Choose the NPC's movement speed, attacks, armour, and other combat equipment.",
+                "spans": []
+              }
+            ],
+            "sections": [
+              {
+                "title": "Movement",
+                "slug": "movement",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "NPCs have a default Movement Speed of 30 ft, unless a special ability or their physical nature changes it.",
+                    "spans": [
+                      {
+                        "style": "bold",
+                        "text": "Movement Speed of 30 ft"
+                      }
+                    ]
+                  }
+                ],
+                "sections": []
+              },
+              {
+                "title": "Weapons and Attacks",
+                "slug": "weapons-and-attacks",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "For humans and other creatures using manufactured equipment, choose actual weapons and armour from Equipment & Gear whenever possible.",
+                    "spans": [
+                      {
+                        "style": "bold",
+                        "text": "Equipment & Gear"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Use those items' normal DC, damage, range, ammunition, keywords, Protection, and Durability.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "A guard carrying a Shotgun uses the same Shotgun statistics as a player character. If the guard is defeated, that Shotgun remains available to be recovered, subject to its actual condition and the circumstances.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "NPC Tier does not change a manufactured weapon's statistics.",
+                    "spans": []
+                  }
+                ],
+                "sections": []
+              },
+              {
+                "title": "Natural Weapons",
+                "slug": "natural-weapons",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "Animals, hostile flora, monsters, and unusual creatures may have natural weapons such as claws, bites, spines, acid sprays, or electrical discharges.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Use the following guidelines when creating these attacks.",
+                    "spans": []
+                  },
+                  {
+                    "type": "table",
+                    "rows": [
+                      [
+                        {
+                          "text": "Tier",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Tier"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Typical Natural Attack Damage",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Typical Natural Attack Damage"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Typical Protection",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Typical Protection"
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "0",
+                          "spans": []
+                        },
+                        {
+                          "text": "1",
+                          "spans": []
+                        },
+                        {
+                          "text": "0",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "1",
+                          "spans": []
+                        },
+                        {
+                          "text": "2",
+                          "spans": []
+                        },
+                        {
+                          "text": "1",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "2",
+                          "spans": []
+                        },
+                        {
+                          "text": "2–3",
+                          "spans": []
+                        },
+                        {
+                          "text": "1–2",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "3",
+                          "spans": []
+                        },
+                        {
+                          "text": "3",
+                          "spans": []
+                        },
+                        {
+                          "text": "2",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "4",
+                          "spans": []
+                        },
+                        {
+                          "text": "3–4",
+                          "spans": []
+                        },
+                        {
+                          "text": "2–3",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "5",
+                          "spans": []
+                        },
+                        {
+                          "text": "4+",
+                          "spans": []
+                        },
+                        {
+                          "text": "3",
+                          "spans": []
+                        }
+                      ]
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "These are guidelines, not hard limits. A slow, powerful creature may deal considerably more damage than another creature of the same Tier.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Natural attacks use normal weapon rules, including range, damage types, critical hits, and appropriate keywords.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "If the creature has natural armour, record its Protection and, where relevant, Durability.",
+                    "spans": []
+                  }
+                ],
+                "sections": [
+                  {
+                    "title": "Optional Natural Attack Generator",
+                    "slug": "optional-natural-attack-generator",
+                    "level": 5,
+                    "content": [
+                      {
+                        "type": "paragraph",
+                        "text": "For a quick natural attack, choose a base damage value from the Tier table, then roll 1d6 once during NPC creation, or pick an option.",
+                        "spans": [
+                          {
+                            "style": "bold",
+                            "text": "1d6 once during NPC creation"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "table",
+                        "rows": [
+                          [
+                            {
+                              "text": "1d6",
+                              "spans": [
+                                {
+                                  "style": "bold",
+                                  "text": "1d6"
+                                }
+                              ]
+                            },
+                            {
+                              "text": "Attack Type",
+                              "spans": [
+                                {
+                                  "style": "bold",
+                                  "text": "Attack Type"
+                                }
+                              ]
+                            },
+                            {
+                              "text": "Use DC",
+                              "spans": [
+                                {
+                                  "style": "bold",
+                                  "text": "Use DC"
+                                }
+                              ]
+                            },
+                            {
+                              "text": "Damage",
+                              "spans": [
+                                {
+                                  "style": "bold",
+                                  "text": "Damage"
+                                }
+                              ]
+                            }
+                          ],
+                          [
+                            {
+                              "text": "1–2",
+                              "spans": []
+                            },
+                            {
+                              "text": "Quick",
+                              "spans": []
+                            },
+                            {
+                              "text": "7",
+                              "spans": []
+                            },
+                            {
+                              "text": "Base damage −1 (minimum 1)",
+                              "spans": []
+                            }
+                          ],
+                          [
+                            {
+                              "text": "3–4",
+                              "spans": []
+                            },
+                            {
+                              "text": "Standard",
+                              "spans": []
+                            },
+                            {
+                              "text": "8",
+                              "spans": []
+                            },
+                            {
+                              "text": "Base damage",
+                              "spans": []
+                            }
+                          ],
+                          [
+                            {
+                              "text": "5–6",
+                              "spans": []
+                            },
+                            {
+                              "text": "Powerful",
+                              "spans": []
+                            },
+                            {
+                              "text": "10",
+                              "spans": []
+                            },
+                            {
+                              "text": "Base damage +1",
+                              "spans": []
+                            }
+                          ]
+                        ]
+                      },
+                      {
+                        "type": "paragraph",
+                        "text": "Assign an appropriate range, damage type, and any keywords.",
+                        "spans": []
+                      },
+                      {
+                        "type": "paragraph",
+                        "text": "These values are recorded on the NPC's stat block and remain unchanged during play.",
+                        "spans": []
+                      },
+                      {
+                        "type": "paragraph",
+                        "text": "For example, a Tier 2 predator might have a natural claw attack with DC8, 3 Blade damage, and Melee range.",
+                        "spans": []
+                      },
+                      {
+                        "type": "paragraph",
+                        "text": "For exceptionally dangerous attacks, add an appropriate existing weapon keyword or Special rather than introducing an entirely new attack procedure.",
+                        "spans": []
+                      }
+                    ],
+                    "sections": []
+                  }
+                ]
+              },
+              {
+                "title": "Armour",
+                "slug": "armour",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "Humanoid NPCs should generally use armour from Equipment & Gear.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Creatures may instead possess natural armour representing thick hide, scales, chitin, hardened bark, or other protection.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Tier provides a guideline for Protection, but the creature's nature and equipment take precedence.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Natural armour follows the normal rules for Protection and Durability where applicable.",
                     "spans": []
                   }
                 ],
@@ -10087,639 +10123,611 @@
             ]
           },
           {
-            "title": "Armour",
-            "slug": "armour",
+            "title": "STEP 4 — Add Specials",
+            "slug": "step-4-add-specials",
             "level": 3,
             "content": [
               {
                 "type": "paragraph",
-                "text": "Humanoid NPCs should generally use armour from Equipment & Gear.",
+                "text": "Specials distinguish NPCs beyond their basic statistics.",
                 "spans": []
               },
               {
                 "type": "paragraph",
-                "text": "Creatures may instead possess natural armour representing thick hide, scales, chitin, hardened bark, or other protection.",
+                "text": "Most ordinary enemies need only one Special. Dangerous enemies and major villains may have two or three.",
                 "spans": []
               },
               {
                 "type": "paragraph",
-                "text": "Tier provides a guideline for Protection, but the creature's nature and equipment take precedence.",
+                "text": "Roll 1d12 or choose from the following examples. You may also create a Special appropriate to the creature or NPC.",
+                "spans": [
+                  {
+                    "style": "bold",
+                    "text": "Roll 1d12 or choose"
+                  }
+                ]
+              },
+              {
+                "type": "table",
+                "rows": [
+                  [
+                    {
+                      "text": "1d12",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "1d12"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Special",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Special"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Effect",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Effect"
+                        }
+                      ]
+                    }
+                  ],
+                  [
+                    {
+                      "text": "1",
+                      "spans": []
+                    },
+                    {
+                      "text": "Pack Tactics",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Pack Tactics"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Gain +1 Bonus Die to melee attacks against an outnumbered enemy.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "2",
+                      "spans": []
+                    },
+                    {
+                      "text": "Terrifying Strike",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Terrifying Strike"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "On an Extreme Success with an attack, the target suffers +1 additional Stress.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "3",
+                      "spans": []
+                    },
+                    {
+                      "text": "Fearless",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Fearless"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Immune to Stress gain and cannot be broken by Stress. Particularly suitable for mindless creatures and machines.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "4",
+                      "spans": []
+                    },
+                    {
+                      "text": "Opening Strike",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Opening Strike"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Gain +1 Bonus Die to the first attack made during combat.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "5",
+                      "spans": []
+                    },
+                    {
+                      "text": "Exposed Flank",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Exposed Flank"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Attacks against a target from behind ignore 1 Protection, where the GM determines the positioning is appropriate.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "6",
+                      "spans": []
+                    },
+                    {
+                      "text": "Desperate Fighter",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Desperate Fighter"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "When current Stress is exactly 1 below its Stress Limit, gain +1 Bonus Die to attacks.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "7",
+                      "spans": []
+                    },
+                    {
+                      "text": "Heavy Armour",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Heavy Armour"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Gain +1 Protection but reduce Movement Speed by 10 ft. For equipped humanoids, this extra protection must be represented by their listed armour or modification and remains part of lootable equipment.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "8",
+                      "spans": []
+                    },
+                    {
+                      "text": "Light Armour",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Light Armour"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Increase Movement Speed by 10 ft but reduce Protection by 1. Requires at least 1 Protection before taking this Special.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "9",
+                      "spans": []
+                    },
+                    {
+                      "text": "Relentless",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Relentless"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "The first time the NPC takes damage during combat, gain +1 Bonus Die to its next melee attack.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "10",
+                      "spans": []
+                    },
+                    {
+                      "text": "Steady Marksman",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Steady Marksman"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Gain +1 Bonus Die to a ranged attack when firing from cover without having moved that turn.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "11",
+                      "spans": []
+                    },
+                    {
+                      "text": "Guardian",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Guardian"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Once per round, spend 1 reaction when an ally within Melee range is targeted by an attack. The attack's DC increases by 2.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "12",
+                      "spans": []
+                    },
+                    {
+                      "text": "Knockdown",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Knockdown"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "On an Extreme Success with a melee attack, the target also falls Prone.",
+                      "spans": []
+                    }
+                  ]
+                ]
+              },
+              {
+                "type": "paragraph",
+                "text": "A Special may represent an unusual physical characteristic, trained combat technique, cyberware, Nanomancy, Empathic ability, or other distinctive capability.",
                 "spans": []
               },
               {
                 "type": "paragraph",
-                "text": "Natural armour follows the normal rules for Protection and Durability where applicable.",
+                "text": "For important enemies, existing Feats and equipment abilities can also serve as Specials.",
+                "spans": []
+              }
+            ],
+            "sections": []
+          },
+          {
+            "title": "STEP 5 — Write Tactics",
+            "slug": "step-5-write-tactics",
+            "level": 3,
+            "content": [
+              {
+                "type": "paragraph",
+                "text": "Every combat NPC should have a short description of how it behaves.",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": "One sentence is usually enough.",
+                "spans": [
+                  {
+                    "style": "bold",
+                    "text": "One sentence is usually enough."
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "text": "Tactics are not an additional mechanical system. They tell the GM what an enemy is likely to do without needing to make decisions about its personality every turn.",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": "Roll 1d12, choose an example, or write your own.",
+                "spans": [
+                  {
+                    "style": "bold",
+                    "text": "1d12"
+                  }
+                ]
+              },
+              {
+                "type": "table",
+                "rows": [
+                  [
+                    {
+                      "text": "1d12",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "1d12"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Tactic",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Tactic"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Typical Behaviour",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Typical Behaviour"
+                        }
+                      ]
+                    }
+                  ],
+                  [
+                    {
+                      "text": "1",
+                      "spans": []
+                    },
+                    {
+                      "text": "Cowardly",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Cowardly"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Avoids direct confrontation; retreats when injured and surrenders if escape appears impossible.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "2",
+                      "spans": []
+                    },
+                    {
+                      "text": "Brave",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Brave"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Holds position despite danger, especially while protecting allies or an important objective.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "3",
+                      "spans": []
+                    },
+                    {
+                      "text": "Aggressive",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Aggressive"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Advances toward the nearest visible enemy and attacks whenever possible.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "4",
+                      "spans": []
+                    },
+                    {
+                      "text": "Berserk",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Berserk"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Charges the closest enemy and prioritizes attacking over personal safety.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "5",
+                      "spans": []
+                    },
+                    {
+                      "text": "Defensive",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Defensive"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Remains behind cover or in a defensible position, forcing enemies to approach.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "6",
+                      "spans": []
+                    },
+                    {
+                      "text": "Opportunistic",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Opportunistic"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Prioritizes wounded, isolated, or otherwise vulnerable targets.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "7",
+                      "spans": []
+                    },
+                    {
+                      "text": "Hunter",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Hunter"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Stalks one target, attempting to isolate it before attacking.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "8",
+                      "spans": []
+                    },
+                    {
+                      "text": "Skirmisher",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Skirmisher"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Constantly repositions, attacking before retreating to a safer location.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "9",
+                      "spans": []
+                    },
+                    {
+                      "text": "Sniper",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Sniper"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Maintains distance and clear lines of sight, moving when its position becomes compromised.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "10",
+                      "spans": []
+                    },
+                    {
+                      "text": "Suppressor",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Suppressor"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Uses Suppressing Fire and area denial to restrict enemy movement.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "11",
+                      "spans": []
+                    },
+                    {
+                      "text": "Protector",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Protector"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Stays close to a designated ally or objective and attacks anyone threatening it.",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "12",
+                      "spans": []
+                    },
+                    {
+                      "text": "Strategist",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Strategist"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Coordinates with allies and concentrates attacks on the most dangerous enemy.",
+                      "spans": []
+                    }
+                  ]
+                ]
+              },
+              {
+                "type": "paragraph",
+                "text": "Tactics are guidelines, not compulsory behaviour. NPCs may adapt to changing circumstances, and their responses to Stress should reflect their nature.",
                 "spans": []
               }
             ],
             "sections": []
           }
         ]
-      },
-      {
-        "title": "STEP 4 — Add Specials",
-        "slug": "step-4-add-specials",
-        "level": 2,
-        "content": [
-          {
-            "type": "paragraph",
-            "text": "Specials distinguish NPCs beyond their basic statistics.",
-            "spans": []
-          },
-          {
-            "type": "paragraph",
-            "text": "Most ordinary enemies need only one Special. Dangerous enemies and major villains may have two or three.",
-            "spans": []
-          },
-          {
-            "type": "paragraph",
-            "text": "Roll 1d12 or choose from the following examples. You may also create a Special appropriate to the creature or NPC.",
-            "spans": [
-              {
-                "style": "bold",
-                "text": "Roll 1d12 or choose"
-              }
-            ]
-          },
-          {
-            "type": "table",
-            "rows": [
-              [
-                {
-                  "text": "1d12",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "1d12"
-                    }
-                  ]
-                },
-                {
-                  "text": "Special",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Special"
-                    }
-                  ]
-                },
-                {
-                  "text": "Effect",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Effect"
-                    }
-                  ]
-                }
-              ],
-              [
-                {
-                  "text": "1",
-                  "spans": []
-                },
-                {
-                  "text": "Pack Tactics",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Pack Tactics"
-                    }
-                  ]
-                },
-                {
-                  "text": "Gain +1 Bonus Die to melee attacks against an outnumbered enemy.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "2",
-                  "spans": []
-                },
-                {
-                  "text": "Terrifying Strike",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Terrifying Strike"
-                    }
-                  ]
-                },
-                {
-                  "text": "On an Extreme Success with an attack, the target suffers +1 additional Stress.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "3",
-                  "spans": []
-                },
-                {
-                  "text": "Fearless",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Fearless"
-                    }
-                  ]
-                },
-                {
-                  "text": "Immune to Stress gain and cannot be broken by Stress. Particularly suitable for mindless creatures and machines.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "4",
-                  "spans": []
-                },
-                {
-                  "text": "Opening Strike",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Opening Strike"
-                    }
-                  ]
-                },
-                {
-                  "text": "Gain +1 Bonus Die to the first attack made during combat.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "5",
-                  "spans": []
-                },
-                {
-                  "text": "Exposed Flank",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Exposed Flank"
-                    }
-                  ]
-                },
-                {
-                  "text": "Attacks against a target from behind ignore 1 Protection, where the GM determines the positioning is appropriate.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "6",
-                  "spans": []
-                },
-                {
-                  "text": "Desperate Fighter",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Desperate Fighter"
-                    }
-                  ]
-                },
-                {
-                  "text": "When current Stress is exactly 1 below its Stress Limit, gain +1 Bonus Die to attacks.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "7",
-                  "spans": []
-                },
-                {
-                  "text": "Heavy Armour",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Heavy Armour"
-                    }
-                  ]
-                },
-                {
-                  "text": "Gain +1 Protection but reduce Movement Speed by 10 ft. For equipped humanoids, this extra protection must be represented by their listed armour or modification and remains part of lootable equipment.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "8",
-                  "spans": []
-                },
-                {
-                  "text": "Light Armour",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Light Armour"
-                    }
-                  ]
-                },
-                {
-                  "text": "Increase Movement Speed by 10 ft but reduce Protection by 1. Requires at least 1 Protection before taking this Special.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "9",
-                  "spans": []
-                },
-                {
-                  "text": "Relentless",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Relentless"
-                    }
-                  ]
-                },
-                {
-                  "text": "The first time the NPC takes damage during combat, gain +1 Bonus Die to its next melee attack.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "10",
-                  "spans": []
-                },
-                {
-                  "text": "Steady Marksman",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Steady Marksman"
-                    }
-                  ]
-                },
-                {
-                  "text": "Gain +1 Bonus Die to a ranged attack when firing from cover without having moved that turn.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "11",
-                  "spans": []
-                },
-                {
-                  "text": "Guardian",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Guardian"
-                    }
-                  ]
-                },
-                {
-                  "text": "Once per round, spend 1 reaction when an ally within Melee range is targeted by an attack. The attack's DC increases by 2.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "12",
-                  "spans": []
-                },
-                {
-                  "text": "Knockdown",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Knockdown"
-                    }
-                  ]
-                },
-                {
-                  "text": "On an Extreme Success with a melee attack, the target also falls Prone.",
-                  "spans": []
-                }
-              ]
-            ]
-          },
-          {
-            "type": "paragraph",
-            "text": "A Special may represent an unusual physical characteristic, trained combat technique, cyberware, Nanomancy, Empathic ability, or other distinctive capability.",
-            "spans": []
-          },
-          {
-            "type": "paragraph",
-            "text": "For important enemies, existing Feats and equipment abilities can also serve as Specials.",
-            "spans": []
-          }
-        ],
-        "sections": []
-      },
-      {
-        "title": "STEP 5 — Write Tactics",
-        "slug": "step-5-write-tactics",
-        "level": 2,
-        "content": [
-          {
-            "type": "paragraph",
-            "text": "Every combat NPC should have a short description of how it behaves.",
-            "spans": []
-          },
-          {
-            "type": "paragraph",
-            "text": "One sentence is usually enough.",
-            "spans": [
-              {
-                "style": "bold",
-                "text": "One sentence is usually enough."
-              }
-            ]
-          },
-          {
-            "type": "paragraph",
-            "text": "Tactics are not an additional mechanical system. They tell the GM what an enemy is likely to do without needing to make decisions about its personality every turn.",
-            "spans": []
-          },
-          {
-            "type": "paragraph",
-            "text": "Roll 1d12, choose an example, or write your own.",
-            "spans": [
-              {
-                "style": "bold",
-                "text": "1d12"
-              }
-            ]
-          },
-          {
-            "type": "table",
-            "rows": [
-              [
-                {
-                  "text": "1d12",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "1d12"
-                    }
-                  ]
-                },
-                {
-                  "text": "Tactic",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Tactic"
-                    }
-                  ]
-                },
-                {
-                  "text": "Typical Behaviour",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Typical Behaviour"
-                    }
-                  ]
-                }
-              ],
-              [
-                {
-                  "text": "1",
-                  "spans": []
-                },
-                {
-                  "text": "Cowardly",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Cowardly"
-                    }
-                  ]
-                },
-                {
-                  "text": "Avoids direct confrontation; retreats when injured and surrenders if escape appears impossible.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "2",
-                  "spans": []
-                },
-                {
-                  "text": "Brave",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Brave"
-                    }
-                  ]
-                },
-                {
-                  "text": "Holds position despite danger, especially while protecting allies or an important objective.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "3",
-                  "spans": []
-                },
-                {
-                  "text": "Aggressive",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Aggressive"
-                    }
-                  ]
-                },
-                {
-                  "text": "Advances toward the nearest visible enemy and attacks whenever possible.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "4",
-                  "spans": []
-                },
-                {
-                  "text": "Berserk",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Berserk"
-                    }
-                  ]
-                },
-                {
-                  "text": "Charges the closest enemy and prioritizes attacking over personal safety.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "5",
-                  "spans": []
-                },
-                {
-                  "text": "Defensive",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Defensive"
-                    }
-                  ]
-                },
-                {
-                  "text": "Remains behind cover or in a defensible position, forcing enemies to approach.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "6",
-                  "spans": []
-                },
-                {
-                  "text": "Opportunistic",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Opportunistic"
-                    }
-                  ]
-                },
-                {
-                  "text": "Prioritizes wounded, isolated, or otherwise vulnerable targets.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "7",
-                  "spans": []
-                },
-                {
-                  "text": "Hunter",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Hunter"
-                    }
-                  ]
-                },
-                {
-                  "text": "Stalks one target, attempting to isolate it before attacking.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "8",
-                  "spans": []
-                },
-                {
-                  "text": "Skirmisher",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Skirmisher"
-                    }
-                  ]
-                },
-                {
-                  "text": "Constantly repositions, attacking before retreating to a safer location.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "9",
-                  "spans": []
-                },
-                {
-                  "text": "Sniper",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Sniper"
-                    }
-                  ]
-                },
-                {
-                  "text": "Maintains distance and clear lines of sight, moving when its position becomes compromised.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "10",
-                  "spans": []
-                },
-                {
-                  "text": "Suppressor",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Suppressor"
-                    }
-                  ]
-                },
-                {
-                  "text": "Uses Suppressing Fire and area denial to restrict enemy movement.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "11",
-                  "spans": []
-                },
-                {
-                  "text": "Protector",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Protector"
-                    }
-                  ]
-                },
-                {
-                  "text": "Stays close to a designated ally or objective and attacks anyone threatening it.",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "12",
-                  "spans": []
-                },
-                {
-                  "text": "Strategist",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Strategist"
-                    }
-                  ]
-                },
-                {
-                  "text": "Coordinates with allies and concentrates attacks on the most dangerous enemy.",
-                  "spans": []
-                }
-              ]
-            ]
-          },
-          {
-            "type": "paragraph",
-            "text": "Tactics are guidelines, not compulsory behaviour. NPCs may adapt to changing circumstances, and their responses to Stress should reflect their nature.",
-            "spans": []
-          }
-        ],
-        "sections": []
       },
       {
         "title": "NPC Stat Block Template",
@@ -11081,11 +11089,16 @@
           },
           {
             "type": "paragraph",
-            "text": "Whisper-Influenced: Start with an ordinary NPC or creature, then add effects representing its unusual condition.",
+            "text": "Whisper-Touched: Start with an ordinary NPC or creature, then add effects representing its unusual condition. See Whisper-Touched below.",
             "spans": [
               {
                 "style": "bold",
-                "text": "Whisper-Influenced:"
+                "text": "Whisper-Touched:"
+              },
+              {
+                "style": "link_underline",
+                "text": "Whisper-Touched",
+                "href": "#whisper-touched"
               }
             ]
           },
@@ -11106,6 +11119,1055 @@
           }
         ],
         "sections": []
+      },
+      {
+        "title": "Whisper-Touched",
+        "slug": "whisper-touched",
+        "level": 2,
+        "content": [
+          {
+            "type": "paragraph",
+            "text": "Whisperspace is poorly understood. Travellers tell stories of voices without speakers, dreams that aren't their own, missing time, and the unsettling feeling that something followed them back into realspace.",
+            "spans": []
+          },
+          {
+            "type": "paragraph",
+            "text": "Some people emerge from Whisperspace changed. They remember events that never happened, recognize strangers they've never met, or hear voices that nobody else can hear.",
+            "spans": []
+          },
+          {
+            "type": "paragraph",
+            "text": "Others return with abilities that seem impossible.",
+            "spans": []
+          },
+          {
+            "type": "paragraph",
+            "text": "No one knows whether these changes are caused by Whisperspace itself, prolonged psychological trauma, unknown technology, or something else entirely.",
+            "spans": []
+          },
+          {
+            "type": "paragraph",
+            "text": "Whisper-Touched is not a species or a separate type of creature. Any living creature may be Whisper-Touched, and the effects can range from barely noticeable peculiarities to horrifying, seemingly supernatural powers.",
+            "spans": [
+              {
+                "style": "bold",
+                "text": "Whisper-Touched is not a species or a separate type of creature."
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Not all Whisper-Touched creatures are hostile, and not all are aware that something about them has changed.",
+            "spans": []
+          }
+        ],
+        "sections": [
+          {
+            "title": "Creating a Whisper-Touched NPC",
+            "slug": "creating-a-whisper-touched-npc",
+            "level": 4,
+            "content": [
+              {
+                "type": "paragraph",
+                "text": "Begin with an ordinary NPC or creature, using its normal Tier, Competencies, equipment, attacks, and other statistics.",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": "Then choose its manifestations:",
+                "spans": []
+              },
+              {
+                "type": "list",
+                "ordered": false,
+                "items": [
+                  {
+                    "text": "Unsettling Manifestation: Choose or roll for an unusual characteristic. These are primarily narrative and have no Special cost.",
+                    "spans": [
+                      {
+                        "style": "bold",
+                        "text": "Unsettling Manifestation:"
+                      }
+                    ]
+                  },
+                  {
+                    "text": "Lesser Manifestation: A Whisper-Touched NPC may select one Lesser Manifestation for free, in addition to its normal Specials.",
+                    "spans": [
+                      {
+                        "style": "bold",
+                        "text": "Lesser Manifestation:"
+                      },
+                      {
+                        "style": "bold",
+                        "text": "one Lesser Manifestation for free"
+                      }
+                    ]
+                  },
+                  {
+                    "text": "Greater Manifestations: These are more powerful abilities. Each costs one normal Special slot, replacing a Special the NPC would otherwise receive, unless stated otherwise.",
+                    "spans": [
+                      {
+                        "style": "bold",
+                        "text": "Greater Manifestations:"
+                      },
+                      {
+                        "style": "bold",
+                        "text": "one normal Special slot"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "text": "A Whisper-Touched creature may possess both Lesser and Greater Manifestations.",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": "For example, an NPC normally possessing two Specials could have one free Lesser Manifestation and either two Greater Manifestations, one Greater Manifestation and one normal Special, or 2 points in a Greater Manifestation with a cost of X.",
+                "spans": []
+              }
+            ],
+            "sections": [
+              {
+                "title": "Unsettling Manifestations",
+                "slug": "unsettling-manifestations",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "Roll 1d8 or choose.",
+                    "spans": []
+                  },
+                  {
+                    "type": "table",
+                    "rows": [
+                      [
+                        {
+                          "text": "1d8",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "1d8"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Manifestation",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Manifestation"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Effect",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Effect"
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "1",
+                          "spans": []
+                        },
+                        {
+                          "text": "The Murmur",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "The Murmur"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Whispers continuously. Occasionally answers questions nobody has asked.",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "2",
+                          "spans": []
+                        },
+                        {
+                          "text": "Unblinking",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Unblinking"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Never blinks. May remain perfectly motionless for hours, yet always seems aware when someone is nearby.",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "3",
+                          "spans": []
+                        },
+                        {
+                          "text": "Borrowed Memories",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Borrowed Memories"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Remembers events from other people's lives, including things they have never told anyone.",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "4",
+                          "spans": []
+                        },
+                        {
+                          "text": "Wrong Shadow",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Wrong Shadow"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Its shadow sometimes moves independently, or seems to show a different posture or expression than the creature itself.",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "5",
+                          "spans": []
+                        },
+                        {
+                          "text": "The Echo",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "The Echo"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Sounds around it occasionally repeat. Someone might hear their own voice repeated back to them moments or even minutes after they spoke.",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "6",
+                          "spans": []
+                        },
+                        {
+                          "text": "Out of Step",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Out of Step"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Can sometimes be seen in multiple places at once, though claims to have no memory of having been there. In rare instances, this may be observed across vast distances, like on two different planets.",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "7",
+                          "spans": []
+                        },
+                        {
+                          "text": "Dreamwalker",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Dreamwalker"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Describes places and events from other people's dreams. It may recognize someone it has only encountered while sleeping.",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "8",
+                          "spans": []
+                        },
+                        {
+                          "text": "Out of Time",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Out of Time"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Occasionally reacts to something moments before it happens, or continues reacting to an event long after it has ended.",
+                          "spans": []
+                        }
+                      ]
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "These manifestations have no inherent mechanical effects. They are intended to create atmosphere, suggest mysteries, and influence an NPC's behaviour.",
+                    "spans": []
+                  }
+                ],
+                "sections": []
+              },
+              {
+                "title": "Lesser Manifestations",
+                "slug": "lesser-manifestations",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "Whisper-Touched NPCs may select one Lesser Manifestation for free, in addition to their normal Specials.",
+                    "spans": [
+                      {
+                        "style": "bold",
+                        "text": "one Lesser Manifestation for free"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "These represent strange but comparatively limited abilities. Unless otherwise stated, a Lesser Manifestation can be used only once per encounter.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Roll 1d8 or choose.",
+                    "spans": []
+                  },
+                  {
+                    "type": "table",
+                    "rows": [
+                      [
+                        {
+                          "text": "1d8",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "1d8"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Manifestation",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Manifestation"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Effect",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Effect"
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "1",
+                          "spans": []
+                        },
+                        {
+                          "text": "Whispers in Your Head",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Whispers in Your Head"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "1 action. Choose a creature within Near range that can hear. It must make a Willpower (DC8) check. On failure, it gains 1 Stress.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "1 action."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "2",
+                          "spans": []
+                        },
+                        {
+                          "text": "Borrowed Dread",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Borrowed Dread"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "2 actions. Choose a creature within Near range that can perceive the Whisper-Touched. It must make a Willpower (DC8) check. On failure, it becomes Frightened (1).",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "2 actions."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "3",
+                          "spans": []
+                        },
+                        {
+                          "text": "The Repeating Moment",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "The Repeating Moment"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "2 actions. Choose a creature within Near range that can perceive the Whisper-Touched. It must make a Willpower (DC8) check. On failure, it must repeat the last action it took, if possible.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "2 actions."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "4",
+                          "spans": []
+                        },
+                        {
+                          "text": "Out of Step",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Out of Step"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "1 reaction. When targeted by an attack, increase that attack's DC by 3 as the Whisper-Touched appears to briefly occupy the wrong position.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "1 reaction."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "5",
+                          "spans": []
+                        },
+                        {
+                          "text": "Unseen Tug",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Unseen Tug"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "1 action. Choose a creature within Near range. It must make an Athletics or Evade (DC8) check (its choice). On failure, it suffers +1 Movement Penalty until the end of its next turn.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "1 action."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "6",
+                          "spans": []
+                        },
+                        {
+                          "text": "The Last Scream",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "The Last Scream"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "The first time the Whisper-Touched suffers a wound during an encounter, its attacker must make a Willpower (DC8) check if within Near range. On failure, the attacker gains 2 Stress.",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "7",
+                          "spans": []
+                        },
+                        {
+                          "text": "Wrong Reflection",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Wrong Reflection"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "1 action. Choose a creature within Near range that can see the Whisper-Touched. It must make a Willpower (DC8) check. On failure, it gains +1 Penalty Die to its next attack against the Whisper-Touched before the end of its next turn.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "1 action."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "8",
+                          "spans": []
+                        },
+                        {
+                          "text": "The Moment Before",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "The Moment Before"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Gain +1 Bonus Die to one Reflex check as the Whisper-Touched reacts to something moments before it happens.",
+                          "spans": []
+                        }
+                      ]
+                    ]
+                  }
+                ],
+                "sections": []
+              },
+              {
+                "title": "Greater Manifestations",
+                "slug": "greater-manifestations",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "Greater Manifestations represent more dangerous distortions of perception, physical reality, or even the creature's own body.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Each Greater Manifestation costs one normal Special slot, except Greater Manifestations with a cost of (X), which allow multiple Special slots to be dedicated to them in return for a more powerful effect.",
+                    "spans": [
+                      {
+                        "style": "bold",
+                        "text": "Each Greater Manifestation costs one normal Special slot"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Unless otherwise stated, active Greater Manifestations may be used once per encounter.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Roll 1d8 or choose.",
+                    "spans": []
+                  },
+                  {
+                    "type": "table",
+                    "rows": [
+                      [
+                        {
+                          "text": "1d10",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "1d10"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Manifestation",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Manifestation"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Effect",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Effect"
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "1",
+                          "spans": []
+                        },
+                        {
+                          "text": "Visions of the Void (X)",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Visions of the Void (X)"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "2 actions. Force a creature within Near range that can see or hear the Whisper-Touched to experience the absolute, chilling nothingness within Whisperspace. The target makes a Willpower (DC7 + [X * 2]) check.\nAll effects of Visions of the Void end upon the caster’s incapacitation.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "2 actions."
+                            }
+                          ],
+                          "blocks": [
+                            {
+                              "type": "list",
+                              "ordered": false,
+                              "items": [
+                                {
+                                  "text": "Success: Gain +X stress.",
+                                  "spans": [
+                                    {
+                                      "style": "bold",
+                                      "text": "Success:"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "text": "Failure: Gain +X stress and the Blinded (X) condition.",
+                                  "spans": [
+                                    {
+                                      "style": "bold",
+                                      "text": "Failure:"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "text": "Extreme Failure: Gain +X stress, Blinded (X), and Bleeding 2 as blood pours from eyes, nose, and mouth.",
+                                  "spans": [
+                                    {
+                                      "style": "bold",
+                                      "text": "Extreme Failure:"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "2",
+                          "spans": []
+                        },
+                        {
+                          "text": "Invisible Grip",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Invisible Grip"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "2 actions. Choose a creature within Very Near range. It must make an Athletics or Evade (DC9) check (its choice). On failure, it becomes Immobile until the end of its next turn.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "2 actions."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "3",
+                          "spans": []
+                        },
+                        {
+                          "text": "Chorus of the Lost",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Chorus of the Lost"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "2 actions. All other living creatures within Near range that can hear the Whisper-Touched must make a Willpower (DC8) check. On failure, they gain 1 Stress. On Extreme Failure, they also become Frightened (2). Allies are affected as well as enemies. Whisper-Touched are immune.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "2 actions."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "4",
+                          "spans": []
+                        },
+                        {
+                          "text": "Folded Distance",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Folded Distance"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "1 action. The Whisper-Touched moves instantly to an unoccupied location it can see within Near range, ignoring intervening obstacles.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "1 action."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "5",
+                          "spans": []
+                        },
+                        {
+                          "text": "Impossible Flesh",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Impossible Flesh"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Once per round, when the Whisper-Touched would suffer a Moderate or Heavy wound, it may roll Toughness (DC 8) to ignore the wound. It may choose instead to succeed at this check but be unable to use this feature again for 1 day. Its body briefly bends, separates, or twists in a manner that should be impossible.",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "6",
+                          "spans": []
+                        },
+                        {
+                          "text": "Echo Strike",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Echo Strike"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "1 reaction. Immediately after successfully hitting with a melee attack, the Whisper-Touched may make an additional melee attack against a different creature within Near range, using the normal successive-attack penalties. This additional attack deals unmitigated damage.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "1 reaction."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "7",
+                          "spans": []
+                        },
+                        {
+                          "text": "Unnatural Reach",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Unnatural Reach"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "The Whisper-Touched may make melee attacks against targets within Very Near range. Its limbs, shadow, or surrounding space distort to close the distance. This ability is always active.",
+                          "spans": []
+                        }
+                      ],
+                      [
+                        {
+                          "text": "8",
+                          "spans": []
+                        },
+                        {
+                          "text": "Crushing Distortion",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Crushing Distortion"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "2 actions. Choose a point within Near range. Every creature within Very Near range of that point must make an Evade (DC9) check. On failure, it suffers 2 Blunt damage and falls Prone. The space around the target briefly contracts as though crushed by an invisible force.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "2 actions."
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "9",
+                          "spans": []
+                        },
+                        {
+                          "text": "Unsettling Presence (X)",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Unsettling Presence (X)"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "Every enemy that comes within Near range or begins its turn within Near range must make a Willpower (DC 8 + X) check.",
+                          "spans": [],
+                          "blocks": [
+                            {
+                              "type": "list",
+                              "ordered": false,
+                              "items": [
+                                {
+                                  "text": "Extreme Success: Become immune to Unsettling Presence for 1 minute.",
+                                  "spans": [
+                                    {
+                                      "style": "bold",
+                                      "text": "Extreme Success:"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "text": "Success: Suffer +1 stress.",
+                                  "spans": [
+                                    {
+                                      "style": "bold",
+                                      "text": "Success:"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "text": "Failure: Suffer X stress.",
+                                  "spans": [
+                                    {
+                                      "style": "bold",
+                                      "text": "Failure:"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "text": "Extreme Failure: Suffer X stress and become Fleeing (2).",
+                                  "spans": [
+                                    {
+                                      "style": "bold",
+                                      "text": "Extreme Failure:"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ],
+                      [
+                        {
+                          "text": "10",
+                          "spans": []
+                        },
+                        {
+                          "text": "Dream Eater (X)",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "Dream Eater (X)"
+                            }
+                          ]
+                        },
+                        {
+                          "text": "1 action. Target one living creature within Medium range. Whisper-Touched are immune. Target must make a Composure check (DC 6 + X). On a failure, target becomes Unconscious. On extreme failure, target also gains Bleeding (X).\nDream Eater (2): In addition, target gains Sluggish (X) after regaining consciousness.\nDream Eater (3): Action cost increases to 2. DC increases by 2. Every round the target remains unconscious, heal 2 light wounds. Additionally, the target can no longer dream.",
+                          "spans": [
+                            {
+                              "style": "bold",
+                              "text": "1 action."
+                            }
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ],
+                "sections": []
+              },
+              {
+                "title": "Behaviour and Tactics",
+                "slug": "behaviour-and-tactics",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "Whisper-Touched creatures may have motivations that seem irrational or incomprehensible to outsiders. Even so, the GM should know what they want and what causes them to act.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Examples include:",
+                    "spans": []
+                  },
+                  {
+                    "type": "list",
+                    "ordered": false,
+                    "items": [
+                      {
+                        "text": "The Listener: Becomes distressed by loud noises and attacks anyone who refuses to remain silent.",
+                        "spans": [
+                          {
+                            "style": "bold",
+                            "text": "The Listener:"
+                          }
+                        ]
+                      },
+                      {
+                        "text": "The Pilgrim: Attempts to return to a particular Whisperspace entrance, regardless of the danger involved.",
+                        "spans": [
+                          {
+                            "style": "bold",
+                            "text": "The Pilgrim:"
+                          }
+                        ]
+                      },
+                      {
+                        "text": "The Guardian: Protects an apparently worthless object with extraordinary determination.",
+                        "spans": [
+                          {
+                            "style": "bold",
+                            "text": "The Guardian:"
+                          }
+                        ]
+                      },
+                      {
+                        "text": "The Mimic: Imitates the words, actions, and mannerisms of those around it.",
+                        "spans": [
+                          {
+                            "style": "bold",
+                            "text": "The Mimic:"
+                          }
+                        ]
+                      },
+                      {
+                        "text": "The Witness: Desperately attempts to warn others of something it claims is coming.",
+                        "spans": [
+                          {
+                            "style": "bold",
+                            "text": "The Witness:"
+                          }
+                        ]
+                      },
+                      {
+                        "text": "The Lost: Believes it is still travelling through Whisperspace, treating realspace and its inhabitants as part of a dream.",
+                        "spans": [
+                          {
+                            "style": "bold",
+                            "text": "The Lost:"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "A Whisper-Touched NPC need not be an enemy. Understanding what it wants may be more important than fighting it.",
+                    "spans": []
+                  }
+                ],
+                "sections": []
+              },
+              {
+                "title": "Preserving the Mystery",
+                "slug": "preserving-the-mystery",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "Whisper-Touched phenomena should remain strange, unsettling, and difficult to explain.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Avoid making every Whisper-Touched creature a visibly mutated monster. An ordinary-looking person who knows what the characters dreamed last night may be more disturbing than a creature with claws and supernatural powers.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Likewise, a Whisper-Touched creature's abilities do not necessarily prove anything about the true nature of Whisperspace. The GM may leave the explanation uncertain.",
+                    "spans": []
+                  },
+                  {
+                    "type": "paragraph",
+                    "text": "Whisper-Touched NPCs should make the players wonder what Whisperspace really is—and whether something has come back with them.",
+                    "spans": [
+                      {
+                        "style": "bold",
+                        "text": "Whisper-Touched NPCs should make the players wonder what Whisperspace really is—and whether something has come back with them."
+                      }
+                    ]
+                  }
+                ],
+                "sections": []
+              }
+            ]
+          }
+        ]
       }
     ]
   },
@@ -18991,7 +20053,7 @@
               {
                 "style": "link_underline",
                 "text": "Whisperspace Prebuilt Ships",
-                "href": "https://www.google.com/url?q=https://docs.google.com/document/d/1XiRWRsOdGWYK-RYJuTo70ptH0Rf6Jq-AZNij4rZ43_o/edit?tab%3Dt.0%23heading%3Dh.athg476geqtz&sa=D&source=editors&ust=1796365937230197&usg=AOvVaw08C44lQwAURRKnkUuGi5An"
+                "href": "https://www.google.com/url?q=https://docs.google.com/document/d/1XiRWRsOdGWYK-RYJuTo70ptH0Rf6Jq-AZNij4rZ43_o/edit?tab%3Dt.0%23heading%3Dh.athg476geqtz&sa=D&source=editors&ust=1796369431699909&usg=AOvVaw3jJkGWAVC_JnhymFt3i8dG"
               }
             ]
           }
