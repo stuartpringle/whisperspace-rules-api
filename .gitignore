@@ -8,3 +8,5 @@ dist
 .codex/BYPASS-LOG.tsv
 .codex/audits/
 .codex/*.log
+# Uploaded NPC images (served by the character API from here)
+storage/

@@ -444,6 +444,29 @@ Notes:
 - Skill IDs are defined by `https://rules-api.whisperspace.com/rules-api/latest/skills.json`.
 - Inventory item types: `item`, `cyberware`, `narcotics`, `hacker_gear`.
 
+### NPCs / Bestiary
+
+NPC stat blocks (Competency-based, per the rules chapter *Enemy NPCs, Villains, and Monsters*) are stored separately from characters, in the `npcs` table (implementation: `public/character-api/npcs.php`). Records follow `sdk/schema/npc-record.v1.json`, generated from the sdk's `NpcRecordV1Schema` and also served at `GET /character-api/npc-schema.json`.
+
+Visibility:
+- `private`: owner (and admins) only. Other users get `404`, never `403`.
+- `public`: anyone can read and copy.
+- `official`: the curated bestiary; only admins (session `is_admin` or the API key) can create or edit.
+
+Endpoints (writes need a session plus `X-CSRF-Token`, or the API key):
+- `GET /character-api/npcs?scope=default|official|public|mine|all`: summaries. `default` = official + mine; `all` is admin-only.
+- `POST /character-api/npcs?visibility=private|public|official`
+- `GET|PUT|DELETE /character-api/npcs/:id` (`PUT` honours `If-Unmodified-Since` like characters)
+- `POST /character-api/npcs/:id/copy`: private copy for the caller; `meta.sourceNpcId` points back.
+- `POST|DELETE /character-api/npcs/:id/images/portrait|token`: raw image body (PNG/JPEG/WebP/GIF, 7 MB, 16 MP max; 30 uploads/hour/IP). Portraits fit within 500px; tokens are padded to a square, max 512px; both re-encoded to WebP and never upscaled.
+- `GET /character-api/npc-media/:file`: serves stored images (`Cache-Control: immutable`).
+
+Responses are `{ "record": NpcRecordV1, "meta": { visibility, owned, editable, sourceNpcId } }`.
+
+Images only change through the image routes: `images` sent with a create/update is ignored, so records cannot point at external URLs. Files are content-addressed under `storage/npc-media/` (override with `WS_NPC_MEDIA_DIR`; gitignored, outside `dist/` so rebuilds keep them), shared between copies, and deleted once no NPC references them. Image URLs use `WS_CHARACTER_API_PUBLIC_URL` when set, otherwise the request host.
+
+Regression test: `node scripts/test-npcs.mjs` (also run by the root `rules:publish` via `scripts/test-character-auth.sh`).
+
 ## Codex Audit Guardrails
 
 Local operational files:

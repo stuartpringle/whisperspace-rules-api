@@ -6,6 +6,7 @@ CHAR_API_SRC="public/character-api"
 CHAR_API_DEST="${PWD}/dist/character-api"
 mkdir -p "${CHAR_API_DEST}"
 cp "${CHAR_API_SRC}/index.php" "${CHAR_API_DEST}/index.php"
+cp "${CHAR_API_SRC}/npcs.php" "${CHAR_API_DEST}/npcs.php"
 cp "${CHAR_API_SRC}/.htaccess" "${CHAR_API_DEST}/.htaccess"
 if [[ -f "${CHAR_API_SRC}/.env.example" ]]; then
   cp "${CHAR_API_SRC}/.env.example" "${CHAR_API_DEST}/.env.example"

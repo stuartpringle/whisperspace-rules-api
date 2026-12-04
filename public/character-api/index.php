@@ -199,13 +199,14 @@ function client_ip(): string {
   return (string)$ip;
 }
 
-function rate_limit(int $limit, int $windowSeconds): void {
+function rate_limit(int $limit, int $windowSeconds, string $bucket = ""): void {
   $dir = sys_get_temp_dir() . "/whisperspace_character_rate";
   if (!is_dir($dir)) {
     @mkdir($dir, 0755, true);
   }
   $ip = client_ip();
-  $key = preg_replace("/[^a-zA-Z0-9_.-]/", "_", $ip);
+  // An optional bucket gives an endpoint its own counter on top of the global one.
+  $key = preg_replace("/[^a-zA-Z0-9_.-]/", "_", ($bucket !== "" ? "{$bucket}-" : "") . $ip);
   $file = $dir . "/" . $key . ".json";
   $now = time();
   $data = ["windowStart" => $now, "count" => 0];
@@ -419,6 +420,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_obr_room_backups_table($pdo);
   ensure_password_resets_table($pdo);
   ensure_oauth_accounts_table($pdo);
+  ensure_npcs_table($pdo);
 }
 
 function column_exists(PDO $pdo, string $table, string $column): bool {
@@ -740,24 +742,28 @@ function parse_body(): array {
   return is_array($body) ? $body : [];
 }
 
-function schema_path(): string {
-  $env = getenv("WS_CHARACTER_SCHEMA_PATH");
+function sdk_schema_path(string $file, string $envVar): string {
+  $env = getenv($envVar);
   if (is_string($env) && $env !== "") return $env;
   $path = first_existing_path([
-    $GLOBALS["ecosystemRoot"] . "/sdk/schema/character-record.v1.json",
-    $GLOBALS["legacyRoot"] . "/whisperspace-sdk/schema/character-record.v1.json",
+    $GLOBALS["ecosystemRoot"] . "/sdk/schema/" . $file,
+    $GLOBALS["legacyRoot"] . "/whisperspace-sdk/schema/" . $file,
   ]);
   return is_string($path) && $path !== ""
     ? $path
-    : $GLOBALS["ecosystemRoot"] . "/sdk/schema/character-record.v1.json";
+    : $GLOBALS["ecosystemRoot"] . "/sdk/schema/" . $file;
 }
 
-function load_schema(): array {
-  $path = schema_path();
+function load_sdk_schema(string $file, string $envVar): array {
+  $path = sdk_schema_path($file, $envVar);
   if (!file_exists($path)) return [];
   $raw = file_get_contents($path);
   $decoded = json_decode($raw ?: "{}", true);
   return is_array($decoded) ? $decoded : [];
+}
+
+function load_schema(): array {
+  return load_sdk_schema("character-record.v1.json", "WS_CHARACTER_SCHEMA_PATH");
 }
 
 function validate_value($value, array $schema, string $path, array &$errors): void {
@@ -2124,8 +2130,24 @@ if (count($tail) === 0) {
       "POST /character-api/obr-room-backups?roomId=:roomId",
       "GET /character-api/admin/characters",
       "DELETE /character-api/admin/characters?confirm=1",
+      "GET /character-api/npc-schema.json",
+      "GET /character-api/npcs?scope=default|official|public|mine|all",
+      "POST /character-api/npcs?visibility=private|public|official",
+      "GET /character-api/npcs/:id",
+      "PUT /character-api/npcs/:id",
+      "DELETE /character-api/npcs/:id",
+      "POST /character-api/npcs/:id/copy",
+      "POST /character-api/npcs/:id/images/portrait|token",
+      "DELETE /character-api/npcs/:id/images/portrait|token",
+      "GET /character-api/npc-media/:file",
     ],
   ]);
+}
+
+require_once __DIR__ . "/npcs.php";
+
+if ($tail[0] === "npc-media") {
+  handle_npc_media($tail);
 }
 
 $pdo = open_db();
@@ -2141,6 +2163,18 @@ if ($tail[0] === "schema.json") {
     respond_error(500, "schema_unavailable");
   }
   respond(200, $schema);
+}
+
+if ($tail[0] === "npc-schema.json") {
+  $schema = load_sdk_schema("npc-record.v1.json", "WS_NPC_SCHEMA_PATH");
+  if ($schema === []) {
+    respond_error(500, "schema_unavailable");
+  }
+  respond(200, $schema);
+}
+
+if ($tail[0] === "npcs") {
+  handle_npcs($pdo, $tail, $hasValidApiKey);
 }
 
 if ($tail[0] === "auth") {

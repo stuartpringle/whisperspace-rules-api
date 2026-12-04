@@ -8,6 +8,9 @@ TMP_DB="$(mktemp /tmp/ws-character-api-test-XXXXXX.sqlite)"
 SERVER_LOG="$(mktemp /tmp/ws-character-api-server-XXXXXX.log)"
 JAR_ONE="$(mktemp /tmp/ws-character-api-jar1-XXXXXX.txt)"
 JAR_TWO="$(mktemp /tmp/ws-character-api-jar2-XXXXXX.txt)"
+# Private temp dir for the server so its per-IP rate-limit state starts empty
+# (the API keeps it under sys_get_temp_dir(), shared by every 127.0.0.1 client).
+SERVER_TMP="$(mktemp -d /tmp/ws-character-api-tmp-XXXXXX)"
 
 SERVER_PID=""
 cleanup() {
@@ -16,6 +19,7 @@ cleanup() {
     wait "${SERVER_PID}" 2>/dev/null || true
   fi
   rm -f "${TMP_DB}" "${SERVER_LOG}" "${JAR_ONE}" "${JAR_TWO}"
+  rm -rf "${SERVER_TMP}"
 }
 trap cleanup EXIT
 
@@ -32,6 +36,7 @@ start_server() {
       WS_CHARACTER_DB_DRIVER=sqlite \
         WS_CHARACTER_DB_PATH="${TMP_DB}" \
         WS_COOKIE_DOMAIN= \
+        TMPDIR="${SERVER_TMP}" \
         php8.4 -S "127.0.0.1:${PORT}" -t public
     ) >"${SERVER_LOG}" 2>&1 &
     SERVER_PID="$!"

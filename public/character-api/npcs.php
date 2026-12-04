@@ -1,0 +1,489 @@
+<?php
+
+declare(strict_types=1);
+
+// NPC / bestiary storage for the character API. Included from index.php and
+// built on its helpers (auth, CSRF, schema validation, DB driver handling).
+//
+// Records follow sdk/schema/npc-record.v1.json (generated from the sdk's
+// NpcRecordV1Schema). Visibility: private (owner only), public (anyone can
+// read/copy), official (admin-curated, the shared bestiary).
+//
+// Images only change through the upload/delete routes: a record PUT keeps the
+// stored images, so clients cannot point an NPC at an arbitrary external URL.
+// Image files are content-addressed and shared between copies; a file is
+// removed only once no NPC references it.
+
+const NPC_VISIBILITIES = ["private", "public", "official"];
+// Below php-fpm post_max_size (8M), which would otherwise drop the body silently.
+const NPC_IMAGE_MAX_BYTES = 7 * 1024 * 1024;
+const NPC_IMAGE_MAX_PIXELS = 16 * 1024 * 1024;
+// kind => [max edge in px, pad to a square]
+const NPC_IMAGE_KINDS = [
+  "portrait" => [500, false],
+  "token" => [512, true],
+];
+
+function ensure_npcs_table(PDO $pdo): void {
+  if (is_mysql_driver(db_driver())) {
+    $pdo->exec(<<<'SQL'
+CREATE TABLE IF NOT EXISTS `npcs` (
+  `id` VARCHAR(36) PRIMARY KEY,
+  `owner_user_id` VARCHAR(36) NULL,
+  `visibility` VARCHAR(16) NOT NULL DEFAULT 'private',
+  `name` TEXT,
+  `tier` INT NOT NULL DEFAULT 0,
+  `type` VARCHAR(16) NOT NULL,
+  `source_npc_id` VARCHAR(36) NULL,
+  `data` LONGTEXT NOT NULL,
+  `created_at` VARCHAR(40) NOT NULL,
+  `updated_at` VARCHAR(40) NOT NULL
+)
+SQL
+    );
+  } else {
+    $pdo->exec(<<<'SQL'
+CREATE TABLE IF NOT EXISTS npcs (
+  id TEXT PRIMARY KEY,
+  owner_user_id TEXT NULL,
+  visibility TEXT NOT NULL DEFAULT 'private',
+  name TEXT,
+  tier INTEGER NOT NULL DEFAULT 0,
+  type TEXT NOT NULL,
+  source_npc_id TEXT NULL,
+  data TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)
+SQL
+    );
+  }
+  create_index_if_missing($pdo, "npcs", "idx_npcs_owner", "owner_user_id");
+  create_index_if_missing($pdo, "npcs", "idx_npcs_visibility", "visibility");
+}
+
+// ---- validation -------------------------------------------------------------
+
+function validate_npc_record(array $record): array {
+  $schema = load_sdk_schema("npc-record.v1.json", "WS_NPC_SCHEMA_PATH");
+  if ($schema === []) return ["schema_unavailable"];
+  $errors = [];
+  validate_value($record, $schema, "", $errors);
+  if (is_string($record["name"] ?? null) && trim($record["name"]) === "") {
+    $errors[] = "name must not be empty";
+  }
+  return $errors;
+}
+
+function npc_requested_visibility(array &$body, ?string $fallback): ?string {
+  $value = $_GET["visibility"] ?? ($body["visibility"] ?? $fallback);
+  unset($body["visibility"]);
+  if (!is_string($value)) return $fallback;
+  $value = strtolower(trim($value));
+  if (!in_array($value, NPC_VISIBILITIES, true)) {
+    respond_error(400, "invalid_visibility", ["allowed" => NPC_VISIBILITIES]);
+  }
+  return $value;
+}
+
+function require_npc_visibility_allowed(string $visibility, ?array $user, bool $hasValidApiKey): void {
+  if ($visibility === "official" && !$hasValidApiKey && !($user["is_admin"] ?? false)) {
+    respond_error(403, "admin_required", ["message" => "Only admins can publish official NPCs."]);
+  }
+}
+
+// ---- access -------------------------------------------------------------------
+
+function npc_owned_by(array $row, ?array $user): bool {
+  return $user !== null && isset($user["id"]) && ($row["owner_user_id"] ?? null) === $user["id"];
+}
+
+function npc_is_admin(?array $user, bool $hasValidApiKey): bool {
+  return $hasValidApiKey || (bool)($user["is_admin"] ?? false);
+}
+
+function npc_can_view(array $row, ?array $user, bool $hasValidApiKey): bool {
+  if (in_array($row["visibility"], ["public", "official"], true)) return true;
+  return npc_owned_by($row, $user) || npc_is_admin($user, $hasValidApiKey);
+}
+
+function npc_can_edit(array $row, ?array $user, bool $hasValidApiKey): bool {
+  if (npc_is_admin($user, $hasValidApiKey)) return true;
+  return $row["visibility"] !== "official" && npc_owned_by($row, $user);
+}
+
+function npc_meta(array $row, ?array $user, bool $hasValidApiKey): array {
+  return [
+    "visibility" => $row["visibility"],
+    "owned" => npc_owned_by($row, $user),
+    "editable" => npc_can_edit($row, $user, $hasValidApiKey),
+    "sourceNpcId" => $row["source_npc_id"] ?? null,
+  ];
+}
+
+function npc_decode(array $row): array {
+  $decoded = json_decode($row["data"] ?? "", true);
+  if (!is_array($decoded)) return [];
+  // json_decode turns the empty competencies object into [], which would re-encode as a list.
+  if (array_key_exists("competencies", $decoded) && $decoded["competencies"] === []) {
+    $decoded["competencies"] = (object)[];
+  }
+  return $decoded;
+}
+
+function npc_encode(array $record): string {
+  if (array_key_exists("competencies", $record) && $record["competencies"] === []) {
+    $record["competencies"] = (object)[];
+  }
+  return json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+}
+
+function npc_fetch_row(PDO $pdo, string $id): ?array {
+  $stmt = $pdo->prepare("SELECT * FROM npcs WHERE id = :id");
+  $stmt->execute([":id" => $id]);
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  return $row ?: null;
+}
+
+function npc_respond(int $code, array $row, ?array $user, bool $hasValidApiKey): void {
+  respond($code, ["record" => npc_decode($row), "meta" => npc_meta($row, $user, $hasValidApiKey)]);
+}
+
+function npc_write(PDO $pdo, array $record, array $columns, bool $insert): array {
+  $params = [
+    ":id" => $record["id"],
+    ":name" => $record["name"],
+    ":tier" => (int)$record["tier"],
+    ":type" => $record["type"],
+    ":data" => npc_encode($record),
+    ":updated_at" => $record["updatedAt"],
+    ":visibility" => $columns["visibility"],
+  ];
+  if ($insert) {
+    $stmt = $pdo->prepare(<<<'SQL'
+INSERT INTO npcs (id, owner_user_id, visibility, name, tier, type, source_npc_id, data, created_at, updated_at)
+VALUES (:id, :owner, :visibility, :name, :tier, :type, :source, :data, :created_at, :updated_at)
+SQL
+    );
+    $params[":owner"] = $columns["owner_user_id"];
+    $params[":source"] = $columns["source_npc_id"] ?? null;
+    $params[":created_at"] = $record["createdAt"];
+  } else {
+    $stmt = $pdo->prepare(<<<'SQL'
+UPDATE npcs SET visibility = :visibility, name = :name, tier = :tier, type = :type, data = :data, updated_at = :updated_at
+WHERE id = :id
+SQL
+    );
+  }
+  $stmt->execute($params);
+  return npc_fetch_row($pdo, $record["id"]);
+}
+
+// ---- images ---------------------------------------------------------------------
+
+function npc_media_dir(): string {
+  $env = getenv("WS_NPC_MEDIA_DIR");
+  return is_string($env) && $env !== "" ? $env : $GLOBALS["controlRoot"] . "/storage/npc-media";
+}
+
+function npc_media_base_url(): string {
+  $env = getenv("WS_CHARACTER_API_PUBLIC_URL");
+  if (is_string($env) && $env !== "") return rtrim($env, "/");
+  $scheme = is_secure_request() ? "https" : "http";
+  $host = $_SERVER["HTTP_HOST"] ?? "rules-api.whisperspace.com";
+  return "{$scheme}://{$host}/character-api";
+}
+
+function npc_media_file_from_url(?string $url): ?string {
+  if (!is_string($url)) return null;
+  return preg_match('#/npc-media/([a-f0-9]{32}\.webp)$#', $url, $m) ? $m[1] : null;
+}
+
+function npc_image_files(array $record): array {
+  $files = [];
+  foreach (array_keys(NPC_IMAGE_KINDS) as $kind) {
+    $file = npc_media_file_from_url($record["images"][$kind] ?? null);
+    if ($file !== null) $files[] = $file;
+  }
+  return $files;
+}
+
+/** Delete media files that no NPC references any more (copies share files). */
+function npc_cleanup_media(PDO $pdo, array $files): void {
+  foreach (array_unique($files) as $file) {
+    $stmt = $pdo->prepare("SELECT COUNT(*) AS count FROM npcs WHERE data LIKE :pattern");
+    $stmt->execute([":pattern" => "%/npc-media/{$file}%"]);
+    if ((int)($stmt->fetch(PDO::FETCH_ASSOC)["count"] ?? 0) === 0) {
+      @unlink(npc_media_dir() . "/" . $file);
+    }
+  }
+}
+
+/** Decode an uploaded image, resize it for its role and re-encode as WebP. */
+function npc_process_image(string $bytes, string $kind): string {
+  [$maxEdge, $square] = NPC_IMAGE_KINDS[$kind];
+  $info = @getimagesizefromstring($bytes);
+  if (!$info || !in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP, IMAGETYPE_GIF], true)) {
+    respond_error(415, "unsupported_image", ["message" => "Upload a PNG, JPEG, WebP or GIF image."]);
+  }
+  [$width, $height] = $info;
+  if ($width < 1 || $height < 1 || $width * $height > NPC_IMAGE_MAX_PIXELS) {
+    respond_error(413, "image_too_large", ["message" => "Image dimensions are too large."]);
+  }
+  $src = @imagecreatefromstring($bytes);
+  if ($src === false) respond_error(415, "unsupported_image");
+
+  $canvasW = $width;
+  $canvasH = $height;
+  if ($square) {
+    $canvasW = $canvasH = max($width, $height);
+  }
+  $scale = min(1, $maxEdge / max($canvasW, $canvasH));
+  $outW = max(1, (int)round($canvasW * $scale));
+  $outH = max(1, (int)round($canvasH * $scale));
+  $drawW = max(1, (int)round($width * $scale));
+  $drawH = max(1, (int)round($height * $scale));
+
+  $dst = imagecreatetruecolor($outW, $outH);
+  imagealphablending($dst, false);
+  imagesavealpha($dst, true);
+  imagefill($dst, 0, 0, imagecolorallocatealpha($dst, 0, 0, 0, 127));
+  imagecopyresampled($dst, $src, intdiv($outW - $drawW, 2), intdiv($outH - $drawH, 2), 0, 0, $drawW, $drawH, $width, $height);
+
+  ob_start();
+  imagewebp($dst, null, 85);
+  $out = (string)ob_get_clean();
+  imagedestroy($src);
+  imagedestroy($dst);
+  if ($out === "") respond_error(500, "image_encode_failed");
+  return $out;
+}
+
+function npc_store_image(string $webp): string {
+  $dir = npc_media_dir();
+  if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+    respond_error(500, "media_storage_unavailable");
+  }
+  $file = substr(hash("sha256", $webp), 0, 32) . ".webp";
+  $path = "{$dir}/{$file}";
+  if (!file_exists($path)) {
+    $tmp = "{$path}." . bin2hex(random_bytes(4)) . ".tmp";
+    if (file_put_contents($tmp, $webp) === false || !rename($tmp, $path)) {
+      @unlink($tmp);
+      respond_error(500, "media_storage_unavailable");
+    }
+  }
+  return $file;
+}
+
+function read_upload_body(): string {
+  $length = (int)($_SERVER["CONTENT_LENGTH"] ?? 0);
+  if ($length > NPC_IMAGE_MAX_BYTES) respond_error(413, "image_too_large", ["maxBytes" => NPC_IMAGE_MAX_BYTES]);
+  $bytes = (string)file_get_contents("php://input", false, null, 0, NPC_IMAGE_MAX_BYTES + 1);
+  if (strlen($bytes) > NPC_IMAGE_MAX_BYTES) respond_error(413, "image_too_large", ["maxBytes" => NPC_IMAGE_MAX_BYTES]);
+  if ($bytes === "") respond_error(400, "empty_upload");
+  return $bytes;
+}
+
+function handle_npc_media(array $tail): void {
+  $file = $tail[1] ?? "";
+  if (!preg_match('/^[a-f0-9]{32}\.webp$/', $file)) respond_error(404, "not_found");
+  $path = npc_media_dir() . "/" . $file;
+  if (!is_file($path)) respond_error(404, "not_found");
+  header("Content-Type: image/webp");
+  header("Content-Length: " . filesize($path));
+  // Content-addressed: a file's bytes never change.
+  header("Cache-Control: public, max-age=31536000, immutable");
+  header("X-Content-Type-Options: nosniff");
+  readfile($path);
+  exit;
+}
+
+// ---- routes -------------------------------------------------------------------
+
+function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
+  $scope = strtolower((string)($_GET["scope"] ?? "default"));
+  $where = [];
+  $params = [];
+  $mine = $user !== null && isset($user["id"]);
+  switch ($scope) {
+    case "official":
+      $where[] = "visibility = 'official'";
+      break;
+    case "public":
+      $where[] = "visibility = 'public'";
+      break;
+    case "mine":
+      if (!$mine) respond_error(401, "unauthenticated");
+      $where[] = "owner_user_id = :uid";
+      $params[":uid"] = $user["id"];
+      break;
+    case "all":
+      if (!npc_is_admin($user, $hasValidApiKey)) respond_error(403, "admin_required");
+      break;
+    case "default":
+      $where[] = $mine ? "(visibility = 'official' OR owner_user_id = :uid)" : "visibility = 'official'";
+      if ($mine) $params[":uid"] = $user["id"];
+      break;
+    default:
+      respond_error(400, "invalid_scope", ["allowed" => ["default", "official", "public", "mine", "all"]]);
+  }
+  $sql = "SELECT * FROM npcs" . ($where ? " WHERE " . implode(" AND ", $where) : "") . " ORDER BY tier ASC, name ASC";
+  $stmt = $pdo->prepare($sql);
+  $stmt->execute($params);
+  $items = [];
+  foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+    $record = npc_decode($row);
+    $items[] = [
+      "id" => $row["id"],
+      "name" => $row["name"],
+      "tier" => (int)$row["tier"],
+      "type" => $row["type"],
+      "whisperTouched" => (bool)($record["whisperTouched"] ?? false),
+      "faction" => $record["faction"] ?? null,
+      "images" => $record["images"] ?? (object)[],
+      "updatedAt" => $row["updated_at"],
+    ] + npc_meta($row, $user, $hasValidApiKey);
+  }
+  respond(200, ["items" => $items]);
+}
+
+function npc_create(PDO $pdo, bool $hasValidApiKey): void {
+  require_csrf_unless_api_key($hasValidApiKey);
+  $user = npc_require_actor($pdo, $hasValidApiKey);
+  $body = parse_body();
+  $visibility = npc_requested_visibility($body, "private");
+  require_npc_visibility_allowed($visibility, $user, $hasValidApiKey);
+  $now = gmdate("c");
+  $body["id"] = is_string($body["id"] ?? null) && $body["id"] !== "" ? $body["id"] : uuid4();
+  if (!preg_match('/^[A-Za-z0-9_-]{1,36}$/', $body["id"])) {
+    respond_error(400, "invalid_id", ["message" => "id must be 1-36 letters, digits, '-' or '_'."]);
+  }
+  $body["version"] = 1;
+  $body["createdAt"] = $now;
+  $body["updatedAt"] = $now;
+  unset($body["images"]);
+  $errors = validate_npc_record($body);
+  if ($errors) respond_error(400, "validation_failed", $errors);
+  if (npc_fetch_row($pdo, $body["id"])) respond_error(409, "conflict", ["message" => "NPC already exists"]);
+  $row = npc_write($pdo, $body, ["owner_user_id" => $user["id"] ?? null, "visibility" => $visibility], true);
+  npc_respond(201, $row, $user, $hasValidApiKey);
+}
+
+function npc_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): void {
+  $body = parse_body();
+  if (($body["id"] ?? $row["id"]) !== $row["id"]) respond_error(400, "id_mismatch");
+  $visibility = npc_requested_visibility($body, $row["visibility"]);
+  require_npc_visibility_allowed($visibility, $user, $hasValidApiKey);
+
+  $ifUnmod = get_if_unmodified_since();
+  if ($ifUnmod && !isset($_GET["force"])) {
+    $remote = strtotime($row["updated_at"] ?? "");
+    $client = strtotime($ifUnmod);
+    if ($remote && $client && $remote > $client) {
+      respond_error(409, "conflict", ["current" => npc_decode($row)]);
+    }
+  }
+  $stored = npc_decode($row);
+  $body["id"] = $row["id"];
+  $body["version"] = 1;
+  $body["createdAt"] = $stored["createdAt"] ?? $row["created_at"];
+  $body["updatedAt"] = gmdate("c");
+  unset($body["images"]);
+  if (!empty($stored["images"])) $body["images"] = $stored["images"];
+  $errors = validate_npc_record($body);
+  if ($errors) respond_error(400, "validation_failed", $errors);
+  $updated = npc_write($pdo, $body, ["visibility" => $visibility], false);
+  npc_respond(200, $updated, $user, $hasValidApiKey);
+}
+
+function npc_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
+  $user = require_auth($pdo);
+  $record = npc_decode($source);
+  $now = gmdate("c");
+  $record["id"] = uuid4();
+  $record["createdAt"] = $now;
+  $record["updatedAt"] = $now;
+  $row = npc_write($pdo, $record, [
+    "owner_user_id" => $user["id"],
+    "visibility" => "private",
+    "source_npc_id" => $source["id"],
+  ], true);
+  npc_respond(201, $row, $user, $hasValidApiKey);
+}
+
+function npc_set_image(PDO $pdo, array $row, string $kind, ?string $bytes, ?array $user, bool $hasValidApiKey): void {
+  $record = npc_decode($row);
+  $previous = npc_media_file_from_url($record["images"][$kind] ?? null);
+  $images = is_array($record["images"] ?? null) ? $record["images"] : [];
+  if ($bytes === null) {
+    unset($images[$kind]);
+  } else {
+    $file = npc_store_image(npc_process_image($bytes, $kind));
+    $images[$kind] = npc_media_base_url() . "/npc-media/" . $file;
+  }
+  if ($images) $record["images"] = $images;
+  else unset($record["images"]);
+  $record["updatedAt"] = gmdate("c");
+  $updated = npc_write($pdo, $record, ["visibility" => $row["visibility"]], false);
+  if ($previous !== null) npc_cleanup_media($pdo, [$previous]);
+  npc_respond(200, $updated, $user, $hasValidApiKey);
+}
+
+function require_csrf_unless_api_key(bool $hasValidApiKey): void {
+  if (!$hasValidApiKey) require_csrf();
+}
+
+/** The acting user: a signed-in session, or an admin acting through the API key. */
+function npc_require_actor(PDO $pdo, bool $hasValidApiKey): array {
+  $user = current_user($pdo);
+  if ($user) return $user;
+  if ($hasValidApiKey) return ["id" => null, "is_admin" => true];
+  respond_error(401, "unauthenticated");
+}
+
+function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
+  $method = $_SERVER["REQUEST_METHOD"];
+  $user = current_user($pdo);
+
+  if (count($tail) === 1) {
+    if ($method === "GET") npc_list($pdo, $user, $hasValidApiKey);
+    if ($method === "POST") npc_create($pdo, $hasValidApiKey);
+    respond_error(405, "method_not_allowed");
+  }
+
+  $row = npc_fetch_row($pdo, (string)$tail[1]);
+  if (!$row || !npc_can_view($row, $user, $hasValidApiKey)) {
+    // Private NPCs of other users are indistinguishable from missing ones.
+    respond_error(404, "not_found");
+  }
+
+  $action = $tail[2] ?? null;
+  if ($action === null) {
+    if ($method === "GET") npc_respond(200, $row, $user, $hasValidApiKey);
+    if (!in_array($method, ["PUT", "DELETE"], true)) respond_error(405, "method_not_allowed");
+    require_csrf_unless_api_key($hasValidApiKey);
+    if (!npc_can_edit($row, $user, $hasValidApiKey)) respond_error(403, "forbidden");
+    if ($method === "PUT") npc_update($pdo, $row, $user, $hasValidApiKey);
+    $files = npc_image_files(npc_decode($row));
+    $pdo->prepare("DELETE FROM npcs WHERE id = :id")->execute([":id" => $row["id"]]);
+    npc_cleanup_media($pdo, $files);
+    respond(200, ["ok" => true]);
+  }
+
+  if ($action === "copy" && count($tail) === 3) {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    require_csrf();
+    npc_copy($pdo, $row, $hasValidApiKey);
+  }
+
+  if ($action === "images" && count($tail) === 4 && array_key_exists($tail[3], NPC_IMAGE_KINDS)) {
+    if (!in_array($method, ["POST", "DELETE"], true)) respond_error(405, "method_not_allowed");
+    require_csrf_unless_api_key($hasValidApiKey);
+    if (!npc_can_edit($row, $user, $hasValidApiKey)) respond_error(403, "forbidden");
+    if ($method === "POST") rate_limit(30, 3600, "npc-image-upload");
+    npc_set_image($pdo, $row, $tail[3], $method === "POST" ? read_upload_body() : null, $user, $hasValidApiKey);
+  }
+
+  respond_error(404, "not_found");
+}
