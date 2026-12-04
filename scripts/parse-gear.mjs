@@ -103,7 +103,7 @@ function inferGameplayEffectsFromText(raw) {
     out.push(`${key}${sign}${Math.abs(Math.trunc(num))}`);
   };
 
-  const p1 = /(?:increase|decrease|reduce|gain|lose|grant|grants|add|adds)\s+([a-z][a-z\s_]+?)\s+(?:by\s+)?([+\-]?\d+)/gi;
+  const p1 = /(?:increase|decrease|reduce|gain|lose|grant|grants|add|adds)\s+([a-z][a-z\s_]+?)\s+(?:by\s+)?\(?([+\-]?\d+)\)?/gi;
   let m;
   while ((m = p1.exec(text)) !== null) {
     const phrase = String(m[0] ?? "").toLowerCase();

@@ -110,8 +110,10 @@ items:
     uses: 1 reload
     bulk: 1
     cost: 750
+    gameplayEffects: piercing+1
   - name: Ammo (Explosive)
     effect: Adds Shredding (1) to attacks. Attacks deal Explosive damage.
     uses: 1 reload
     bulk: 1
     cost: 750
+    gameplayEffects: shredding+1
