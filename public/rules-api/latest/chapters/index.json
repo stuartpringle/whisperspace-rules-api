@@ -1,7 +1,7 @@
 {
   "description": "Whisperspace TTRPG rules, one file per chapter. Each chapter file holds that chapter's nested sections (title, content blocks, sections) exactly as in rules.json.",
   "version": "0.2.0",
-  "updatedAt": "2026-12-04T07:00:26.800Z",
+  "updatedAt": "2026-12-04T07:30:05.812Z",
   "fullRulebook": "https://rules-api.whisperspace.com/rules-api/latest/rules.json",
   "chapters": [
     {
@@ -108,9 +108,9 @@
       "slug": "enemy-npcs-villains-and-monsters",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/enemy-npcs-villains-and-monsters.json",
       "docsUrl": "https://docs.whisperspace.com/enemy-npcs-villains-and-monsters/",
-      "bytes": 44134,
-      "sha256": "0273cbf116f60468c10ef42e4ecf5b3b8c66ce2bd42a08debb15b81896aca513",
-      "updatedAt": "2026-12-04T07:00:26.800Z"
+      "bytes": 48265,
+      "sha256": "03985f30801cf5e23bd02ce9e74f64a18ff104488bf3a337841abc39bf5f6905",
+      "updatedAt": "2026-12-04T07:30:05.812Z"
     },
     {
       "title": "Environments",
@@ -217,8 +217,8 @@
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/starships.json",
       "docsUrl": "https://docs.whisperspace.com/starships/",
       "bytes": 28914,
-      "sha256": "0b1616e526fc66e875046d3d71554f06b0ce330489fe3336e8dc8c5bffe905f2",
-      "updatedAt": "2026-12-04T07:00:26.800Z"
+      "sha256": "98ec2da725e766cd66de7cae2488d21128ebc833f917767bf61d99cce74e957c",
+      "updatedAt": "2026-12-04T07:30:05.812Z"
     },
     {
       "title": "Stealth",
