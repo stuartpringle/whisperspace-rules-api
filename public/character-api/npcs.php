@@ -241,22 +241,26 @@ function npc_token_ring_colour(float $u, float $lift): array {
 
 /**
  * A round token: the centre square of the image (never upscaled, at most $maxEdge), masked
- * to a circle with anti-aliased edges and framed by the ring. Corners are transparent.
+ * to a circle with anti-aliased edges and framed by a ring outside it. Corners are transparent.
  */
 function npc_frame_token(GdImage $src, int $width, int $height, int $maxEdge): GdImage {
   $side = min($width, $height);
   $size = max(16, min($maxEdge, $side));
+  $c = $size / 2;
+  $outer = $c - 0.5;
+  $ring = max(2.0, $size * NPC_TOKEN_RING_WIDTH);
+  $inner = $outer - $ring;
+  // The picture is shrunk to fit inside the ring (1px under it for a seamless edge), so the
+  // ring frames it rather than covering its edge.
+  $artSize = min($size, (int)ceil(2 * $inner) + 2);
+  $artOffset = intdiv($size - $artSize, 2);
   $art = imagecreatetruecolor($size, $size);
-  imagecopyresampled($art, $src, 0, 0, intdiv($width - $side, 2), intdiv($height - $side, 2), $size, $size, $side, $side);
+  imagecopyresampled($art, $src, $artOffset, $artOffset, intdiv($width - $side, 2), intdiv($height - $side, 2), $artSize, $artSize, $side, $side);
 
   $out = imagecreatetruecolor($size, $size);
   imagealphablending($out, false);
   imagesavealpha($out, true);
   imagefill($out, 0, 0, imagecolorallocatealpha($out, 0, 0, 0, 127));
-  $c = $size / 2;
-  $outer = $c - 0.5;
-  $ring = max(2.0, $size * NPC_TOKEN_RING_WIDTH);
-  $inner = $outer - $ring;
   for ($y = 0; $y < $size; $y++) {
     $dy = $y + 0.5 - $c;
     $lift = -$dy / $c;
