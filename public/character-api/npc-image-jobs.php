@@ -278,8 +278,9 @@ function handle_npc_image_jobs(PDO $pdo, array $tail): void {
     $stmt = $pdo->prepare("SELECT * FROM npc_image_jobs WHERE status = 'queued' AND not_before <= :now ORDER BY created_at ASC LIMIT 5");
     $stmt->execute([":now" => gmdate("c")]);
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $job) {
-      $claim = $pdo->prepare("UPDATE npc_image_jobs SET status = 'running', attempts = attempts + 1, claimed_at = :now, updated_at = :now WHERE id = :id AND status = 'queued'");
-      $claim->execute([":now" => gmdate("c"), ":id" => $job["id"]]);
+      $claim = $pdo->prepare("UPDATE npc_image_jobs SET status = 'running', attempts = attempts + 1, claimed_at = :claimed, updated_at = :updated WHERE id = :id AND status = 'queued'");
+      $now = gmdate("c");
+      $claim->execute([":claimed" => $now, ":updated" => $now, ":id" => $job["id"]]);
       if ($claim->rowCount() !== 1) continue;
       respond(200, ["job" => ["id" => $job["id"], "kind" => $job["kind"], "prompt" => $job["prompt"]]]);
     }

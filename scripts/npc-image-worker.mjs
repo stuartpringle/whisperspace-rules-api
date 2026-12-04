@@ -12,6 +12,7 @@
 // Config (rules-api/.env or the environment):
 //   WS_NPC_IMAGE_WORKER_KEY  shared secret, the same value the API reads (required)
 //   WS_NPC_IMAGE_API_URL     character API base (default https://rules-api.whisperspace.com/character-api)
+//   WS_CODEX_BIN             codex executable (default: `codex` from PATH, minus asdf's pinned install folders)
 // Flags: --once (one job at most, then exit), --loop-seconds N.
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
@@ -41,6 +42,7 @@ const fileEnv = readEnvFile(join(ROOT, ".env"));
 const config = (key, fallback = "") => process.env[key] || fileEnv[key] || fallback;
 const API = config("WS_NPC_IMAGE_API_URL", "https://rules-api.whisperspace.com/character-api").replace(/\/+$/, "");
 const KEY = config("WS_NPC_IMAGE_WORKER_KEY");
+const CODEX_BIN = config("WS_CODEX_BIN", "codex");
 
 const args = process.argv.slice(2);
 const once = args.includes("--once");
@@ -64,17 +66,23 @@ async function api(method, path, { json, body, contentType } = {}) {
   return data;
 }
 
-/** Without API keys, so codex uses the ChatGPT plan login rather than a key. */
+/**
+ * Without API keys, so codex uses the ChatGPT plan login rather than a key. Also without the
+ * asdf install folders that launching node from rules-api (which pins an older Node) put
+ * first on PATH: they hold an old codex. The shim then resolves codex from the temp folder,
+ * i.e. the user's default Node.
+ */
 function cliEnv() {
   const env = { ...process.env };
-  for (const k of ["OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]) delete env[k];
+  for (const k of ["OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ASDF_NODEJS_VERSION"]) delete env[k];
+  env.PATH = (env.PATH ?? "").split(":").filter((dir) => dir && !dir.includes("/.asdf/installs/")).join(":");
   return env;
 }
 
 function runCodex(instruction, cwd) {
   return new Promise((resolve) => {
     const child = spawn(
-      "codex",
+      CODEX_BIN,
       ["exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "-s", "workspace-write", "-C", cwd, "--color", "never", "-"],
       { cwd, env: cliEnv(), stdio: ["pipe", "pipe", "pipe"] },
     );
