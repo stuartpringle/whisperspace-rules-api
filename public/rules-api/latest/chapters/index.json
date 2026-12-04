@@ -1,7 +1,7 @@
 {
   "description": "Whisperspace TTRPG rules, one file per chapter. Each chapter file holds that chapter's nested sections (title, content blocks, sections) exactly as in rules.json.",
   "version": "0.2.0",
-  "updatedAt": "2026-12-04T07:30:05.812Z",
+  "updatedAt": "2026-12-04T08:00:20.162Z",
   "fullRulebook": "https://rules-api.whisperspace.com/rules-api/latest/rules.json",
   "chapters": [
     {
@@ -108,9 +108,9 @@
       "slug": "enemy-npcs-villains-and-monsters",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/enemy-npcs-villains-and-monsters.json",
       "docsUrl": "https://docs.whisperspace.com/enemy-npcs-villains-and-monsters/",
-      "bytes": 48265,
-      "sha256": "03985f30801cf5e23bd02ce9e74f64a18ff104488bf3a337841abc39bf5f6905",
-      "updatedAt": "2026-12-04T07:30:05.812Z"
+      "bytes": 44730,
+      "sha256": "2a1eb123050f156e03006c6e602c2976e422930c80e141ddc4db2fc285bb8033",
+      "updatedAt": "2026-12-04T08:00:20.162Z"
     },
     {
       "title": "Environments",

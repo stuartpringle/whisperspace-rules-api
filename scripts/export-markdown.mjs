@@ -94,7 +94,7 @@ function renderList(block, ctx, indent = "") {
     .join("\n");
 }
 
-function renderCell(cell, ctx) {
+function renderCellParts(cell, ctx) {
   const parts = [];
   const text = renderRichText(cell, ctx);
   if (text && text !== "-") parts.push(text);
@@ -103,10 +103,26 @@ function renderCell(cell, ctx) {
       for (const item of block.items || []) parts.push(`• ${renderRichText(item, ctx)}`);
     } else if (block.type === "paragraph") {
       parts.push(renderRichText(block, ctx));
+    } else if (block.type === "table") {
+      parts.push(renderNestedTable(block, ctx));
     }
   }
   if (!parts.length && text === "-") parts.push("-");
-  return parts.join("<br>").replace(/\n+/g, "<br>").replace(/\|/g, "\\|");
+  return parts.join("<br>").replace(/\n+/g, "<br>");
+}
+
+// A table inside a table cell: Markdown pipe tables can't nest, but GitHub renders
+// inline HTML tables in a cell (cell text inside still uses Markdown emphasis).
+function renderNestedTable(block, ctx) {
+  const rows = (block.rows || []).map((row, rowIndex) => {
+    const tag = rowIndex === 0 ? "th" : "td";
+    return `<tr>${row.map((cell) => `<${tag}>${renderCellParts(cell, ctx)}</${tag}>`).join("")}</tr>`;
+  });
+  return rows.length ? `<table>${rows.join("")}</table>` : "";
+}
+
+function renderCell(cell, ctx) {
+  return renderCellParts(cell, ctx).replace(/\|/g, "\\|");
 }
 
 function renderTable(block, ctx) {

@@ -12080,358 +12080,154 @@
                           ]
                         },
                         {
-                          "text": "Target a living creature within Medium range. They must make a Composure (DC 6) check.\nRank\nCost\nEffect on failed check\nDream Eater (1)\n1 actionTarget becomes Sluggish for 1 round.\nDream Eater (2)\n2 actionsTarget becomes Unconscious for 2 rounds, then Sluggish for 1 round.Target may not dream for 2 days.\nDream Eater (3)\n3 actionsTarget becomes Unconscious for 3 rounds, then Sluggish for 3 rounds.While enemies are unconscious due to Dream Eater, you heal +1 light wound per unconscious enemy at the start of your turn.As a reaction, you may choose to allow all unconscious enemies to awaken, and heal +4 wounds (you may heal moderate wounds this way).Target may not dream for 3 days. At the end of that time, target must make a MENT check (DC 8). On a failure, the inability to dream becomes permanent. If the caster is dead, reduce the MENT check DC by 4.\n\nEffect on extreme failure: assume Dream Eater (X + 1) and apply the appropriate penalties.",
-                          "spans": [
-                            {
-                              "style": "bold",
-                              "text": "Rank"
-                            },
-                            {
-                              "style": "bold",
-                              "text": "Cost"
-                            },
-                            {
-                              "style": "bold",
-                              "text": "Effect on failed check"
-                            },
-                            {
-                              "style": "bold",
-                              "text": "heal +1 light wound"
-                            },
-                            {
-                              "style": "bold",
-                              "text": "As a reaction"
-                            },
-                            {
-                              "style": "bold",
-                              "text": "Effect on extreme failure: assume Dream Eater (X + 1) and apply the appropriate penalties."
-                            }
-                          ],
-                          "blocks": [
-                            {
-                              "type": "list",
-                              "ordered": false,
-                              "items": [
-                                {
-                                  "text": "Target becomes Sluggish for 1 round.",
-                                  "spans": []
-                                }
-                              ]
-                            },
-                            {
-                              "type": "list",
-                              "ordered": false,
-                              "items": [
-                                {
-                                  "text": "Target becomes Unconscious for 2 rounds, then Sluggish for 1 round.",
-                                  "spans": []
-                                },
-                                {
-                                  "text": "Target may not dream for 2 days.",
-                                  "spans": []
-                                }
-                              ]
-                            },
-                            {
-                              "type": "list",
-                              "ordered": false,
-                              "items": [
-                                {
-                                  "text": "Target becomes Unconscious for 3 rounds, then Sluggish for 3 rounds.",
-                                  "spans": []
-                                },
-                                {
-                                  "text": "While enemies are unconscious due to Dream Eater, you heal +1 light wound per unconscious enemy at the start of your turn.",
-                                  "spans": [
-                                    {
-                                      "style": "bold",
-                                      "text": "heal +1 light wound"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "text": "As a reaction, you may choose to allow all unconscious enemies to awaken, and heal +4 wounds (you may heal moderate wounds this way).",
-                                  "spans": [
-                                    {
-                                      "style": "bold",
-                                      "text": "As a reaction"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "text": "Target may not dream for 3 days. At the end of that time, target must make a MENT check (DC 8). On a failure, the inability to dream becomes permanent. If the caster is dead, reduce the MENT check DC by 4.",
-                                  "spans": []
-                                }
-                              ]
-                            }
-                          ]
-                        }
-                      ],
-                      [
-                        {
-                          "text": "Rank",
-                          "spans": [
-                            {
-                              "style": "bold",
-                              "text": "Rank"
-                            }
-                          ]
-                        },
-                        {
-                          "text": "Cost",
-                          "spans": [
-                            {
-                              "style": "bold",
-                              "text": "Cost"
-                            }
-                          ]
-                        },
-                        {
-                          "text": "Effect on failed check",
-                          "spans": [
-                            {
-                              "style": "bold",
-                              "text": "Effect on failed check"
-                            }
-                          ]
-                        }
-                      ],
-                      [
-                        {
-                          "text": "Dream Eater (1)",
-                          "spans": []
-                        },
-                        {
-                          "text": "1 action",
-                          "spans": []
-                        },
-                        {
-                          "text": "",
+                          "text": "Target a living creature within Medium range. They must make a Composure (DC 6) check.",
                           "spans": [],
                           "blocks": [
                             {
-                              "type": "list",
-                              "ordered": false,
-                              "items": [
-                                {
-                                  "text": "Target becomes Sluggish for 1 round.",
-                                  "spans": []
-                                }
+                              "type": "table",
+                              "rows": [
+                                [
+                                  {
+                                    "text": "Rank",
+                                    "spans": [
+                                      {
+                                        "style": "bold",
+                                        "text": "Rank"
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "text": "Cost",
+                                    "spans": [
+                                      {
+                                        "style": "bold",
+                                        "text": "Cost"
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "text": "Effect on failed check",
+                                    "spans": [
+                                      {
+                                        "style": "bold",
+                                        "text": "Effect on failed check"
+                                      }
+                                    ]
+                                  }
+                                ],
+                                [
+                                  {
+                                    "text": "Dream Eater (1)",
+                                    "spans": []
+                                  },
+                                  {
+                                    "text": "1 action",
+                                    "spans": []
+                                  },
+                                  {
+                                    "text": "",
+                                    "spans": [],
+                                    "blocks": [
+                                      {
+                                        "type": "list",
+                                        "ordered": false,
+                                        "items": [
+                                          {
+                                            "text": "Target becomes Sluggish for 1 round.",
+                                            "spans": []
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ],
+                                [
+                                  {
+                                    "text": "Dream Eater (2)",
+                                    "spans": []
+                                  },
+                                  {
+                                    "text": "2 actions",
+                                    "spans": []
+                                  },
+                                  {
+                                    "text": "",
+                                    "spans": [],
+                                    "blocks": [
+                                      {
+                                        "type": "list",
+                                        "ordered": false,
+                                        "items": [
+                                          {
+                                            "text": "Target becomes Unconscious for 2 rounds, then Sluggish for 1 round.",
+                                            "spans": []
+                                          },
+                                          {
+                                            "text": "Target may not dream for 2 days.",
+                                            "spans": []
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ],
+                                [
+                                  {
+                                    "text": "Dream Eater (3)",
+                                    "spans": []
+                                  },
+                                  {
+                                    "text": "3 actions",
+                                    "spans": []
+                                  },
+                                  {
+                                    "text": "",
+                                    "spans": [],
+                                    "blocks": [
+                                      {
+                                        "type": "list",
+                                        "ordered": false,
+                                        "items": [
+                                          {
+                                            "text": "Target becomes Unconscious for 3 rounds, then Sluggish for 3 rounds.",
+                                            "spans": []
+                                          },
+                                          {
+                                            "text": "While enemies are unconscious due to Dream Eater, you heal +1 light wound per unconscious enemy at the start of your turn.",
+                                            "spans": [
+                                              {
+                                                "style": "bold",
+                                                "text": "heal +1 light wound"
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "text": "As a reaction, you may choose to allow all unconscious enemies to awaken, and heal +4 wounds (you may heal moderate wounds this way).",
+                                            "spans": [
+                                              {
+                                                "style": "bold",
+                                                "text": "As a reaction"
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "text": "Target may not dream for 3 days. At the end of that time, target must make a MENT check (DC 8). On a failure, the inability to dream becomes permanent. If the caster is dead, reduce the MENT check DC by 4.",
+                                            "spans": []
+                                          }
+                                        ]
+                                      }
+                                    ]
+                                  }
+                                ]
                               ]
-                            }
-                          ]
-                        }
-                      ],
-                      [
-                        {
-                          "text": "Dream Eater (2)",
-                          "spans": []
-                        },
-                        {
-                          "text": "2 actions",
-                          "spans": []
-                        },
-                        {
-                          "text": "",
-                          "spans": [],
-                          "blocks": [
+                            },
                             {
-                              "type": "list",
-                              "ordered": false,
-                              "items": [
+                              "type": "paragraph",
+                              "text": "Effect on extreme failure: assume Dream Eater (X + 1) and apply the appropriate penalties.",
+                              "spans": [
                                 {
-                                  "text": "Target becomes Unconscious for 2 rounds, then Sluggish for 1 round.",
-                                  "spans": []
-                                },
-                                {
-                                  "text": "Target may not dream for 2 days.",
-                                  "spans": []
-                                }
-                              ]
-                            }
-                          ]
-                        }
-                      ],
-                      [
-                        {
-                          "text": "Dream Eater (3)",
-                          "spans": []
-                        },
-                        {
-                          "text": "3 actions",
-                          "spans": []
-                        },
-                        {
-                          "text": "",
-                          "spans": [],
-                          "blocks": [
-                            {
-                              "type": "list",
-                              "ordered": false,
-                              "items": [
-                                {
-                                  "text": "Target becomes Unconscious for 3 rounds, then Sluggish for 3 rounds.",
-                                  "spans": []
-                                },
-                                {
-                                  "text": "While enemies are unconscious due to Dream Eater, you heal +1 light wound per unconscious enemy at the start of your turn.",
-                                  "spans": [
-                                    {
-                                      "style": "bold",
-                                      "text": "heal +1 light wound"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "text": "As a reaction, you may choose to allow all unconscious enemies to awaken, and heal +4 wounds (you may heal moderate wounds this way).",
-                                  "spans": [
-                                    {
-                                      "style": "bold",
-                                      "text": "As a reaction"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "text": "Target may not dream for 3 days. At the end of that time, target must make a MENT check (DC 8). On a failure, the inability to dream becomes permanent. If the caster is dead, reduce the MENT check DC by 4.",
-                                  "spans": []
-                                }
-                              ]
-                            }
-                          ]
-                        }
-                      ]
-                    ]
-                  },
-                  {
-                    "type": "table",
-                    "rows": [
-                      [
-                        {
-                          "text": "Rank",
-                          "spans": [
-                            {
-                              "style": "bold",
-                              "text": "Rank"
-                            }
-                          ]
-                        },
-                        {
-                          "text": "Cost",
-                          "spans": [
-                            {
-                              "style": "bold",
-                              "text": "Cost"
-                            }
-                          ]
-                        },
-                        {
-                          "text": "Effect on failed check",
-                          "spans": [
-                            {
-                              "style": "bold",
-                              "text": "Effect on failed check"
-                            }
-                          ]
-                        }
-                      ],
-                      [
-                        {
-                          "text": "Dream Eater (1)",
-                          "spans": []
-                        },
-                        {
-                          "text": "1 action",
-                          "spans": []
-                        },
-                        {
-                          "text": "",
-                          "spans": [],
-                          "blocks": [
-                            {
-                              "type": "list",
-                              "ordered": false,
-                              "items": [
-                                {
-                                  "text": "Target becomes Sluggish for 1 round.",
-                                  "spans": []
-                                }
-                              ]
-                            }
-                          ]
-                        }
-                      ],
-                      [
-                        {
-                          "text": "Dream Eater (2)",
-                          "spans": []
-                        },
-                        {
-                          "text": "2 actions",
-                          "spans": []
-                        },
-                        {
-                          "text": "",
-                          "spans": [],
-                          "blocks": [
-                            {
-                              "type": "list",
-                              "ordered": false,
-                              "items": [
-                                {
-                                  "text": "Target becomes Unconscious for 2 rounds, then Sluggish for 1 round.",
-                                  "spans": []
-                                },
-                                {
-                                  "text": "Target may not dream for 2 days.",
-                                  "spans": []
-                                }
-                              ]
-                            }
-                          ]
-                        }
-                      ],
-                      [
-                        {
-                          "text": "Dream Eater (3)",
-                          "spans": []
-                        },
-                        {
-                          "text": "3 actions",
-                          "spans": []
-                        },
-                        {
-                          "text": "",
-                          "spans": [],
-                          "blocks": [
-                            {
-                              "type": "list",
-                              "ordered": false,
-                              "items": [
-                                {
-                                  "text": "Target becomes Unconscious for 3 rounds, then Sluggish for 3 rounds.",
-                                  "spans": []
-                                },
-                                {
-                                  "text": "While enemies are unconscious due to Dream Eater, you heal +1 light wound per unconscious enemy at the start of your turn.",
-                                  "spans": [
-                                    {
-                                      "style": "bold",
-                                      "text": "heal +1 light wound"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "text": "As a reaction, you may choose to allow all unconscious enemies to awaken, and heal +4 wounds (you may heal moderate wounds this way).",
-                                  "spans": [
-                                    {
-                                      "style": "bold",
-                                      "text": "As a reaction"
-                                    }
-                                  ]
-                                },
-                                {
-                                  "text": "Target may not dream for 3 days. At the end of that time, target must make a MENT check (DC 8). On a failure, the inability to dream becomes permanent. If the caster is dead, reduce the MENT check DC by 4.",
-                                  "spans": []
+                                  "style": "bold",
+                                  "text": "Effect on extreme failure: assume Dream Eater (X + 1) and apply the appropriate penalties."
                                 }
                               ]
                             }

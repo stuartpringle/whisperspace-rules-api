@@ -2,6 +2,7 @@
 // A cell's paragraphs are its `text` plus any `paragraph` blocks (the parser
 // keeps paragraphs that follow a list as blocks, in document order). Lists
 // are not part of the plain text, matching the generators' historic input.
+// A table nested in the cell contributes one "a | b | c" line per row.
 export function cellText(cell) {
   const parts = [];
   const text = String(cell?.text ?? "").trim();
@@ -15,6 +16,11 @@ export function cellText(cell) {
     if (block?.type === "paragraph") {
       const paragraph = String(block.text ?? "").trim();
       if (paragraph) parts.push(paragraph);
+    } else if (block?.type === "table") {
+      for (const row of block.rows ?? []) {
+        const line = row.map((nested) => cellText(nested).replace(/\n+/g, " ")).join(" | ").trim();
+        if (line.replace(/[|\s]/g, "")) parts.push(line);
+      }
     }
   }
   return parts.join("\n");
