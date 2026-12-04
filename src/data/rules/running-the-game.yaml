@@ -18,9 +18,4 @@ content:
     your players with, and an introductory adventure you can open up and run as-is
     or modified however you wish. Ready? Good. Let’s dive in.
   spans: []
-sections:
-- title: Enemy NPCs, Villains, and Monsters
-  slug: enemy-npcs-villains-and-monsters
-  level: 2
-  content: []
-  sections: []
+sections: []

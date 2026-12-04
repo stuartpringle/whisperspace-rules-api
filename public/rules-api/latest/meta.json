@@ -1,6 +1,6 @@
 {
   "version": "0.2.0",
-  "generatedAt": "2026-10-29T02:01:20.177Z",
+  "generatedAt": "2026-12-04T03:53:33.594Z",
   "files": {
     "skills.json": {
       "sha256": "bfac1c04a8924cb564578fd830930191ffa9a4c674c19430f860a9e5dbf7c169",
@@ -19,8 +19,8 @@
       "bytes": 3741
     },
     "items.json": {
-      "sha256": "ad0fc71e95126a02428bd7676ae80f0f7e5814e4ac5ab087885e0dbdc3d140de",
-      "bytes": 4344
+      "sha256": "29fb0e6896fcc6aa7a9d545efb0f318fa861536ce1791ec2efc975b5c12eba94",
+      "bytes": 4423
     },
     "cyberware.json": {
       "sha256": "747e425d5edf54fdf8d7bf997e743894548dfafa25af226ca7b37cf24adf97f8",
@@ -35,8 +35,8 @@
       "bytes": 1086
     },
     "rules.json": {
-      "sha256": "c16c56e608b6058732b878c3990bfcef777c1ab7d020f1773cdefd911075cc42",
-      "bytes": 760769
+      "sha256": "edcb0f9d3803f89b55c0171b67acc34ae966d58b9d4826944defe9a513a9ac1a",
+      "bytes": 763423
     },
     "skill_tooltips.json": {
       "sha256": "934ef8115fb845a9ee3a5d9685a6f62b9edeee837770dba35e6b88d3537c2886",

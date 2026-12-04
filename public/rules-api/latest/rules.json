@@ -9068,6 +9068,1283 @@
     ]
   },
   {
+    "file": "enemy-npcs-villains-and-monsters.yaml",
+    "title": "Enemy NPCs, Villains, and Monsters",
+    "slug": "enemy-npcs-villains-and-monsters",
+    "level": 1,
+    "content": [],
+    "sections": [
+      {
+        "title": "STEP 1 — Choose Tier",
+        "slug": "step-1-choose-tier",
+        "level": 2,
+        "content": [
+          {
+            "type": "paragraph",
+            "text": "This sets durability, morale, and skill ceiling.",
+            "spans": []
+          },
+          {
+            "type": "table",
+            "rows": [
+              [
+                {
+                  "text": "Tier",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Tier"
+                    }
+                  ]
+                },
+                {
+                  "text": "Use For",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Use For"
+                    }
+                  ]
+                },
+                {
+                  "text": "Elite Skill",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Elite Skill"
+                    }
+                  ]
+                },
+                {
+                  "text": "Wounds",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Wounds"
+                    }
+                  ]
+                },
+                {
+                  "text": "Morale",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Morale"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "text": "0",
+                  "spans": []
+                },
+                {
+                  "text": "Fodder / swarm",
+                  "spans": []
+                },
+                {
+                  "text": "—",
+                  "spans": []
+                },
+                {
+                  "text": "2L",
+                  "spans": []
+                },
+                {
+                  "text": "2",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "1",
+                  "spans": []
+                },
+                {
+                  "text": "Weak threats",
+                  "spans": []
+                },
+                {
+                  "text": "+2",
+                  "spans": []
+                },
+                {
+                  "text": "3L / 1M",
+                  "spans": []
+                },
+                {
+                  "text": "3",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "2",
+                  "spans": []
+                },
+                {
+                  "text": "Standard foes",
+                  "spans": []
+                },
+                {
+                  "text": "+3",
+                  "spans": []
+                },
+                {
+                  "text": "4L / 2M / 1H",
+                  "spans": []
+                },
+                {
+                  "text": "4",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "3",
+                  "spans": []
+                },
+                {
+                  "text": "Dangerous enemies",
+                  "spans": []
+                },
+                {
+                  "text": "+3 (x2)",
+                  "spans": []
+                },
+                {
+                  "text": "4L / 2M / 1H",
+                  "spans": []
+                },
+                {
+                  "text": "5",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "4",
+                  "spans": []
+                },
+                {
+                  "text": "Elite leaders",
+                  "spans": []
+                },
+                {
+                  "text": "+4 (x2)",
+                  "spans": []
+                },
+                {
+                  "text": "5L / 3M / 1H",
+                  "spans": []
+                },
+                {
+                  "text": "6",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "5",
+                  "spans": []
+                },
+                {
+                  "text": "Major villain",
+                  "spans": []
+                },
+                {
+                  "text": "+5 (x2)",
+                  "spans": []
+                },
+                {
+                  "text": "6L / 3M / 2H",
+                  "spans": []
+                },
+                {
+                  "text": "7",
+                  "spans": []
+                }
+              ]
+            ]
+          }
+        ],
+        "sections": []
+      },
+      {
+        "title": "STEP 2 — Choose Role",
+        "slug": "step-2-choose-role",
+        "level": 2,
+        "content": [
+          {
+            "type": "paragraph",
+            "text": "Pick one. This sets attribute priority and behavior.",
+            "spans": []
+          },
+          {
+            "type": "table",
+            "rows": [
+              [
+                {
+                  "text": "Role",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Role"
+                    }
+                  ]
+                },
+                {
+                  "text": "Primary Attribute",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Primary Attribute"
+                    }
+                  ]
+                },
+                {
+                  "text": "Typical Skills",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Typical Skills"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "text": "Brute",
+                  "spans": []
+                },
+                {
+                  "text": "PHYS",
+                  "spans": []
+                },
+                {
+                  "text": "Melee, Toughness",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "Skirmisher",
+                  "spans": []
+                },
+                {
+                  "text": "REF",
+                  "spans": []
+                },
+                {
+                  "text": "Light Weapons, Evade",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "Sniper",
+                  "spans": []
+                },
+                {
+                  "text": "REF",
+                  "spans": []
+                },
+                {
+                  "text": "Medium Weapons, Observe",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "Controller",
+                  "spans": []
+                },
+                {
+                  "text": "MENT",
+                  "spans": []
+                },
+                {
+                  "text": "Electronics, Tactics",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "Leader",
+                  "spans": []
+                },
+                {
+                  "text": "SOC",
+                  "spans": []
+                },
+                {
+                  "text": "Persuade, Tactics",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "Swarm",
+                  "spans": []
+                },
+                {
+                  "text": "PHYS",
+                  "spans": []
+                },
+                {
+                  "text": "Melee only",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "Hunter Beast",
+                  "spans": []
+                },
+                {
+                  "text": "REF",
+                  "spans": []
+                },
+                {
+                  "text": "Melee, Stealth",
+                  "spans": []
+                }
+              ]
+            ]
+          }
+        ],
+        "sections": []
+      },
+      {
+        "title": "STEP 3 — Assign Attributes",
+        "slug": "step-3-assign-attributes",
+        "level": 2,
+        "content": [
+          {
+            "type": "paragraph",
+            "text": "Use this template:",
+            "spans": []
+          },
+          {
+            "type": "table",
+            "rows": [
+              [
+                {
+                  "text": "Tier",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Tier"
+                    }
+                  ]
+                },
+                {
+                  "text": "Primary",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Primary"
+                    }
+                  ]
+                },
+                {
+                  "text": "Secondary",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Secondary"
+                    }
+                  ]
+                },
+                {
+                  "text": "Others",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Others"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "text": "0",
+                  "spans": []
+                },
+                {
+                  "text": "1",
+                  "spans": []
+                },
+                {
+                  "text": "1",
+                  "spans": []
+                },
+                {
+                  "text": "0",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "1",
+                  "spans": []
+                },
+                {
+                  "text": "2",
+                  "spans": []
+                },
+                {
+                  "text": "1",
+                  "spans": []
+                },
+                {
+                  "text": "1",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "2",
+                  "spans": []
+                },
+                {
+                  "text": "3",
+                  "spans": []
+                },
+                {
+                  "text": "2",
+                  "spans": []
+                },
+                {
+                  "text": "1",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "3",
+                  "spans": []
+                },
+                {
+                  "text": "4",
+                  "spans": []
+                },
+                {
+                  "text": "3",
+                  "spans": []
+                },
+                {
+                  "text": "2",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "4",
+                  "spans": []
+                },
+                {
+                  "text": "5",
+                  "spans": []
+                },
+                {
+                  "text": "4",
+                  "spans": []
+                },
+                {
+                  "text": "3",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "5",
+                  "spans": []
+                },
+                {
+                  "text": "6",
+                  "spans": []
+                },
+                {
+                  "text": "5",
+                  "spans": []
+                },
+                {
+                  "text": "4",
+                  "spans": []
+                }
+              ]
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Assign:",
+            "spans": []
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              {
+                "text": "Primary = Role attribute",
+                "spans": []
+              },
+              {
+                "text": "Secondary = What supports the role",
+                "spans": []
+              },
+              {
+                "text": "Others = Remaining stats",
+                "spans": []
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Done. No math.",
+            "spans": []
+          }
+        ],
+        "sections": []
+      },
+      {
+        "title": "STEP 4 — Assign Skills",
+        "slug": "step-4-assign-skills",
+        "level": 2,
+        "content": [
+          {
+            "type": "paragraph",
+            "text": "Use this distribution:",
+            "spans": []
+          }
+        ],
+        "sections": [
+          {
+            "title": "Tier 0",
+            "slug": "tier-0",
+            "level": 3,
+            "content": [
+              {
+                "type": "list",
+                "ordered": false,
+                "items": [
+                  {
+                    "text": "1 skill at +1",
+                    "spans": []
+                  }
+                ]
+              }
+            ],
+            "sections": []
+          },
+          {
+            "title": "Tier 1",
+            "slug": "tier-1",
+            "level": 3,
+            "content": [
+              {
+                "type": "list",
+                "ordered": false,
+                "items": [
+                  {
+                    "text": "1 skill at +2",
+                    "spans": []
+                  },
+                  {
+                    "text": "2 skills at +1",
+                    "spans": []
+                  }
+                ]
+              }
+            ],
+            "sections": []
+          },
+          {
+            "title": "Tier 2",
+            "slug": "tier-2",
+            "level": 3,
+            "content": [
+              {
+                "type": "list",
+                "ordered": false,
+                "items": [
+                  {
+                    "text": "1 skill at +3",
+                    "spans": []
+                  },
+                  {
+                    "text": "3 skills at +2",
+                    "spans": []
+                  }
+                ]
+              }
+            ],
+            "sections": []
+          },
+          {
+            "title": "Tier 3",
+            "slug": "tier-3",
+            "level": 3,
+            "content": [
+              {
+                "type": "list",
+                "ordered": false,
+                "items": [
+                  {
+                    "text": "2 skills at +3",
+                    "spans": []
+                  },
+                  {
+                    "text": "3 skills at +2",
+                    "spans": []
+                  }
+                ]
+              }
+            ],
+            "sections": []
+          },
+          {
+            "title": "Tier 4",
+            "slug": "tier-4",
+            "level": 3,
+            "content": [
+              {
+                "type": "list",
+                "ordered": false,
+                "items": [
+                  {
+                    "text": "2 skills at +4",
+                    "spans": []
+                  },
+                  {
+                    "text": "4 skills at +3",
+                    "spans": []
+                  }
+                ]
+              }
+            ],
+            "sections": []
+          },
+          {
+            "title": "Tier 5",
+            "slug": "tier-5",
+            "level": 3,
+            "content": [
+              {
+                "type": "list",
+                "ordered": false,
+                "items": [
+                  {
+                    "text": "2 skills at +5",
+                    "spans": []
+                  },
+                  {
+                    "text": "4 skills at +4",
+                    "spans": []
+                  }
+                ]
+              },
+              {
+                "type": "paragraph",
+                "text": "Only choose skills relevant to the encounter.",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": "Unlisted skills default to +0.",
+                "spans": []
+              }
+            ],
+            "sections": []
+          }
+        ]
+      },
+      {
+        "title": "STEP 5 — Add Combat Profile",
+        "slug": "step-5-add-combat-profile",
+        "level": 2,
+        "content": [],
+        "sections": [
+          {
+            "title": "Weapon Damage Guidelines",
+            "slug": "weapon-damage-guidelines",
+            "level": 3,
+            "content": [
+              {
+                "type": "table",
+                "rows": [
+                  [
+                    {
+                      "text": "Tier",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Tier"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Typical Damage",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Typical Damage"
+                        }
+                      ]
+                    }
+                  ],
+                  [
+                    {
+                      "text": "0",
+                      "spans": []
+                    },
+                    {
+                      "text": "1",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "1",
+                      "spans": []
+                    },
+                    {
+                      "text": "2",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "2",
+                      "spans": []
+                    },
+                    {
+                      "text": "2–3",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "3",
+                      "spans": []
+                    },
+                    {
+                      "text": "3",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "4",
+                      "spans": []
+                    },
+                    {
+                      "text": "3–4",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "5",
+                      "spans": []
+                    },
+                    {
+                      "text": "4+",
+                      "spans": []
+                    }
+                  ]
+                ]
+              },
+              {
+                "type": "paragraph",
+                "text": "Use standard weapon structure",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": "TTRPG_System_Core_v0_01",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": ".",
+                "spans": []
+              }
+            ],
+            "sections": []
+          },
+          {
+            "title": "Armor Guidelines",
+            "slug": "armor-guidelines",
+            "level": 3,
+            "content": [
+              {
+                "type": "table",
+                "rows": [
+                  [
+                    {
+                      "text": "Tier",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Tier"
+                        }
+                      ]
+                    },
+                    {
+                      "text": "Protection",
+                      "spans": [
+                        {
+                          "style": "bold",
+                          "text": "Protection"
+                        }
+                      ]
+                    }
+                  ],
+                  [
+                    {
+                      "text": "0",
+                      "spans": []
+                    },
+                    {
+                      "text": "0",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "1",
+                      "spans": []
+                    },
+                    {
+                      "text": "1",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "2",
+                      "spans": []
+                    },
+                    {
+                      "text": "1–2",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "3",
+                      "spans": []
+                    },
+                    {
+                      "text": "2",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "4",
+                      "spans": []
+                    },
+                    {
+                      "text": "2–3",
+                      "spans": []
+                    }
+                  ],
+                  [
+                    {
+                      "text": "5",
+                      "spans": []
+                    },
+                    {
+                      "text": "3",
+                      "spans": []
+                    }
+                  ]
+                ]
+              },
+              {
+                "type": "paragraph",
+                "text": "Natural armor works the same way as worn armor",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": "TTRPG_System_Core_v0_01",
+                "spans": []
+              },
+              {
+                "type": "paragraph",
+                "text": ".",
+                "spans": []
+              }
+            ],
+            "sections": []
+          }
+        ]
+      },
+      {
+        "title": "STEP 6 — Add 1–3 Specials",
+        "slug": "step-6-add-1-3-specials",
+        "level": 2,
+        "content": [
+          {
+            "type": "paragraph",
+            "text": "Quick Special Generator:",
+            "spans": []
+          },
+          {
+            "type": "paragraph",
+            "text": "Roll 1d6 or pick:",
+            "spans": []
+          },
+          {
+            "type": "table",
+            "rows": [
+              [
+                {
+                  "text": "d6",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "d6"
+                    }
+                  ]
+                },
+                {
+                  "text": "Special",
+                  "spans": [
+                    {
+                      "style": "bold",
+                      "text": "Special"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "text": "1",
+                  "spans": []
+                },
+                {
+                  "text": "Gains 1 Bonus Die when outnumbering",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "2",
+                  "spans": []
+                },
+                {
+                  "text": "On Extreme Success: +1 Morale damage",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "3",
+                  "spans": []
+                },
+                {
+                  "text": "Immune to Morale loss",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "4",
+                  "spans": []
+                },
+                {
+                  "text": "First attack each combat gains 1 Bonus Die",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "5",
+                  "spans": []
+                },
+                {
+                  "text": "Rear attacks ignore 1 Protection",
+                  "spans": []
+                }
+              ],
+              [
+                {
+                  "text": "6",
+                  "spans": []
+                },
+                {
+                  "text": "At Morale 2 or lower: gains 1 Bonus Die",
+                  "spans": []
+                }
+              ]
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Tier 4–5 may take two.",
+            "spans": []
+          }
+        ],
+        "sections": []
+      },
+      {
+        "title": "STEP 7 — Write Tactics (Mandatory)",
+        "slug": "step-7-write-tactics-mandatory",
+        "level": 2,
+        "content": [
+          {
+            "type": "paragraph",
+            "text": "One sentence:",
+            "spans": []
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              {
+                "text": "Rush nearest wounded target.",
+                "spans": []
+              },
+              {
+                "text": "Holds position and suppresses.",
+                "spans": []
+              },
+              {
+                "text": "Retreats at Morale 1.",
+                "spans": []
+              },
+              {
+                "text": "Focuses fire on leader.",
+                "spans": []
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "This is more important than half the stat block.",
+            "spans": []
+          },
+          {
+            "type": "paragraph",
+            "text": "Name\n Tier X | Role | Faction",
+            "spans": [
+              {
+                "style": "bold",
+                "text": "Name"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Wounds: X Light, Y Moderate, Z Heavy\n Morale: X",
+            "spans": [
+              {
+                "style": "bold",
+                "text": "Wounds:"
+              },
+              {
+                "style": "bold",
+                "text": "Morale:"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Attributes:\n PHYS X | REF X | MENT X | SOC X",
+            "spans": [
+              {
+                "style": "bold",
+                "text": "Attributes:"
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Skills:",
+            "spans": [
+              {
+                "style": "bold",
+                "text": "Skills:"
+              }
+            ]
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              {
+                "text": "Elite: Skill +X",
+                "spans": []
+              },
+              {
+                "text": "Trained: Skill +X",
+                "spans": []
+              },
+              {
+                "text": "Others: +0",
+                "spans": []
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Weapons:",
+            "spans": [
+              {
+                "style": "bold",
+                "text": "Weapons:"
+              }
+            ]
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              {
+                "text": "Weapon – Damage X, Range, Keywords",
+                "spans": []
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Armor:",
+            "spans": [
+              {
+                "style": "bold",
+                "text": "Armor:"
+              }
+            ]
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              {
+                "text": "Name (Protection X, Keywords)",
+                "spans": []
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Special:",
+            "spans": [
+              {
+                "style": "bold",
+                "text": "Special:"
+              }
+            ]
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              {
+                "text": "Bullet",
+                "spans": []
+              },
+              {
+                "text": "Bullet",
+                "spans": []
+              }
+            ]
+          },
+          {
+            "type": "paragraph",
+            "text": "Tactics:",
+            "spans": [
+              {
+                "style": "bold",
+                "text": "Tactics:"
+              }
+            ]
+          },
+          {
+            "type": "list",
+            "ordered": false,
+            "items": [
+              {
+                "text": "Behavior summary",
+                "spans": []
+              }
+            ]
+          }
+        ],
+        "sections": [
+          {
+            "title": "Robots",
+            "slug": "robots",
+            "level": 3,
+            "content": [],
+            "sections": []
+          },
+          {
+            "title": "Fauna",
+            "slug": "fauna",
+            "level": 3,
+            "content": [],
+            "sections": []
+          },
+          {
+            "title": "Flora",
+            "slug": "flora",
+            "level": 3,
+            "content": [],
+            "sections": []
+          },
+          {
+            "title": "Humans",
+            "slug": "humans",
+            "level": 3,
+            "content": [],
+            "sections": []
+          },
+          {
+            "title": "Whisper-Influenced",
+            "slug": "whisper-influenced",
+            "level": 3,
+            "content": [],
+            "sections": []
+          },
+          {
+            "title": "Nanite Entities",
+            "slug": "nanite-entities",
+            "level": 3,
+            "content": [],
+            "sections": [
+              {
+                "title": "Nanite Swarm",
+                "slug": "nanite-swarm",
+                "level": 4,
+                "content": [],
+                "sections": []
+              },
+              {
+                "title": "Possessed",
+                "slug": "possessed",
+                "level": 4,
+                "content": [
+                  {
+                    "type": "paragraph",
+                    "text": "Tier 1",
+                    "spans": []
+                  }
+                ],
+                "sections": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
     "file": "environments.yaml",
     "title": "Environments",
     "slug": "environments",
@@ -16513,15 +17790,7 @@
         "spans": []
       }
     ],
-    "sections": [
-      {
-        "title": "Enemy NPCs, Villains, and Monsters",
-        "slug": "enemy-npcs-villains-and-monsters",
-        "level": 2,
-        "content": [],
-        "sections": []
-      }
-    ]
+    "sections": []
   },
   {
     "file": "skippable-intro.yaml",
@@ -16957,7 +18226,7 @@
               {
                 "style": "link_underline",
                 "text": "Whisperspace Prebuilt Ships",
-                "href": "https://www.google.com/url?q=https://docs.google.com/document/d/1XiRWRsOdGWYK-RYJuTo70ptH0Rf6Jq-AZNij4rZ43_o/edit?tab%3Dt.0%23heading%3Dh.athg476geqtz&sa=D&source=editors&ust=1790384410054620&usg=AOvVaw0reR7bZAMs0fzfP3YolkL7"
+                "href": "https://www.google.com/url?q=https://docs.google.com/document/d/1XiRWRsOdGWYK-RYJuTo70ptH0Rf6Jq-AZNij4rZ43_o/edit?tab%3Dt.0%23heading%3Dh.athg476geqtz&sa=D&source=editors&ust=1796359925313778&usg=AOvVaw0wlJNFTMPksNPBtmUTqQuq"
               }
             ]
           }
@@ -19328,1096 +20597,6 @@
     "sections": []
   },
   {
-    "file": "step-2-choose-role.yaml",
-    "title": "STEP 2 — Choose Role",
-    "slug": "step-2-choose-role",
-    "level": 1,
-    "content": [
-      {
-        "type": "paragraph",
-        "text": "Pick one. This sets attribute priority and behavior.",
-        "spans": []
-      },
-      {
-        "type": "table",
-        "rows": [
-          [
-            {
-              "text": "Role",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Role"
-                }
-              ]
-            },
-            {
-              "text": "Primary Attribute",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Primary Attribute"
-                }
-              ]
-            },
-            {
-              "text": "Typical Skills",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Typical Skills"
-                }
-              ]
-            }
-          ],
-          [
-            {
-              "text": "Brute",
-              "spans": []
-            },
-            {
-              "text": "PHYS",
-              "spans": []
-            },
-            {
-              "text": "Melee, Toughness",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "Skirmisher",
-              "spans": []
-            },
-            {
-              "text": "REF",
-              "spans": []
-            },
-            {
-              "text": "Light Weapons, Evade",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "Sniper",
-              "spans": []
-            },
-            {
-              "text": "REF",
-              "spans": []
-            },
-            {
-              "text": "Medium Weapons, Observe",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "Controller",
-              "spans": []
-            },
-            {
-              "text": "MENT",
-              "spans": []
-            },
-            {
-              "text": "Electronics, Tactics",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "Leader",
-              "spans": []
-            },
-            {
-              "text": "SOC",
-              "spans": []
-            },
-            {
-              "text": "Persuade, Tactics",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "Swarm",
-              "spans": []
-            },
-            {
-              "text": "PHYS",
-              "spans": []
-            },
-            {
-              "text": "Melee only",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "Hunter Beast",
-              "spans": []
-            },
-            {
-              "text": "REF",
-              "spans": []
-            },
-            {
-              "text": "Melee, Stealth",
-              "spans": []
-            }
-          ]
-        ]
-      }
-    ],
-    "sections": []
-  },
-  {
-    "file": "step-3-assign-attributes.yaml",
-    "title": "STEP 3 — Assign Attributes",
-    "slug": "step-3-assign-attributes",
-    "level": 1,
-    "content": [
-      {
-        "type": "paragraph",
-        "text": "Use this template:",
-        "spans": []
-      },
-      {
-        "type": "table",
-        "rows": [
-          [
-            {
-              "text": "Tier",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Tier"
-                }
-              ]
-            },
-            {
-              "text": "Primary",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Primary"
-                }
-              ]
-            },
-            {
-              "text": "Secondary",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Secondary"
-                }
-              ]
-            },
-            {
-              "text": "Others",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Others"
-                }
-              ]
-            }
-          ],
-          [
-            {
-              "text": "0",
-              "spans": []
-            },
-            {
-              "text": "1",
-              "spans": []
-            },
-            {
-              "text": "1",
-              "spans": []
-            },
-            {
-              "text": "0",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "1",
-              "spans": []
-            },
-            {
-              "text": "2",
-              "spans": []
-            },
-            {
-              "text": "1",
-              "spans": []
-            },
-            {
-              "text": "1",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "2",
-              "spans": []
-            },
-            {
-              "text": "3",
-              "spans": []
-            },
-            {
-              "text": "2",
-              "spans": []
-            },
-            {
-              "text": "1",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "3",
-              "spans": []
-            },
-            {
-              "text": "4",
-              "spans": []
-            },
-            {
-              "text": "3",
-              "spans": []
-            },
-            {
-              "text": "2",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "4",
-              "spans": []
-            },
-            {
-              "text": "5",
-              "spans": []
-            },
-            {
-              "text": "4",
-              "spans": []
-            },
-            {
-              "text": "3",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "5",
-              "spans": []
-            },
-            {
-              "text": "6",
-              "spans": []
-            },
-            {
-              "text": "5",
-              "spans": []
-            },
-            {
-              "text": "4",
-              "spans": []
-            }
-          ]
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Assign:",
-        "spans": []
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          {
-            "text": "Primary = Role attribute",
-            "spans": []
-          },
-          {
-            "text": "Secondary = What supports the role",
-            "spans": []
-          },
-          {
-            "text": "Others = Remaining stats",
-            "spans": []
-          }
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Done. No math.",
-        "spans": []
-      }
-    ],
-    "sections": []
-  },
-  {
-    "file": "step-4-assign-skills.yaml",
-    "title": "STEP 4 — Assign Skills",
-    "slug": "step-4-assign-skills",
-    "level": 1,
-    "content": [
-      {
-        "type": "paragraph",
-        "text": "Use this distribution:",
-        "spans": []
-      }
-    ],
-    "sections": [
-      {
-        "title": "Tier 0",
-        "slug": "tier-0",
-        "level": 3,
-        "content": [
-          {
-            "type": "list",
-            "ordered": false,
-            "items": [
-              {
-                "text": "1 skill at +1",
-                "spans": []
-              }
-            ]
-          }
-        ],
-        "sections": [
-          {
-            "title": "Tier 1",
-            "slug": "tier-1",
-            "level": 3,
-            "content": [
-              {
-                "type": "list",
-                "ordered": false,
-                "items": [
-                  {
-                    "text": "1 skill at +2",
-                    "spans": []
-                  },
-                  {
-                    "text": "2 skills at +1",
-                    "spans": []
-                  }
-                ]
-              }
-            ],
-            "sections": []
-          },
-          {
-            "title": "Tier 2",
-            "slug": "tier-2",
-            "level": 3,
-            "content": [
-              {
-                "type": "list",
-                "ordered": false,
-                "items": [
-                  {
-                    "text": "1 skill at +3",
-                    "spans": []
-                  },
-                  {
-                    "text": "3 skills at +2",
-                    "spans": []
-                  }
-                ]
-              }
-            ],
-            "sections": []
-          },
-          {
-            "title": "Tier 3",
-            "slug": "tier-3",
-            "level": 3,
-            "content": [
-              {
-                "type": "list",
-                "ordered": false,
-                "items": [
-                  {
-                    "text": "2 skills at +3",
-                    "spans": []
-                  },
-                  {
-                    "text": "3 skills at +2",
-                    "spans": []
-                  }
-                ]
-              }
-            ],
-            "sections": []
-          },
-          {
-            "title": "Tier 4",
-            "slug": "tier-4",
-            "level": 3,
-            "content": [
-              {
-                "type": "list",
-                "ordered": false,
-                "items": [
-                  {
-                    "text": "2 skills at +4",
-                    "spans": []
-                  },
-                  {
-                    "text": "4 skills at +3",
-                    "spans": []
-                  }
-                ]
-              }
-            ],
-            "sections": []
-          },
-          {
-            "title": "Tier 5",
-            "slug": "tier-5",
-            "level": 3,
-            "content": [
-              {
-                "type": "list",
-                "ordered": false,
-                "items": [
-                  {
-                    "text": "2 skills at +5",
-                    "spans": []
-                  },
-                  {
-                    "text": "4 skills at +4",
-                    "spans": []
-                  }
-                ]
-              },
-              {
-                "type": "paragraph",
-                "text": "Only choose skills relevant to the encounter.",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "Unlisted skills default to +0.",
-                "spans": []
-              }
-            ],
-            "sections": []
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "file": "step-5-add-combat-profile.yaml",
-    "title": "STEP 5 — Add Combat Profile",
-    "slug": "step-5-add-combat-profile",
-    "level": 1,
-    "content": [],
-    "sections": [
-      {
-        "title": "Weapon Damage Guidelines",
-        "slug": "weapon-damage-guidelines",
-        "level": 3,
-        "content": [
-          {
-            "type": "table",
-            "rows": [
-              [
-                {
-                  "text": "Tier",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Tier"
-                    }
-                  ]
-                },
-                {
-                  "text": "Typical Damage",
-                  "spans": [
-                    {
-                      "style": "bold",
-                      "text": "Typical Damage"
-                    }
-                  ]
-                }
-              ],
-              [
-                {
-                  "text": "0",
-                  "spans": []
-                },
-                {
-                  "text": "1",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "1",
-                  "spans": []
-                },
-                {
-                  "text": "2",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "2",
-                  "spans": []
-                },
-                {
-                  "text": "2–3",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "3",
-                  "spans": []
-                },
-                {
-                  "text": "3",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "4",
-                  "spans": []
-                },
-                {
-                  "text": "3–4",
-                  "spans": []
-                }
-              ],
-              [
-                {
-                  "text": "5",
-                  "spans": []
-                },
-                {
-                  "text": "4+",
-                  "spans": []
-                }
-              ]
-            ]
-          },
-          {
-            "type": "paragraph",
-            "text": "Use standard weapon structure",
-            "spans": []
-          },
-          {
-            "type": "paragraph",
-            "text": "TTRPG_System_Core_v0_01",
-            "spans": []
-          },
-          {
-            "type": "paragraph",
-            "text": ".",
-            "spans": []
-          }
-        ],
-        "sections": [
-          {
-            "title": "Armor Guidelines",
-            "slug": "armor-guidelines",
-            "level": 3,
-            "content": [
-              {
-                "type": "table",
-                "rows": [
-                  [
-                    {
-                      "text": "Tier",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Tier"
-                        }
-                      ]
-                    },
-                    {
-                      "text": "Protection",
-                      "spans": [
-                        {
-                          "style": "bold",
-                          "text": "Protection"
-                        }
-                      ]
-                    }
-                  ],
-                  [
-                    {
-                      "text": "0",
-                      "spans": []
-                    },
-                    {
-                      "text": "0",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "1",
-                      "spans": []
-                    },
-                    {
-                      "text": "1",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "2",
-                      "spans": []
-                    },
-                    {
-                      "text": "1–2",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "3",
-                      "spans": []
-                    },
-                    {
-                      "text": "2",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "4",
-                      "spans": []
-                    },
-                    {
-                      "text": "2–3",
-                      "spans": []
-                    }
-                  ],
-                  [
-                    {
-                      "text": "5",
-                      "spans": []
-                    },
-                    {
-                      "text": "3",
-                      "spans": []
-                    }
-                  ]
-                ]
-              },
-              {
-                "type": "paragraph",
-                "text": "Natural armor works the same way as worn armor",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": "TTRPG_System_Core_v0_01",
-                "spans": []
-              },
-              {
-                "type": "paragraph",
-                "text": ".",
-                "spans": []
-              }
-            ],
-            "sections": []
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "file": "step-6-add-1-3-specials.yaml",
-    "title": "STEP 6 — Add 1–3 Specials",
-    "slug": "step-6-add-1-3-specials",
-    "level": 1,
-    "content": [
-      {
-        "type": "paragraph",
-        "text": "Quick Special Generator:",
-        "spans": []
-      },
-      {
-        "type": "paragraph",
-        "text": "Roll 1d6 or pick:",
-        "spans": []
-      },
-      {
-        "type": "table",
-        "rows": [
-          [
-            {
-              "text": "d6",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "d6"
-                }
-              ]
-            },
-            {
-              "text": "Special",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Special"
-                }
-              ]
-            }
-          ],
-          [
-            {
-              "text": "1",
-              "spans": []
-            },
-            {
-              "text": "Gains 1 Bonus Die when outnumbering",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "2",
-              "spans": []
-            },
-            {
-              "text": "On Extreme Success: +1 Morale damage",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "3",
-              "spans": []
-            },
-            {
-              "text": "Immune to Morale loss",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "4",
-              "spans": []
-            },
-            {
-              "text": "First attack each combat gains 1 Bonus Die",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "5",
-              "spans": []
-            },
-            {
-              "text": "Rear attacks ignore 1 Protection",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "6",
-              "spans": []
-            },
-            {
-              "text": "At Morale 2 or lower: gains 1 Bonus Die",
-              "spans": []
-            }
-          ]
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Tier 4–5 may take two.",
-        "spans": []
-      }
-    ],
-    "sections": []
-  },
-  {
-    "file": "step-7-write-tactics-mandatory.yaml",
-    "title": "STEP 7 — Write Tactics (Mandatory)",
-    "slug": "step-7-write-tactics-mandatory",
-    "level": 1,
-    "content": [
-      {
-        "type": "paragraph",
-        "text": "One sentence:",
-        "spans": []
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          {
-            "text": "Rush nearest wounded target.",
-            "spans": []
-          },
-          {
-            "text": "Holds position and suppresses.",
-            "spans": []
-          },
-          {
-            "text": "Retreats at Morale 1.",
-            "spans": []
-          },
-          {
-            "text": "Focuses fire on leader.",
-            "spans": []
-          }
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "This is more important than half the stat block.",
-        "spans": []
-      },
-      {
-        "type": "paragraph",
-        "text": "Name\n Tier X | Role | Faction",
-        "spans": [
-          {
-            "style": "bold",
-            "text": "Name"
-          }
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Wounds: X Light, Y Moderate, Z Heavy\n Morale: X",
-        "spans": [
-          {
-            "style": "bold",
-            "text": "Wounds:"
-          },
-          {
-            "style": "bold",
-            "text": "Morale:"
-          }
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Attributes:\n PHYS X | REF X | MENT X | SOC X",
-        "spans": [
-          {
-            "style": "bold",
-            "text": "Attributes:"
-          }
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Skills:",
-        "spans": [
-          {
-            "style": "bold",
-            "text": "Skills:"
-          }
-        ]
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          {
-            "text": "Elite: Skill +X",
-            "spans": []
-          },
-          {
-            "text": "Trained: Skill +X",
-            "spans": []
-          },
-          {
-            "text": "Others: +0",
-            "spans": []
-          }
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Weapons:",
-        "spans": [
-          {
-            "style": "bold",
-            "text": "Weapons:"
-          }
-        ]
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          {
-            "text": "Weapon – Damage X, Range, Keywords",
-            "spans": []
-          }
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Armor:",
-        "spans": [
-          {
-            "style": "bold",
-            "text": "Armor:"
-          }
-        ]
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          {
-            "text": "Name (Protection X, Keywords)",
-            "spans": []
-          }
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Special:",
-        "spans": [
-          {
-            "style": "bold",
-            "text": "Special:"
-          }
-        ]
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          {
-            "text": "Bullet",
-            "spans": []
-          },
-          {
-            "text": "Bullet",
-            "spans": []
-          }
-        ]
-      },
-      {
-        "type": "paragraph",
-        "text": "Tactics:",
-        "spans": [
-          {
-            "style": "bold",
-            "text": "Tactics:"
-          }
-        ]
-      },
-      {
-        "type": "list",
-        "ordered": false,
-        "items": [
-          {
-            "text": "Behavior summary",
-            "spans": []
-          }
-        ]
-      }
-    ],
-    "sections": [
-      {
-        "title": "Robots",
-        "slug": "robots",
-        "level": 3,
-        "content": [],
-        "sections": [
-          {
-            "title": "Fauna",
-            "slug": "fauna",
-            "level": 3,
-            "content": [],
-            "sections": []
-          },
-          {
-            "title": "Flora",
-            "slug": "flora",
-            "level": 3,
-            "content": [],
-            "sections": []
-          },
-          {
-            "title": "Humans",
-            "slug": "humans",
-            "level": 3,
-            "content": [],
-            "sections": []
-          },
-          {
-            "title": "Whisper-Influenced",
-            "slug": "whisper-influenced",
-            "level": 3,
-            "content": [],
-            "sections": []
-          },
-          {
-            "title": "Nanite Entities",
-            "slug": "nanite-entities",
-            "level": 3,
-            "content": [],
-            "sections": [
-              {
-                "title": "Nanite Swarm",
-                "slug": "nanite-swarm",
-                "level": 4,
-                "content": [],
-                "sections": []
-              },
-              {
-                "title": "Possessed",
-                "slug": "possessed",
-                "level": 4,
-                "content": [
-                  {
-                    "type": "paragraph",
-                    "text": "Tier 1",
-                    "spans": []
-                  },
-                  {
-                    "type": "paragraph",
-                    "text": "Todo: bring back empathy somehow to tie into empaths, feats, and execute action, look over execute action, new nanomancer field updates to burner, dying condition…. Also add cyberware to interact with dying, maybe by rolling cybernetics? Or using the cybernetics rank as a modifier, like rounds you can auto-succeed a dying check or something.",
-                    "spans": [
-                      {
-                        "style": "bold",
-                        "text": "Todo: bring back empathy somehow to tie into empaths, feats, and execute action, look over execute action, new nanomancer field updates to burner, dying condition…. Also add cyberware to interact with dying, maybe by rolling cybernetics? Or using the cybernetics rank as a modifier, like rounds you can auto-succeed a dying check or something."
-                      }
-                    ]
-                  }
-                ],
-                "sections": []
-              }
-            ]
-          }
-        ]
-      }
-    ]
-  },
-  {
     "file": "stress.yaml",
     "title": "Stress",
     "slug": "stress",
@@ -22560,204 +22739,6 @@
             "text": "Empaths 95",
             "href": "the-world.yaml#empaths"
           }
-        ]
-      }
-    ],
-    "sections": []
-  },
-  {
-    "file": "tep-1-choose-tier.yaml",
-    "title": "TEP 1 — Choose Tier",
-    "slug": "tep-1-choose-tier",
-    "level": 1,
-    "content": [
-      {
-        "type": "paragraph",
-        "text": "This sets durability, morale, and skill ceiling.",
-        "spans": []
-      },
-      {
-        "type": "table",
-        "rows": [
-          [
-            {
-              "text": "Tier",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Tier"
-                }
-              ]
-            },
-            {
-              "text": "Use For",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Use For"
-                }
-              ]
-            },
-            {
-              "text": "Elite Skill",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Elite Skill"
-                }
-              ]
-            },
-            {
-              "text": "Wounds",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Wounds"
-                }
-              ]
-            },
-            {
-              "text": "Morale",
-              "spans": [
-                {
-                  "style": "bold",
-                  "text": "Morale"
-                }
-              ]
-            }
-          ],
-          [
-            {
-              "text": "0",
-              "spans": []
-            },
-            {
-              "text": "Fodder / swarm",
-              "spans": []
-            },
-            {
-              "text": "—",
-              "spans": []
-            },
-            {
-              "text": "2L",
-              "spans": []
-            },
-            {
-              "text": "2",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "1",
-              "spans": []
-            },
-            {
-              "text": "Weak threats",
-              "spans": []
-            },
-            {
-              "text": "+2",
-              "spans": []
-            },
-            {
-              "text": "3L / 1M",
-              "spans": []
-            },
-            {
-              "text": "3",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "2",
-              "spans": []
-            },
-            {
-              "text": "Standard foes",
-              "spans": []
-            },
-            {
-              "text": "+3",
-              "spans": []
-            },
-            {
-              "text": "4L / 2M / 1H",
-              "spans": []
-            },
-            {
-              "text": "4",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "3",
-              "spans": []
-            },
-            {
-              "text": "Dangerous enemies",
-              "spans": []
-            },
-            {
-              "text": "+3 (x2)",
-              "spans": []
-            },
-            {
-              "text": "4L / 2M / 1H",
-              "spans": []
-            },
-            {
-              "text": "5",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "4",
-              "spans": []
-            },
-            {
-              "text": "Elite leaders",
-              "spans": []
-            },
-            {
-              "text": "+4 (x2)",
-              "spans": []
-            },
-            {
-              "text": "5L / 3M / 1H",
-              "spans": []
-            },
-            {
-              "text": "6",
-              "spans": []
-            }
-          ],
-          [
-            {
-              "text": "5",
-              "spans": []
-            },
-            {
-              "text": "Major villain",
-              "spans": []
-            },
-            {
-              "text": "+5 (x2)",
-              "spans": []
-            },
-            {
-              "text": "6L / 3M / 2H",
-              "spans": []
-            },
-            {
-              "text": "7",
-              "spans": []
-            }
-          ]
         ]
       }
     ],
