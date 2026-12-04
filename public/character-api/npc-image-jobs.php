@@ -62,9 +62,10 @@ const NPC_IMAGE_DEFAULT_STYLE = "Gritty, grounded science-fiction concept art. P
 const NPC_IMAGE_FRAMING = [
   "portrait" => "Composition: a portrait image (about 3:4), head and upper body, the subject facing the viewer, "
     . "with a softly blurred background that suits them.",
-  "token" => "Composition: a square image for a virtual tabletop token. The whole subject, centred and filling most of "
-    . "the frame, seen from a slightly raised three-quarter angle, with a strong clear silhouette that still reads "
-    . "at a small size, on a plain dark background with no scenery.",
+  "token" => "Composition: a square image for a round virtual tabletop token: the corners will be cropped away by a "
+    . "circular frame, so keep the subject inside the central circle. Head and upper body (or the whole creature if "
+    . "it is not humanoid), centred, facing the viewer, with a strong clear silhouette that still reads at a small "
+    . "size, on a plain dark background with no scenery.",
 ];
 
 function ensure_npc_image_tables(PDO $pdo): void {

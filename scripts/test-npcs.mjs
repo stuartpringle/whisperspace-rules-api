@@ -177,9 +177,22 @@ async function run() {
   assert.match(served.headers.get("cache-control"), /immutable/);
   assert.equal(imageSize(served.data), "800x533 image/webp", "portrait fits within 800px");
 
-  const withToken = await admin.client.req("POST", `/npcs/${officialId}/images/token`, { body: makePng(join(work, "token.png"), 300, 200), contentType: "image/png" });
+  const tokenPng = makePng(join(work, "token.png"), 300, 200);
+  const unframed = await admin.client.req("POST", `/npcs/${officialId}/images/token?frame=0`, { body: tokenPng, contentType: "image/png" });
+  const unframedPath = unframed.data.record.images.token.slice(unframed.data.record.images.token.indexOf("/npc-media/"));
+  assert.equal(imageSize((await anon.req("GET", unframedPath)).data), "300x300 image/webp", "?frame=0: token padded to a square, never upscaled");
+
+  const withToken = await admin.client.req("POST", `/npcs/${officialId}/images/token`, { body: tokenPng, contentType: "image/png" });
   const tokenPath = withToken.data.record.images.token.slice(withToken.data.record.images.token.indexOf("/npc-media/"));
-  assert.equal(imageSize((await anon.req("GET", tokenPath)).data), "300x300 image/webp", "token padded to a square, never upscaled");
+  const framed = (await anon.req("GET", tokenPath)).data;
+  assert.equal(imageSize(framed), "200x200 image/webp", "framed token: centre square, never upscaled");
+  const probe = join(work, "framed.webp");
+  writeFileSync(probe, framed);
+  assert.equal(
+    php('$i=imagecreatefromwebp($argv[1]); $a=fn($x,$y)=>(imagecolorat($i,$x,$y)>>24)&0x7F; echo $a(0,0)," ",$a(100,100)," ",$a(100,1);', probe),
+    "127 0 0",
+    "round token: transparent corners, opaque centre and ring",
+  );
 
   // A record PUT keeps server-side images and ignores client-supplied ones.
   const keep = await admin.client.req("PUT", `/npcs/${officialId}`, {

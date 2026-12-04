@@ -221,8 +221,70 @@ function npc_cleanup_media(PDO $pdo, array $files): void {
   }
 }
 
-/** Decode an uploaded image, resize it for its role and re-encode as WebP. */
-function npc_process_image(string $bytes, string $kind): string {
+// Round token frame: a gunmetal ring, as a fraction of the token's width, with a light inner
+// bevel and a dark outer edge, lit from above.
+const NPC_TOKEN_RING_WIDTH = 0.045;
+
+function npc_mix(array $a, array $b, float $t): array {
+  return [$a[0] + ($b[0] - $a[0]) * $t, $a[1] + ($b[1] - $a[1]) * $t, $a[2] + ($b[2] - $a[2]) * $t];
+}
+
+/** The ring's colour at `u` across its width (0 = inner edge, 1 = outer) and `lift` (-1 bottom .. 1 top). */
+function npc_token_ring_colour(float $u, float $lift): array {
+  $bevel = [172, 180, 188];
+  $metal = [62, 68, 76];
+  $edge = [18, 20, 23];
+  $colour = $u < 0.18 ? npc_mix($bevel, $metal, $u / 0.18) : ($u > 0.8 ? npc_mix($metal, $edge, ($u - 0.8) / 0.2) : $metal);
+  $light = 1 + 0.3 * $lift;
+  return [min(255, $colour[0] * $light), min(255, $colour[1] * $light), min(255, $colour[2] * $light)];
+}
+
+/**
+ * A round token: the centre square of the image (never upscaled, at most $maxEdge), masked
+ * to a circle with anti-aliased edges and framed by the ring. Corners are transparent.
+ */
+function npc_frame_token(GdImage $src, int $width, int $height, int $maxEdge): GdImage {
+  $side = min($width, $height);
+  $size = max(16, min($maxEdge, $side));
+  $art = imagecreatetruecolor($size, $size);
+  imagecopyresampled($art, $src, 0, 0, intdiv($width - $side, 2), intdiv($height - $side, 2), $size, $size, $side, $side);
+
+  $out = imagecreatetruecolor($size, $size);
+  imagealphablending($out, false);
+  imagesavealpha($out, true);
+  imagefill($out, 0, 0, imagecolorallocatealpha($out, 0, 0, 0, 127));
+  $c = $size / 2;
+  $outer = $c - 0.5;
+  $ring = max(2.0, $size * NPC_TOKEN_RING_WIDTH);
+  $inner = $outer - $ring;
+  for ($y = 0; $y < $size; $y++) {
+    $dy = $y + 0.5 - $c;
+    $lift = -$dy / $c;
+    for ($x = 0; $x < $size; $x++) {
+      $dx = $x + 0.5 - $c;
+      $d = sqrt($dx * $dx + $dy * $dy);
+      $coverage = max(0.0, min(1.0, $outer - $d + 0.5));
+      if ($coverage <= 0) continue;
+      $artShare = max(0.0, min(1.0, $inner - $d + 0.5));
+      $rgb = imagecolorat($art, $x, $y);
+      $pixel = [($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF];
+      if ($artShare < 1) {
+        $pixel = npc_mix(npc_token_ring_colour(max(0.0, min(1.0, ($d - $inner) / $ring)), $lift), $pixel, $artShare);
+      }
+      imagesetpixel($out, $x, $y, imagecolorallocatealpha(
+        $out, (int)round($pixel[0]), (int)round($pixel[1]), (int)round($pixel[2]), 127 - (int)round($coverage * 127)
+      ));
+    }
+  }
+  imagedestroy($art);
+  return $out;
+}
+
+/**
+ * Decode an uploaded image, resize it for its role and re-encode as WebP. Tokens are
+ * framed as round tokens unless $frameToken is false (then padded to a square).
+ */
+function npc_process_image(string $bytes, string $kind, bool $frameToken = true): string {
   [$maxEdge, $square] = NPC_IMAGE_KINDS[$kind];
   $info = @getimagesizefromstring($bytes);
   if (!$info || !in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP, IMAGETYPE_GIF], true)) {
@@ -234,6 +296,17 @@ function npc_process_image(string $bytes, string $kind): string {
   }
   $src = @imagecreatefromstring($bytes);
   if ($src === false) respond_error(415, "unsupported_image");
+
+  if ($kind === "token" && $frameToken) {
+    $dst = npc_frame_token($src, $width, $height, $maxEdge);
+    ob_start();
+    imagewebp($dst, null, 85);
+    $out = (string)ob_get_clean();
+    imagedestroy($src);
+    imagedestroy($dst);
+    if ($out === "") respond_error(500, "image_encode_failed");
+    return $out;
+  }
 
   $canvasW = $width;
   $canvasH = $height;
@@ -415,14 +488,14 @@ function npc_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
 }
 
 /** Store (or with null bytes, remove) one image of an NPC; returns the updated row. */
-function npc_apply_image(PDO $pdo, array $row, string $kind, ?string $bytes): array {
+function npc_apply_image(PDO $pdo, array $row, string $kind, ?string $bytes, bool $frameToken = true): array {
   $record = npc_decode($row);
   $previous = npc_media_file_from_url($record["images"][$kind] ?? null);
   $images = is_array($record["images"] ?? null) ? $record["images"] : [];
   if ($bytes === null) {
     unset($images[$kind]);
   } else {
-    $file = npc_store_image(npc_process_image($bytes, $kind));
+    $file = npc_store_image(npc_process_image($bytes, $kind, $frameToken));
     $images[$kind] = npc_media_base_url() . "/npc-media/" . $file;
   }
   if ($images) $record["images"] = $images;
@@ -434,7 +507,9 @@ function npc_apply_image(PDO $pdo, array $row, string $kind, ?string $bytes): ar
 }
 
 function npc_set_image(PDO $pdo, array $row, string $kind, ?string $bytes, ?array $user, bool $hasValidApiKey): void {
-  npc_respond(200, npc_apply_image($pdo, $row, $kind, $bytes), $user, $hasValidApiKey);
+  // Uploaded tokens get the round frame unless ?frame=0 (an already-finished token image).
+  $frame = ($_GET["frame"] ?? "1") !== "0";
+  npc_respond(200, npc_apply_image($pdo, $row, $kind, $bytes, $frame), $user, $hasValidApiKey);
 }
 
 function require_csrf_unless_api_key(bool $hasValidApiKey): void {
