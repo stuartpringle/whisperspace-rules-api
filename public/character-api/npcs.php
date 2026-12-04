@@ -22,7 +22,7 @@ const NPC_IMAGE_MAX_BYTES = 7 * 1024 * 1024;
 const NPC_IMAGE_MAX_PIXELS = 16 * 1024 * 1024;
 // kind => [max edge in px, pad to a square]
 const NPC_IMAGE_KINDS = [
-  "portrait" => [500, false],
+  "portrait" => [800, false],
   "token" => [512, true],
 ];
 

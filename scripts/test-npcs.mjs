@@ -175,7 +175,7 @@ async function run() {
   assert.equal(served.status, 200);
   assert.equal(served.headers.get("content-type"), "image/webp");
   assert.match(served.headers.get("cache-control"), /immutable/);
-  assert.equal(imageSize(served.data), "500x333 image/webp", "portrait fits within 500px");
+  assert.equal(imageSize(served.data), "800x533 image/webp", "portrait fits within 800px");
 
   const withToken = await admin.client.req("POST", `/npcs/${officialId}/images/token`, { body: makePng(join(work, "token.png"), 300, 200), contentType: "image/png" });
   const tokenPath = withToken.data.record.images.token.slice(withToken.data.record.images.token.indexOf("/npc-media/"));
@@ -257,7 +257,7 @@ async function run() {
   assert.equal(jobs.data.jobs.portrait.error, null);
   const withAi = await owner.client.req("GET", `/npcs/${mineId}`);
   const aiPath = withAi.data.record.images.portrait.slice(withAi.data.record.images.portrait.indexOf("/npc-media/"));
-  assert.equal(imageSize((await anon.req("GET", aiPath)).data), "333x500 image/webp", "generated image goes through the upload pipeline");
+  assert.equal(imageSize((await anon.req("GET", aiPath)).data), "533x800 image/webp", "generated image goes through the upload pipeline");
 
   // An ordinary failure is retried until the attempts run out.
   const tokenJob = await admin.client.req("POST", `/npcs/${mineId}/images/token/generate`, { json: { prompt: "A guard token" } });

@@ -458,7 +458,7 @@ Endpoints (writes need a session plus `X-CSRF-Token`, or the API key):
 - `POST /character-api/npcs?visibility=private|public|official`
 - `GET|PUT|DELETE /character-api/npcs/:id` (`PUT` honours `If-Unmodified-Since` like characters)
 - `POST /character-api/npcs/:id/copy`: private copy for the caller; `meta.sourceNpcId` points back.
-- `POST|DELETE /character-api/npcs/:id/images/portrait|token`: raw image body (PNG/JPEG/WebP/GIF, 7 MB, 16 MP max; 30 uploads/hour/IP). Portraits fit within 500px; tokens are padded to a square, max 512px; both re-encoded to WebP and never upscaled.
+- `POST|DELETE /character-api/npcs/:id/images/portrait|token`: raw image body (PNG/JPEG/WebP/GIF, 7 MB, 16 MP max; 30 uploads/hour/IP). Portraits fit within 800px; tokens are padded to a square, max 512px; both re-encoded to WebP and never upscaled.
 - `GET /character-api/npc-media/:file`: serves stored images (`Cache-Control: immutable`).
 
 Responses are `{ "record": NpcRecordV1, "meta": { visibility, owned, editable, sourceNpcId } }`.
