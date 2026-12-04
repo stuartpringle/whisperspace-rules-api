@@ -492,7 +492,8 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
   if ($action === "image-jobs" && count($tail) === 3) {
     if ($method !== "GET") respond_error(405, "method_not_allowed");
     require_admin($pdo, $hasValidApiKey);
-    respond(200, ["jobs" => npc_image_jobs_latest($pdo, $row["id"])]);
+    $look = npc_image_faction_for($pdo, npc_decode($row)["faction"] ?? null);
+    respond(200, ["jobs" => npc_image_jobs_latest($pdo, $row["id"]), "factionLook" => $look["name"] ?? null]);
   }
 
   if ($action === "images" && count($tail) === 4 && array_key_exists($tail[3], NPC_IMAGE_KINDS)) {

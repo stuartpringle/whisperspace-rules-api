@@ -232,7 +232,8 @@ async function run() {
   assert.equal(claimed.status, 200);
   assert.equal(claimed.data.job.id, queued.data.job.id);
   assert.equal(claimed.data.job.kind, "portrait");
-  assert.match(claimed.data.job.prompt, /^Art style: Test house style\.\n\nSubject: A tired station guard\n\nComposition: a portrait/);
+  assert.match(claimed.data.job.prompt, /^Art style: Test house style\.\n\nSetting: The Shatterbelt.*\n\nSubject: A tired station guard\n\nComposition: a portrait/s);
+  assert.doesNotMatch(claimed.data.job.prompt, /Faction look/, "no faction, no faction notes");
   assert.equal((await worker.req("POST", "/npc-image-jobs/claim")).data.job, null, "a running job is not handed out twice");
 
   // A plan limit defers without spending an attempt.
@@ -272,9 +273,51 @@ async function run() {
   assert.equal(jobs.data.jobs.token.status, "failed");
   assert.equal(jobs.data.jobs.token.error, "boom 3");
 
-  // Resetting the style returns the default.
-  const reset = await admin.client.req("PUT", "/npc-image-style", { json: { style: "" } });
+  // Faction notes: matched by name or alias, as whole words, longest match wins.
+  const guide = await admin.client.req("GET", "/npc-image-style");
+  assert.ok(guide.data.factions.some((f) => f.name === "Black Suns"), "default faction notes");
+  assert.equal(guide.data.setting, guide.data.defaultSetting);
+  assert.equal((await admin.client.req("PUT", "/npc-image-style", { json: { factions: [{ name: "X", notes: "" }] } })).status, 400);
+  assert.equal((await admin.client.req("PUT", "/npc-image-style", { json: { factions: { name: "X" } } })).status, 400);
+  const custom = await admin.client.req("PUT", "/npc-image-style", {
+    json: {
+      setting: "Test setting.",
+      factions: [
+        { name: "Black Suns", aliases: [" ", "Suns"], notes: "Matte black armour." },
+        { name: "Suns of Dawn", notes: "Gold robes." },
+      ],
+    },
+  });
+  assert.equal(custom.status, 200, JSON.stringify(custom.data));
+  assert.deepEqual(custom.data.factions[0].aliases, ["Suns"], "blank aliases dropped");
+  assert.equal(custom.data.style, "Test house style.", "fields left out are unchanged");
+
+  const setFaction = async (faction) => {
+    const current = (await owner.client.req("GET", `/npcs/${mineId}`)).data.record;
+    const put = await owner.client.req("PUT", `/npcs/${mineId}`, { json: { ...current, faction } });
+    assert.equal(put.status, 200, JSON.stringify(put.data));
+  };
+  const lookFor = async (faction) => {
+    await setFaction(faction);
+    return (await admin.client.req("GET", `/npcs/${mineId}/image-jobs`)).data.factionLook;
+  };
+  assert.equal(await lookFor("The Black Suns, team Kappa"), "Black Suns");
+  assert.equal(await lookFor("suns"), "Black Suns", "alias");
+  assert.equal(await lookFor("Suns of Dawn"), "Suns of Dawn", "longest match wins");
+  assert.equal(await lookFor("Sunspot Raiders"), null, "whole words only");
+
+  await setFaction("Black Suns");
+  const withFaction = await admin.client.req("POST", `/npcs/${mineId}/images/portrait/generate`, { json: { prompt: "A mercenary" } });
+  assert.equal(withFaction.status, 202);
+  const factionJob = await worker.req("POST", "/npc-image-jobs/claim");
+  assert.match(factionJob.data.job.prompt, /\n\nSetting: Test setting\.\n\nFaction look \(Black Suns\): Matte black armour\.\n\nSubject: A mercenary\n\n/);
+  await worker.req("POST", `/npc-image-jobs/${factionJob.data.job.id}/fail`, { json: { error: "done testing" } });
+
+  // Resetting returns the defaults.
+  const reset = await admin.client.req("PUT", "/npc-image-style", { json: { style: "", setting: "", factions: null } });
   assert.equal(reset.data.style, reset.data.default);
+  assert.equal(reset.data.setting, reset.data.defaultSetting);
+  assert.deepEqual(reset.data.factions, reset.data.defaultFactions);
 
   console.log("npc API regression test passed");
 }

@@ -21,6 +21,40 @@ const NPC_IMAGE_JOB_GIVE_UP_SECONDS = 24 * 3600;
 const NPC_IMAGE_PROMPT_MAX_CHARS = 2000;
 const NPC_IMAGE_STYLE_MAX_CHARS = 1000;
 const NPC_IMAGE_STYLE_SETTING = "npc_image_style";
+const NPC_IMAGE_SETTING_SETTING = "npc_image_setting";
+const NPC_IMAGE_FACTIONS_SETTING = "npc_image_factions";
+const NPC_IMAGE_SETTING_MAX_CHARS = 1500;
+const NPC_IMAGE_FACTIONS_MAX = 40;
+const NPC_IMAGE_FACTION_NOTES_MAX_CHARS = 600;
+const NPC_IMAGE_FACTION_NAME_MAX_CHARS = 80;
+const NPC_IMAGE_FACTION_ALIASES_MAX = 10;
+// What the Shatterbelt looks like, for every image. Drawn from the rules chapter "The World".
+const NPC_IMAGE_DEFAULT_SETTING = "The Shatterbelt, thirty-five years after the collapse of the Halcyon Empire: a fractured "
+  . "galaxy of independent worlds, megacorporations, mercenaries, pirates and Whisper cults. Technology is advanced "
+  . "(starships, cyberware, robots, kinetic and energy weapons) but usually old, salvaged, repaired and patched rather "
+  . "than gleaming. Nanites are microscopic: when they are shown at all, a nanite swarm looks like shimmering metallic "
+  . "dust or a faint silvery haze, never glowing magic. Anything touched by Whisperspace is subtly, quietly wrong rather "
+  . "than flashy.";
+// Visual notes per faction, added when an NPC's faction matches a name or alias. Interpretations of
+// "The World" (which says little about how factions look): admins edit them in the builder.
+const NPC_IMAGE_DEFAULT_FACTIONS = [
+  ["name" => "Kael's Remnant", "aliases" => ["Remnant", "Kael Varn"],
+    "notes" => "A restored Halcyon imperial military: crisp dark navy uniforms with gold trim, polished but carefully repaired armour and equipment, the imperial sunburst insignia, formal and disciplined bearing."],
+  ["name" => "Halcyon Empire", "aliases" => ["Halcyon", "Imperial", "Imperium", "Empire"],
+    "notes" => "Relics of a fallen empire: navy-and-gold imperial colours and sunburst insignia, once-grand ornate equipment that is now faded, scratched and patched after decades of neglect."],
+  ["name" => "Kessler Forgeworlds", "aliases" => ["Kessler", "Crayt"],
+    "notes" => "Heavy-industry megacorporation: rugged, utilitarian, mass-produced gear in hazard yellow and gunmetal grey, stencilled serial numbers and a blocky corporate logo, soot, weld scars and factory grime."],
+  ["name" => "Orrica Industries", "aliases" => ["Orrica"],
+    "notes" => "Research-driven megacorporation: sleek, clean designs in white and pale teal, smooth seamless surfaces, soft interface lights and a minimal circular logo; polished, clinical and quietly menacing."],
+  ["name" => "Black Suns", "aliases" => [],
+    "notes" => "Elite mercenaries: matte black tactical armour and high-end customised gear, a black sun emblem (a dark disc with a thin bright corona), no other identifying marks; professional, efficient and dangerous."],
+  ["name" => "Children of Silence", "aliases" => [],
+    "notes" => "The largest Whisper cult: plain undyed grey and off-white hooded robes, a cloth veil over the mouth as a sign of silence, a simple pale circle symbol, calm and serene expressions; fanatical members hide practical weapons under their robes."],
+  ["name" => "New Dawn", "aliases" => [],
+    "notes" => "An ancient religious order: warm white and gold vestments with rising-sun motifs and simple devotional jewellery over practical travel clothes; dignified and hopeful."],
+  ["name" => "Anchorate", "aliases" => [],
+    "notes" => "The navigators who chart Whisperspace: austere deep indigo uniforms with silver star-chart and anchor insignia, layered navigation instruments and sensor lenses, a scholarly bearing."],
+];
 const NPC_IMAGE_DEFAULT_STYLE = "Gritty, grounded science-fiction concept art. Painterly digital illustration with realistic "
   . "proportions and materials, muted colours, cold teal shadows and warm amber highlights, dramatic rim lighting, "
   . "worn and lived-in technology.";
@@ -115,6 +149,74 @@ function npc_image_style(PDO $pdo): string {
   return app_setting_get($pdo, NPC_IMAGE_STYLE_SETTING) ?? NPC_IMAGE_DEFAULT_STYLE;
 }
 
+function npc_image_setting(PDO $pdo): string {
+  return app_setting_get($pdo, NPC_IMAGE_SETTING_SETTING) ?? NPC_IMAGE_DEFAULT_SETTING;
+}
+
+function npc_image_factions(PDO $pdo): array {
+  $stored = app_setting_get($pdo, NPC_IMAGE_FACTIONS_SETTING);
+  $decoded = $stored === null ? null : json_decode($stored, true);
+  return is_array($decoded) ? $decoded : NPC_IMAGE_DEFAULT_FACTIONS;
+}
+
+/** Lower case, no leading "the", punctuation folded to single spaces. */
+function npc_image_faction_key(string $name): string {
+  $key = trim(preg_replace('/[^a-z0-9]+/', " ", strtolower($name)));
+  return preg_replace('/^the /', "", $key);
+}
+
+/**
+ * The faction notes for an NPC's free-text faction: a name or alias that equals it or appears
+ * in it as whole words ("Black Suns team Kappa"); the longest match wins.
+ */
+function npc_image_faction_for(PDO $pdo, ?string $faction): ?array {
+  $key = npc_image_faction_key((string)$faction);
+  if ($key === "") return null;
+  $best = null;
+  $bestLength = 0;
+  foreach (npc_image_factions($pdo) as $entry) {
+    foreach (array_merge([$entry["name"]], $entry["aliases"] ?? []) as $candidate) {
+      $needle = npc_image_faction_key((string)$candidate);
+      if ($needle === "" || strlen($needle) <= $bestLength) continue;
+      if (str_contains(" {$key} ", " {$needle} ")) {
+        $best = $entry;
+        $bestLength = strlen($needle);
+      }
+    }
+  }
+  return $best;
+}
+
+function npc_image_guide(PDO $pdo): array {
+  return [
+    "style" => npc_image_style($pdo),
+    "default" => NPC_IMAGE_DEFAULT_STYLE,
+    "setting" => npc_image_setting($pdo),
+    "defaultSetting" => NPC_IMAGE_DEFAULT_SETTING,
+    "factions" => npc_image_factions($pdo),
+    "defaultFactions" => NPC_IMAGE_DEFAULT_FACTIONS,
+  ];
+}
+
+/** Validated faction notes from a request, or an error response. */
+function npc_image_parse_factions($value): array {
+  if (!is_array($value) || !array_is_list($value)) respond_error(400, "invalid_factions", ["message" => "factions must be a list."]);
+  if (count($value) > NPC_IMAGE_FACTIONS_MAX) respond_error(400, "invalid_factions", ["message" => "At most " . NPC_IMAGE_FACTIONS_MAX . " factions."]);
+  $out = [];
+  foreach ($value as $i => $entry) {
+    $name = trim((string)($entry["name"] ?? ""));
+    $notes = trim((string)($entry["notes"] ?? ""));
+    $aliases = array_values(array_filter(array_map(fn($a) => trim((string)$a), is_array($entry["aliases"] ?? null) ? $entry["aliases"] : []), fn($a) => $a !== ""));
+    if ($name === "" || $notes === "") respond_error(400, "invalid_factions", ["message" => "Faction " . ($i + 1) . " needs a name and notes."]);
+    if (mb_strlen($name) > NPC_IMAGE_FACTION_NAME_MAX_CHARS || mb_strlen($notes) > NPC_IMAGE_FACTION_NOTES_MAX_CHARS
+      || count($aliases) > NPC_IMAGE_FACTION_ALIASES_MAX || array_filter($aliases, fn($a) => mb_strlen($a) > NPC_IMAGE_FACTION_NAME_MAX_CHARS)) {
+      respond_error(400, "invalid_factions", ["message" => "Faction \"{$name}\" is too long (name 80, notes 600 characters, 10 aliases)."]);
+    }
+    $out[] = ["name" => $name, "aliases" => $aliases, "notes" => $notes];
+  }
+  return $out;
+}
+
 // ---- jobs -----------------------------------------------------------------------
 
 function npc_image_job_public(array $job): array {
@@ -161,8 +263,13 @@ function npc_image_jobs_latest(PDO $pdo, string $npcId): array {
   return $latest;
 }
 
-function npc_image_compose_prompt(PDO $pdo, string $kind, string $subject): string {
-  return "Art style: " . npc_image_style($pdo) . "\n\nSubject: " . $subject . "\n\n" . NPC_IMAGE_FRAMING[$kind];
+function npc_image_compose_prompt(PDO $pdo, string $kind, string $subject, ?string $faction): string {
+  $parts = ["Art style: " . npc_image_style($pdo), "Setting: " . npc_image_setting($pdo)];
+  $look = npc_image_faction_for($pdo, $faction);
+  if ($look) $parts[] = "Faction look ({$look["name"]}): {$look["notes"]}";
+  $parts[] = "Subject: " . $subject;
+  $parts[] = NPC_IMAGE_FRAMING[$kind];
+  return implode("\n\n", $parts);
 }
 
 /** POST /npcs/:id/images/:kind/generate  { prompt } */
@@ -189,7 +296,7 @@ function npc_image_generate(PDO $pdo, array $row, string $kind, bool $hasValidAp
     "id" => uuid4(),
     "npc_id" => $row["id"],
     "kind" => $kind,
-    "prompt" => npc_image_compose_prompt($pdo, $kind, $subject),
+    "prompt" => npc_image_compose_prompt($pdo, $kind, $subject, npc_decode($row)["faction"] ?? null),
     "status" => "queued",
     "attempts" => 0,
     "error" => null,
@@ -206,27 +313,46 @@ function npc_image_generate(PDO $pdo, array $row, string $kind, bool $hasValidAp
   respond(202, ["job" => npc_image_job_public($job)]);
 }
 
-/** GET|PUT /npc-image-style  (admin) */
+/**
+ * GET|PUT /npc-image-style  (admin): the house art style, the setting primer and the faction
+ * notes. PUT takes any of { style, setting, factions }; an empty style/setting or a null
+ * factions restores the built-in default.
+ */
 function handle_npc_image_style(PDO $pdo, bool $hasValidApiKey): void {
   $method = $_SERVER["REQUEST_METHOD"];
   if ($method === "GET") {
     require_admin($pdo, $hasValidApiKey);
-    respond(200, ["style" => npc_image_style($pdo), "default" => NPC_IMAGE_DEFAULT_STYLE]);
+    respond(200, npc_image_guide($pdo));
   }
   if ($method !== "PUT") respond_error(405, "method_not_allowed");
   require_csrf_unless_api_key($hasValidApiKey);
   $user = require_admin($pdo, $hasValidApiKey);
-  $style = trim((string)(parse_body()["style"] ?? ""));
-  if (mb_strlen($style) > NPC_IMAGE_STYLE_MAX_CHARS) {
-    respond_error(400, "style_too_long", ["maxChars" => NPC_IMAGE_STYLE_MAX_CHARS]);
+  $body = parse_body();
+  $userId = $user["id"] ?? null;
+  $texts = [
+    "style" => [NPC_IMAGE_STYLE_SETTING, NPC_IMAGE_STYLE_MAX_CHARS, "style_too_long"],
+    "setting" => [NPC_IMAGE_SETTING_SETTING, NPC_IMAGE_SETTING_MAX_CHARS, "setting_too_long"],
+  ];
+  $writes = [];
+  foreach ($texts as $field => [$key, $max, $error]) {
+    if (!array_key_exists($field, $body)) continue;
+    $value = trim((string)$body[$field]);
+    if (mb_strlen($value) > $max) respond_error(400, $error, ["maxChars" => $max]);
+    $writes[$key] = $value === "" ? null : $value;
   }
-  // Empty resets to the built-in default.
-  if ($style === "") {
-    $pdo->prepare("DELETE FROM app_settings WHERE setting_key = :k")->execute([":k" => NPC_IMAGE_STYLE_SETTING]);
-  } else {
-    app_setting_set($pdo, NPC_IMAGE_STYLE_SETTING, $style, $user["id"] ?? null);
+  if (array_key_exists("factions", $body)) {
+    $writes[NPC_IMAGE_FACTIONS_SETTING] = $body["factions"] === null
+      ? null
+      : json_encode(npc_image_parse_factions($body["factions"]), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
   }
-  respond(200, ["style" => npc_image_style($pdo), "default" => NPC_IMAGE_DEFAULT_STYLE]);
+  foreach ($writes as $key => $value) {
+    if ($value === null) {
+      $pdo->prepare("DELETE FROM app_settings WHERE setting_key = :k")->execute([":k" => $key]);
+    } else {
+      app_setting_set($pdo, $key, $value, $userId);
+    }
+  }
+  respond(200, npc_image_guide($pdo));
 }
 
 // ---- worker routes ----------------------------------------------------------------
