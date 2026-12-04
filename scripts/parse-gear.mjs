@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
+import { cellText } from "./lib/rules-cell.mjs";
 
 const ROOT = process.cwd();
 const RULES_GEAR = path.join(ROOT, "src", "data", "rules", "equipment-gear.yaml");
@@ -43,15 +44,6 @@ function tableToTextRows(table) {
   return (table?.rows ?? []).map((row) => row.map((cell) => cellText(cell)));
 }
 
-function cellText(cell) {
-  const text = String(cell?.text ?? "").trim();
-  if (text) return text;
-  const spans = cell?.spans ?? [];
-  if (Array.isArray(spans) && spans.length) {
-    return spans.map((s) => String(s?.text ?? "").trim()).join("").trim();
-  }
-  return "";
-}
 
 function collectTables(node, out = []) {
   const content = node?.content ?? [];

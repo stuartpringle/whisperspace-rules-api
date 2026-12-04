@@ -8,6 +8,7 @@ import process from "node:process";
 import crypto from "node:crypto";
 import { execFileSync } from "node:child_process";
 import YAML from "yaml";
+import { cellText } from "./lib/rules-cell.mjs";
 
 const ROOT = process.cwd();
 const SRC = path.join(ROOT, "src", "data");
@@ -161,15 +162,6 @@ function collectTables(node, out = []) {
   return out;
 }
 
-function cellText(cell) {
-  const text = String(cell?.text ?? "").trim();
-  if (text) return text;
-  const spans = cell?.spans ?? [];
-  if (Array.isArray(spans) && spans.length) {
-    return spans.map((s) => String(s?.text ?? "").trim()).join("").trim();
-  }
-  return "";
-}
 
 function cleanDescription(text) {
   return String(text ?? "")
