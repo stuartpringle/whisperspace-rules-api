@@ -223,15 +223,17 @@ function apply_damage_and_stress(array $body): array {
   $addedModerate = 0;
   $addedHeavy = 0;
 
-  $lightCap = 4;
+  // Wound track size: the PC track by default; NPCs pass their tier's track as woundCaps.
+  $caps = is_array($body["woundCaps"] ?? null) ? $body["woundCaps"] : [];
+  $lightCap = max(0, (int)($caps["light"] ?? 4));
   $addL = min($remaining, max(0, $lightCap - $light));
   $light += $addL; $remaining -= $addL; $addedLight = $addL;
 
-  $modCap = 2;
+  $modCap = max(0, (int)($caps["moderate"] ?? 2));
   $addM = min($remaining, max(0, $modCap - $moderate));
   $moderate += $addM; $remaining -= $addM; $addedModerate = $addM;
 
-  $heavyCap = 1;
+  $heavyCap = max(0, (int)($caps["heavy"] ?? 1));
   $addH = min($remaining, max(0, $heavyCap - $heavy));
   $heavy += $addH; $remaining -= $addH; $addedHeavy = $addH;
 
