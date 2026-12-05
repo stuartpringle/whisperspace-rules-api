@@ -19,6 +19,8 @@
 //   WS_ECOSYSTEM_ROOT        workspace root holding sdk/ (default: the folder above rules-api)
 // Flags: --once (one job at most, then exit), --loop-seconds N.
 import { spawn } from "node:child_process";
+import dns from "node:dns";
+import net from "node:net";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
@@ -41,6 +43,12 @@ function readEnvFile(path) {
   }
   return out;
 }
+
+// This host has IPv6 addresses but no IPv6 route out. fetch tries both families with a
+// 250 ms window per attempt, so a slow IPv4 connect fell through to IPv6 and failed
+// ("fetch failed", ETIMEDOUT). Connect over IPv4 only.
+dns.setDefaultResultOrder("ipv4first");
+net.setDefaultAutoSelectFamily(false);
 
 const fileEnv = readEnvFile(join(ROOT, ".env"));
 const config = (key, fallback = "") => process.env[key] || fileEnv[key] || fallback;
@@ -67,7 +75,19 @@ async function api(method, path, { json, body, contentType } = {}) {
   } else if (contentType) {
     headers["Content-Type"] = contentType;
   }
-  const res = await fetch(`${API}${path}`, { method, headers, body });
+  let res;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      res = await fetch(`${API}${path}`, { method, headers, body });
+      break;
+    } catch (err) {
+      // Network errors hide their reason in `cause`.
+      const reason = err.cause ? `${err.message} (${err.cause.code ?? err.cause.name}: ${err.cause.message ?? ""})` : err.message;
+      if (attempt >= 2) throw new Error(`${method} ${path}: ${reason}`);
+      log(`${method} ${path}: ${reason}; retrying`);
+      await sleep(2000);
+    }
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${JSON.stringify(data)}`);
   return data;
