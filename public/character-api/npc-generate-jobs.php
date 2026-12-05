@@ -20,6 +20,8 @@ const NPC_GENERATE_INPUT_MAX_BYTES = 12000;
 const NPC_GENERATE_MAX_PENDING = 3;
 const NPC_GENERATE_MAX_NPCS = 6;
 const NPC_GENERATE_MAX_QUESTIONS = 5;
+// Matches the sdk's NPC_GENERATE_DESCRIPTION_MAX.
+const NPC_GENERATE_SOURCE_DESCRIPTION_MAX = 2000;
 
 function ensure_npc_generate_tables(PDO $pdo): void {
   $mysql = is_mysql_driver(db_driver());
@@ -73,13 +75,13 @@ function npc_generate_require_admin_user(PDO $pdo): array {
   return $user;
 }
 
-/** POST /npcs/generate  { input }: queue a request (the worker checks and bounds the input). */
-function npc_generate_queue(PDO $pdo): void {
-  require_csrf();
-  $user = npc_generate_require_admin_user($pdo);
-  rate_limit(20, 3600, "npc-generate");
-  $body = parse_body();
-  $input = $body["input"] ?? null;
+/**
+ * Queues a request (an sdk NpcGenerateInput; the worker checks and bounds it) for a user, who
+ * owns the drafts. Used by the builder and by integrations. Responds with an error when the
+ * input is too long or the user already has too many pending.
+ */
+function npc_generate_enqueue(PDO $pdo, string $userId, $input): array {
+  rate_limit(20, 3600, "npc-generate:" . $userId);
   if (!is_array($input) || ($input !== [] && array_is_list($input))) {
     respond_error(400, "invalid_input", ["message" => "input must be an object."]);
   }
@@ -88,12 +90,20 @@ function npc_generate_queue(PDO $pdo): void {
     respond_error(400, "input_too_long", ["maxBytes" => NPC_GENERATE_INPUT_MAX_BYTES]);
   }
   $stmt = $pdo->prepare("SELECT COUNT(*) FROM " . NPC_GENERATE_JOBS_TABLE . " WHERE requested_by = :user AND status IN ('queued', 'running')");
-  $stmt->execute([":user" => $user["id"]]);
+  $stmt->execute([":user" => $userId]);
   if ((int)$stmt->fetchColumn() >= NPC_GENERATE_MAX_PENDING) {
     respond_error(429, "too_many_pending", ["message" => "Wait for your other requests to finish."]);
   }
-  $job = ai_job_new(["input" => $encoded, "result" => null, "requested_by" => $user["id"]]);
+  $job = ai_job_new(["input" => $encoded, "result" => null, "requested_by" => $userId]);
   ai_job_insert($pdo, NPC_GENERATE_JOBS_TABLE, $job);
+  return $job;
+}
+
+/** POST /npcs/generate  { input } (builder, admin). */
+function npc_generate_queue(PDO $pdo): void {
+  require_csrf();
+  $user = npc_generate_require_admin_user($pdo);
+  $job = npc_generate_enqueue($pdo, $user["id"], parse_body()["input"] ?? null);
   respond(202, ["job" => npc_generate_job_public($job)]);
 }
 

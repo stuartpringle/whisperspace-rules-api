@@ -3,87 +3,13 @@
 // SQLite DB + media dir and checks visibility/ownership rules, validation,
 // copying, image processing and media cleanup.
 // Runs on the Node version cron uses (18), so no getSetCookie().
-import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import assert from "node:assert/strict";
+import { ECOSYSTEM, startCharacterApi } from "./lib/character-api-test.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const ECOSYSTEM = process.env.WS_ECOSYSTEM_ROOT || join(ROOT, "..");
-const PHP = process.env.WS_PHP_BIN || "php8.4";
-const work = mkdtempSync(join(tmpdir(), "ws-npc-test-"));
-const dbPath = join(work, "test.sqlite");
-const mediaDir = join(work, "media");
-const port = 20000 + Math.floor(Math.random() * 20000);
-const base = `http://127.0.0.1:${port}/character-api`;
+const { work, mediaDir, workerKey, Client, signup, php, sql, makeAdmin, finish } = startCharacterApi("npc");
 const apiKey = process.env.WS_CHARACTER_API_KEY || "";
-// index.php loads rules-api/.env over the process env, so use its worker key when it has one.
-const envFileKey = (() => {
-  try {
-    const m = readFileSync(join(ROOT, ".env"), "utf8").match(/^WS_NPC_IMAGE_WORKER_KEY=["']?([^"'\n]+)/m);
-    return m ? m[1].trim() : "";
-  } catch { return ""; }
-})();
-const workerKey = envFileKey || "test-worker-key";
-
-const server = spawn(PHP, ["-S", `127.0.0.1:${port}`, "-t", join(ROOT, "public")], {
-  env: { ...process.env, WS_CHARACTER_DB_DRIVER: "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_COOKIE_DOMAIN: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, TMPDIR: work },
-  stdio: ["ignore", "ignore", "pipe"],
-});
-let serverLog = "";
-server.stderr.on("data", (d) => { serverLog += d; });
-
-function cleanup() {
-  server.kill();
-  rmSync(work, { recursive: true, force: true });
-}
-
-class Client {
-  constructor(headers = {}) { this.cookies = new Map(); this.headers = headers; }
-  absorb(res) {
-    const raw = res.headers.get("set-cookie");
-    if (!raw) return;
-    for (const part of raw.split(/,(?=\s*[A-Za-z0-9_]+=)/)) {
-      const [pair] = part.trim().split(";");
-      const eq = pair.indexOf("=");
-      this.cookies.set(pair.slice(0, eq), pair.slice(eq + 1));
-    }
-  }
-  async req(method, path, { json, body, contentType, headers = {} } = {}) {
-    const h = { ...this.headers, ...headers };
-    if (this.cookies.size) h.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
-    const csrf = this.cookies.get("ws_csrf");
-    if (csrf && method !== "GET") h["X-CSRF-Token"] = decodeURIComponent(csrf);
-    if (json !== undefined) { h["Content-Type"] = "application/json"; body = JSON.stringify(json); }
-    else if (contentType) h["Content-Type"] = contentType;
-    const res = await fetch(base + path, { method, headers: h, body });
-    this.absorb(res);
-    const type = res.headers.get("content-type") || "";
-    const data = type.includes("json") ? await res.json() : Buffer.from(await res.arrayBuffer());
-    return { status: res.status, data, headers: res.headers };
-  }
-}
-
-async function waitForServer() {
-  for (let i = 0; i < 60; i++) {
-    try { if ((await fetch(`${base}/health`)).ok) return; } catch {}
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`character API test server did not start:\n${serverLog}`);
-}
-
-async function signup(email) {
-  const c = new Client();
-  const r = await c.req("POST", "/auth/signup", { json: { email, password: "Passw0rd!123" } });
-  assert.equal(r.status, 201, `signup ${email}: ${JSON.stringify(r.data)}`);
-  return { client: c, id: r.data.user.id };
-}
-
-function php(code, ...args) {
-  return execFileSync(PHP, ["-r", code, ...args], { encoding: "utf8" });
-}
 
 function makePng(path, w, h) {
   php('$i=imagecreatetruecolor((int)$argv[2],(int)$argv[3]); imagefill($i,0,0,imagecolorallocate($i,200,40,40)); imagepng($i,$argv[1]);', path, String(w), String(h));
@@ -99,12 +25,11 @@ function imageSize(bytes) {
 const guard = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
 
 async function run() {
-  await waitForServer();
   const anon = new Client();
   const owner = await signup("npc-owner@example.com");
   const other = await signup("npc-other@example.com");
   const admin = await signup("npc-admin@example.com");
-  php('$db=new PDO("sqlite:".$argv[1]); $db->prepare("UPDATE users SET is_admin=1 WHERE id=?")->execute([$argv[2]]);', dbPath, admin.id);
+  makeAdmin(admin.id);
 
   // Schema endpoint serves the sdk-generated schema.
   const schema = await anon.req("GET", "/npc-schema.json");
@@ -221,7 +146,7 @@ async function run() {
 
   // AI image jobs: admins queue, the worker (its own key) claims and returns the picture.
   const setNotBeforePast = () =>
-    php('$db=new PDO("sqlite:".$argv[1]); $db->exec("UPDATE npc_image_jobs SET not_before=\'2000-01-01T00:00:00+00:00\'");', dbPath);
+    sql("UPDATE npc_image_jobs SET not_before='2000-01-01T00:00:00+00:00'");
   const worker = new Client({ Authorization: `Bearer ${workerKey}` });
   assert.equal((await owner.client.req("POST", `/npcs/${mineId}/images/portrait/generate`, { json: { prompt: "a guard" } })).status, 403, "generation is admin-only");
   assert.equal((await owner.client.req("GET", `/npcs/${mineId}/image-jobs`)).status, 403);
@@ -333,7 +258,7 @@ async function run() {
   assert.deepEqual(reset.data.factions, reset.data.defaultFactions);
 
   // AI stat-block generation: admins queue, the worker returns questions or NPC drafts.
-  const genPast = () => php('$db=new PDO("sqlite:".$argv[1]); $db->exec("UPDATE npc_generate_jobs SET not_before=\'2000-01-01T00:00:00+00:00\'");', dbPath);
+  const genPast = () => sql("UPDATE npc_generate_jobs SET not_before='2000-01-01T00:00:00+00:00'");
   assert.equal((await owner.client.req("POST", "/npcs/generate", { json: { input: { type: "robot" } } })).status, 403, "generation is admin-only");
   assert.equal((await anon.req("POST", "/npcs/generate", { json: { input: {} } })).status, 403, "anonymous: CSRF/auth");
   assert.equal((await admin.client.req("POST", "/npcs/generate", { json: { input: [1, 2] } })).status, 400, "input must be an object");
@@ -397,15 +322,6 @@ async function run() {
   // Pending cap per user.
   for (let i = 0; i < 3; i++) assert.equal((await admin.client.req("POST", "/npcs/generate", { json: { input: {} } })).status, 202);
   assert.equal((await admin.client.req("POST", "/npcs/generate", { json: { input: {} } })).status, 429);
-
-  console.log("npc API regression test passed");
 }
 
-run()
-  .then(cleanup)
-  .catch((err) => {
-    cleanup();
-    console.error(err);
-    if (serverLog.trim()) console.error(`--- server log ---\n${serverLog}`);
-    process.exit(1);
-  });
+finish(run, "npc API regression test passed");

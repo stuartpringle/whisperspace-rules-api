@@ -33,6 +33,8 @@
     "publish:runtime": "bash scripts/publish-runtime.sh",
     "rules:publish": "bash scripts/rules-publish.sh",
     "test:character-auth": "bash scripts/test-character-ownership.sh",
+    "test:npcs": "node scripts/test-npcs.mjs",
+    "test:integrations": "node scripts/test-integrations.mjs",
     "build": "vite build",
     "dev": "npm run generate:data && vite",
     "preview": "vite preview --host"
