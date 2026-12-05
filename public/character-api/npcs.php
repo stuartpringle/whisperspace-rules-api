@@ -15,6 +15,7 @@ declare(strict_types=1);
 // removed only once no NPC references it.
 
 require_once __DIR__ . "/npc-image-jobs.php";
+require_once __DIR__ . "/npc-generate-jobs.php";
 
 const NPC_VISIBILITIES = ["private", "public", "official"];
 // Below php-fpm post_max_size (8M), which would otherwise drop the body silently.
@@ -536,6 +537,11 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     if ($method === "GET") npc_list($pdo, $user, $hasValidApiKey);
     if ($method === "POST") npc_create($pdo, $hasValidApiKey);
     respond_error(405, "method_not_allowed");
+  }
+
+  // POST /npcs/generate (admin): queue an AI stat-block request (npc-generate-jobs.php).
+  if (count($tail) === 2 && $tail[1] === "generate" && $method === "POST") {
+    npc_generate_queue($pdo);
   }
 
   $row = npc_fetch_row($pdo, (string)$tail[1]);

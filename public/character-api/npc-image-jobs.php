@@ -13,11 +13,9 @@ declare(strict_types=1);
 //
 // Admin only: every picture uses the plan's Codex quota.
 
-const NPC_IMAGE_JOB_MAX_ATTEMPTS = 3;
-// A claimed job not reported back within this time is assumed lost.
-const NPC_IMAGE_JOB_STALE_SECONDS = 15 * 60;
-// Plan-limit deferrals stop once a job is this old.
-const NPC_IMAGE_JOB_GIVE_UP_SECONDS = 24 * 3600;
+require_once __DIR__ . "/ai-jobs.php";
+
+const NPC_IMAGE_JOBS_TABLE = "npc_image_jobs";
 const NPC_IMAGE_PROMPT_MAX_CHARS = 2000;
 const NPC_IMAGE_STYLE_MAX_CHARS = 1000;
 const NPC_IMAGE_STYLE_SETTING = "npc_image_style";
@@ -236,21 +234,11 @@ function npc_image_job_public(array $job): array {
 }
 
 function npc_image_job_fetch(PDO $pdo, string $id): ?array {
-  $stmt = $pdo->prepare("SELECT * FROM npc_image_jobs WHERE id = :id");
-  $stmt->execute([":id" => $id]);
-  $row = $stmt->fetch(PDO::FETCH_ASSOC);
-  return $row ?: null;
+  return ai_job_fetch($pdo, NPC_IMAGE_JOBS_TABLE, $id);
 }
 
 function npc_image_job_update(PDO $pdo, string $id, array $fields): void {
-  $fields["updated_at"] = gmdate("c");
-  $sets = [];
-  $params = [":id" => $id];
-  foreach ($fields as $column => $value) {
-    $sets[] = "{$column} = :{$column}";
-    $params[":{$column}"] = $value;
-  }
-  $pdo->prepare("UPDATE npc_image_jobs SET " . implode(", ", $sets) . " WHERE id = :id")->execute($params);
+  ai_job_update($pdo, NPC_IMAGE_JOBS_TABLE, $id, $fields);
 }
 
 /** The latest job per kind for one NPC. */
@@ -292,25 +280,13 @@ function npc_image_generate(PDO $pdo, array $row, string $kind, bool $hasValidAp
     respond_error(409, "job_pending", ["message" => "A picture is already being made for this.", "job" => npc_image_job_public($pending)]);
   }
 
-  $now = gmdate("c");
-  $job = [
-    "id" => uuid4(),
+  $job = ai_job_new([
     "npc_id" => $row["id"],
     "kind" => $kind,
     "prompt" => npc_image_compose_prompt($pdo, $kind, $subject, npc_decode($row)["faction"] ?? null),
-    "status" => "queued",
-    "attempts" => 0,
-    "error" => null,
     "requested_by" => $user["id"] ?? null,
-    "not_before" => $now,
-    "claimed_at" => null,
-    "finished_at" => null,
-    "created_at" => $now,
-    "updated_at" => $now,
-  ];
-  $columns = array_keys($job);
-  $pdo->prepare("INSERT INTO npc_image_jobs (" . implode(", ", $columns) . ") VALUES (:" . implode(", :", $columns) . ")")
-    ->execute(array_combine(array_map(fn($c) => ":{$c}", $columns), array_values($job)));
+  ]);
+  ai_job_insert($pdo, NPC_IMAGE_JOBS_TABLE, $job);
   respond(202, ["job" => npc_image_job_public($job)]);
 }
 
@@ -358,59 +334,14 @@ function handle_npc_image_style(PDO $pdo, bool $hasValidApiKey): void {
 
 // ---- worker routes ----------------------------------------------------------------
 
-function has_valid_npc_image_worker_key(): bool {
-  $expected = trim((string)(getenv("WS_NPC_IMAGE_WORKER_KEY") ?: ""));
-  if ($expected === "") return false;
-  $provided = get_provided_api_key();
-  return $provided !== "" && hash_equals($expected, $provided);
-}
-
-/** Return lost jobs to the queue, or fail them once they are out of attempts. */
-function npc_image_jobs_recover_stale(PDO $pdo): void {
-  $cutoff = gmdate("c", time() - NPC_IMAGE_JOB_STALE_SECONDS);
-  $stmt = $pdo->prepare("SELECT * FROM npc_image_jobs WHERE status = 'running' AND claimed_at < :cutoff");
-  $stmt->execute([":cutoff" => $cutoff]);
-  foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $job) {
-    npc_image_job_retry_or_fail($pdo, $job, "The image worker stopped before finishing.");
-  }
-}
-
-function npc_image_job_retry_or_fail(PDO $pdo, array $job, string $error): void {
-  if ((int)$job["attempts"] >= NPC_IMAGE_JOB_MAX_ATTEMPTS) {
-    npc_image_job_update($pdo, $job["id"], ["status" => "failed", "error" => $error, "finished_at" => gmdate("c")]);
-    return;
-  }
-  npc_image_job_update($pdo, $job["id"], [
-    "status" => "queued",
-    "error" => $error,
-    "not_before" => gmdate("c", time() + 60),
-    "claimed_at" => null,
-  ]);
-}
-
-function npc_image_require_running_job(PDO $pdo, string $id): array {
-  $job = npc_image_job_fetch($pdo, $id);
-  if (!$job) respond_error(404, "not_found");
-  if ($job["status"] !== "running") respond_error(409, "job_not_running", ["status" => $job["status"]]);
-  return $job;
-}
-
 function handle_npc_image_jobs(PDO $pdo, array $tail): void {
-  if (!has_valid_npc_image_worker_key()) respond_error(401, "worker_key_required");
+  if (!has_valid_ai_worker_key()) respond_error(401, "worker_key_required");
   if ($_SERVER["REQUEST_METHOD"] !== "POST") respond_error(405, "method_not_allowed");
 
   // POST /npc-image-jobs/claim: the oldest due job, or {job: null}.
   if (($tail[1] ?? null) === "claim" && count($tail) === 2) {
-    npc_image_jobs_recover_stale($pdo);
-    $stmt = $pdo->prepare("SELECT * FROM npc_image_jobs WHERE status = 'queued' AND not_before <= :now ORDER BY created_at ASC LIMIT 5");
-    $stmt->execute([":now" => gmdate("c")]);
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $job) {
-      $claim = $pdo->prepare("UPDATE npc_image_jobs SET status = 'running', attempts = attempts + 1, claimed_at = :claimed, updated_at = :updated WHERE id = :id AND status = 'queued'");
-      $now = gmdate("c");
-      $claim->execute([":claimed" => $now, ":updated" => $now, ":id" => $job["id"]]);
-      if ($claim->rowCount() !== 1) continue;
-      respond(200, ["job" => ["id" => $job["id"], "kind" => $job["kind"], "prompt" => $job["prompt"]]]);
-    }
+    $job = ai_job_claim_next($pdo, NPC_IMAGE_JOBS_TABLE, "The image worker stopped before finishing.");
+    if ($job) respond(200, ["job" => ["id" => $job["id"], "kind" => $job["kind"], "prompt" => $job["prompt"]]]);
     respond(200, ["job" => null]);
   }
 
@@ -420,7 +351,7 @@ function handle_npc_image_jobs(PDO $pdo, array $tail): void {
 
   // POST /npc-image-jobs/:id/result  (raw image body)
   if ($action === "result") {
-    $job = npc_image_require_running_job($pdo, $id);
+    $job = ai_job_require_running($pdo, NPC_IMAGE_JOBS_TABLE, $id);
     $bytes = read_upload_body();
     $row = npc_fetch_row($pdo, $job["npc_id"]);
     if (!$row) {
@@ -436,28 +367,8 @@ function handle_npc_image_jobs(PDO $pdo, array $tail): void {
 
   // POST /npc-image-jobs/:id/fail  { error, deferSeconds? }
   if ($action === "fail") {
-    $job = npc_image_require_running_job($pdo, $id);
-    $body = parse_body();
-    $error = mb_substr(trim((string)($body["error"] ?? "")) ?: "The image could not be generated.", 0, 500);
-    $defer = (int)($body["deferSeconds"] ?? 0);
-    if ($defer > 0) {
-      // A plan or rate limit: try again later without spending an attempt.
-      if (time() - (int)strtotime($job["created_at"]) > NPC_IMAGE_JOB_GIVE_UP_SECONDS) {
-        npc_image_job_update($pdo, $id, ["status" => "failed", "error" => $error, "finished_at" => gmdate("c")]);
-      } else {
-        npc_image_job_update($pdo, $id, [
-          "status" => "queued",
-          "error" => $error,
-          "attempts" => max(0, (int)$job["attempts"] - 1),
-          "not_before" => gmdate("c", time() + min($defer, 6 * 3600)),
-          "claimed_at" => null,
-        ]);
-      }
-    } else {
-      npc_image_job_retry_or_fail($pdo, $job, $error);
-    }
-    $after = npc_image_job_fetch($pdo, $id);
-    respond(200, ["ok" => true, "status" => $after["status"] ?? null]);
+    $job = ai_job_require_running($pdo, NPC_IMAGE_JOBS_TABLE, $id);
+    ai_job_worker_fail($pdo, NPC_IMAGE_JOBS_TABLE, $job, "The image could not be generated.");
   }
 
   respond_error(404, "not_found");

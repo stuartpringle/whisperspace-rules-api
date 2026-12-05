@@ -332,6 +332,70 @@ async function run() {
   assert.equal(reset.data.setting, reset.data.defaultSetting);
   assert.deepEqual(reset.data.factions, reset.data.defaultFactions);
 
+  // AI stat-block generation: admins queue, the worker returns questions or NPC drafts.
+  const genPast = () => php('$db=new PDO("sqlite:".$argv[1]); $db->exec("UPDATE npc_generate_jobs SET not_before=\'2000-01-01T00:00:00+00:00\'");', dbPath);
+  assert.equal((await owner.client.req("POST", "/npcs/generate", { json: { input: { type: "robot" } } })).status, 403, "generation is admin-only");
+  assert.equal((await anon.req("POST", "/npcs/generate", { json: { input: {} } })).status, 403, "anonymous: CSRF/auth");
+  assert.equal((await admin.client.req("POST", "/npcs/generate", { json: { input: [1, 2] } })).status, 400, "input must be an object");
+  assert.equal((await admin.client.req("POST", "/npcs/generate", { json: { input: { description: "x".repeat(13000) } } })).status, 400);
+  const gen = await admin.client.req("POST", "/npcs/generate", { json: { input: { type: "human", tiers: [1, 3], description: "Dock gang", allowQuestions: true } } });
+  assert.equal(gen.status, 202, JSON.stringify(gen.data));
+  const genId = gen.data.job.id;
+  assert.equal(gen.data.job.input.tiers[1], 3);
+  assert.equal((await owner.client.req("GET", `/npc-generate-jobs/${genId}`)).status, 404, "other users can't see the job");
+  assert.equal((await anon.req("POST", "/npc-generate-jobs/claim")).status, 401, "worker key required");
+  const gClaim = await worker.req("POST", "/npc-generate-jobs/claim");
+  assert.equal(gClaim.data.job.id, genId);
+  assert.equal(gClaim.data.job.input.description, "Dock gang");
+  assert.ok(gClaim.data.job.setting.length > 0, "setting primer sent to the worker");
+  assert.equal((await worker.req("POST", "/npc-generate-jobs/claim")).data.job, null);
+  // Questions end the job; the answers come back as a new request.
+  const qs = await worker.req("POST", `/npc-generate-jobs/${genId}/result`, {
+    json: { kind: "questions", questions: [{ id: "zz", question: "Smugglers or thieves?", kind: "choice", options: ["Smugglers", "Thieves"], assumption: "Smugglers" }] },
+  });
+  assert.equal(qs.status, 200, JSON.stringify(qs.data));
+  let gJob = (await admin.client.req("GET", `/npc-generate-jobs/${genId}`)).data.job;
+  assert.equal(gJob.status, "done");
+  assert.equal(gJob.result.kind, "questions");
+  assert.equal(gJob.result.questions[0].id, "q1");
+
+  const gen2 = await admin.client.req("POST", "/npcs/generate", { json: { input: { type: "human", tiers: [1, 3], answers: [{ id: "q1", question: "Smugglers or thieves?", answer: "" }] } } });
+  const g2 = (await worker.req("POST", "/npc-generate-jobs/claim")).data.job;
+  assert.equal(g2.id, gen2.data.job.id);
+  // An invalid record fails the attempt and saves nothing.
+  const bad = await worker.req("POST", `/npc-generate-jobs/${g2.id}/result`, { json: { kind: "npcs", npcs: [{ record: { ...guard, tier: 9 }, notes: [] }] } });
+  assert.equal(bad.status, 400);
+  assert.equal((await admin.client.req("GET", `/npc-generate-jobs/${g2.id}`)).data.job.status, "queued", "retried");
+  genPast();
+  const g3 = (await worker.req("POST", "/npc-generate-jobs/claim")).data.job;
+  assert.equal(g3.id, g2.id);
+  const family = ["family:abc"];
+  const saved = await worker.req("POST", `/npc-generate-jobs/${g3.id}/result`, {
+    json: {
+      kind: "npcs",
+      npcs: [
+        { record: { ...guard, id: "ignored", name: "Dock Rat", tier: 1, tags: ["ai-draft", ...family], images: { portrait: "https://evil.example/x.png" } }, notes: ["Competencies fitted."] },
+        { record: { ...guard, name: "Dock Boss", tier: 3, tags: ["ai-draft", ...family] }, notes: [] },
+      ],
+      notes: ["Asked for 2."],
+    },
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  gJob = (await admin.client.req("GET", `/npc-generate-jobs/${g3.id}`)).data.job;
+  assert.equal(gJob.result.kind, "npcs");
+  assert.deepEqual(gJob.result.npcs.map((x) => [x.name, x.tier]), [["Dock Rat", 1], ["Dock Boss", 3]]);
+  assert.deepEqual(gJob.result.npcs[0].notes, ["Competencies fitted."]);
+  const draftNpc = await admin.client.req("GET", `/npcs/${gJob.result.npcs[0].id}`);
+  assert.equal(draftNpc.data.meta.visibility, "private");
+  assert.equal(draftNpc.data.meta.owned, true);
+  assert.notEqual(draftNpc.data.record.id, "ignored", "server assigns ids");
+  assert.equal(draftNpc.data.record.images, undefined, "no image URLs from the worker");
+  assert.equal((await owner.client.req("GET", `/npcs/${gJob.result.npcs[0].id}`)).status, 404, "drafts are private");
+  assert.equal((await worker.req("POST", `/npc-generate-jobs/${g3.id}/result`, { json: { kind: "questions", questions: [{ question: "?" }] } })).status, 409);
+  // Pending cap per user.
+  for (let i = 0; i < 3; i++) assert.equal((await admin.client.req("POST", "/npcs/generate", { json: { input: {} } })).status, 202);
+  assert.equal((await admin.client.req("POST", "/npcs/generate", { json: { input: {} } })).status, 429);
+
   console.log("npc API regression test passed");
 }
 

@@ -422,6 +422,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_oauth_accounts_table($pdo);
   ensure_npcs_table($pdo);
   ensure_npc_image_tables($pdo);
+  ensure_npc_generate_tables($pdo);
 }
 
 function column_exists(PDO $pdo, string $table, string $column): bool {
@@ -2145,6 +2146,10 @@ if (count($tail) === 0) {
       "GET|PUT /character-api/npc-image-style (admin)",
       "POST /character-api/npc-image-jobs/claim (image worker key)",
       "POST /character-api/npc-image-jobs/:id/result|fail (image worker key)",
+      "POST /character-api/npcs/generate (admin)",
+      "GET /character-api/npc-generate-jobs/:id (requester)",
+      "POST /character-api/npc-generate-jobs/claim (image worker key)",
+      "POST /character-api/npc-generate-jobs/:id/result|fail (image worker key)",
       "GET /character-api/npc-media/:file",
     ],
   ]);
@@ -2189,6 +2194,10 @@ if ($tail[0] === "npc-image-style" && count($tail) === 1) {
 
 if ($tail[0] === "npc-image-jobs") {
   handle_npc_image_jobs($pdo, $tail);
+}
+
+if ($tail[0] === "npc-generate-jobs") {
+  handle_npc_generate_jobs($pdo, $tail);
 }
 
 if ($tail[0] === "auth") {
