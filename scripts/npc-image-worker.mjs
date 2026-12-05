@@ -1,7 +1,10 @@
 #!/usr/bin/env node
-// NPC image worker: draws queued NPC portraits/tokens with the Codex CLI's
+// NPC AI worker: draws queued NPC portraits/tokens with the Codex CLI's
 // built-in image tool on the ChatGPT plan, and sends them back to the
-// character API (public/character-api/npc-image-jobs.php).
+// character API (public/character-api/npc-image-jobs.php). It also writes
+// queued NPC stat blocks (npc-generate-jobs.php): the prompt, the reply schema
+// and the rules check come from the sdk (sdk/src/npcGenerate.ts), loaded
+// through the sdk's tsx.
 //
 // Runs on the host as the user whose `codex` is logged in, from cron:
 //   * * * * * cd /hdd/sites/whisperspace/rules-api && flock -n /tmp/ws-npc-image-worker.lock node scripts/npc-image-worker.mjs >> storage/npc-image-worker.log 2>&1
@@ -13,12 +16,13 @@
 //   WS_NPC_IMAGE_WORKER_KEY  shared secret, the same value the API reads (required)
 //   WS_NPC_IMAGE_API_URL     character API base (default https://rules-api.whisperspace.com/character-api)
 //   WS_CODEX_BIN             codex executable (default: `codex` from PATH, minus asdf's pinned install folders)
+//   WS_ECOSYSTEM_ROOT        workspace root holding sdk/ (default: the folder above rules-api)
 // Flags: --once (one job at most, then exit), --loop-seconds N.
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CODEX_TIMEOUT_MS = 10 * 60 * 1000;
@@ -43,6 +47,9 @@ const config = (key, fallback = "") => process.env[key] || fileEnv[key] || fallb
 const API = config("WS_NPC_IMAGE_API_URL", "https://rules-api.whisperspace.com/character-api").replace(/\/+$/, "");
 const KEY = config("WS_NPC_IMAGE_WORKER_KEY");
 const CODEX_BIN = config("WS_CODEX_BIN", "codex");
+const ECOSYSTEM = config("WS_ECOSYSTEM_ROOT", join(ROOT, ".."));
+// The published rules data on this host (the same files rules-api serves).
+const RULES_DIR = join(ROOT, "public", "rules-api", "latest");
 
 const args = process.argv.slice(2);
 const once = args.includes("--once");
@@ -79,11 +86,11 @@ function cliEnv() {
   return env;
 }
 
-function runCodex(instruction, cwd) {
+function runCodex(instruction, cwd, extraArgs = [], sandbox = "workspace-write") {
   return new Promise((resolve) => {
     const child = spawn(
       CODEX_BIN,
-      ["exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "-s", "workspace-write", "-C", cwd, "--color", "never", "-"],
+      ["exec", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config", "-s", sandbox, "-C", cwd, "--color", "never", ...extraArgs, "-"],
       { cwd, env: cliEnv(), stdio: ["pipe", "pipe", "pipe"] },
     );
     let output = "";
@@ -131,6 +138,83 @@ async function draw(job) {
   }
 }
 
+// ---- stat blocks ------------------------------------------------------------------
+
+let sdkPromise = null;
+/** The sdk, loaded once through its own tsx (only when a stat-block job comes in). */
+function loadSdk() {
+  sdkPromise ??= (async () => {
+    const tsx = await import(pathToFileURL(join(ECOSYSTEM, "sdk/node_modules/tsx/dist/esm/api/index.mjs")).href);
+    return tsx.tsImport(join(ECOSYSTEM, "sdk/src/index.ts"), import.meta.url);
+  })();
+  return sdkPromise;
+}
+
+const readRules = async (file) => JSON.parse(readFileSync(join(RULES_DIR, file), "utf8"));
+
+/** Runs the model on a stat-block request and fits the reply to the rules. */
+async function writeStats(job) {
+  const sdk = await loadSdk();
+  const input = sdk.sanitizeNpcGenerateInput(job.input);
+  const gear = await sdk.loadNpcGearData(readRules);
+  const tables = sdk.extractNpcRuleTables(await readRules(sdk.NPC_RULES_CHAPTER_ASSET));
+  const prompt = sdk.buildNpcGeneratePrompt(input, { tables, gear, setting: job.setting || undefined });
+  const dir = mkdtempSync(join(tmpdir(), "ws-npc-gen-"));
+  try {
+    writeFileSync(join(dir, "schema.json"), JSON.stringify(sdk.NPC_GENERATE_REPLY_SCHEMA));
+    const started = Date.now();
+    const r = await runCodex(prompt, dir, ["--output-schema", join(dir, "schema.json"), "-o", join(dir, "reply.json")], "read-only");
+    const tokens = r.output.match(/tokens used\s*\n\s*([\d,]+)/)?.[1];
+    log(`job ${job.id} codex exit=${r.code} in ${Math.round((Date.now() - started) / 1000)}s` + (tokens ? `, ${tokens} tokens` : ""));
+    let text = "";
+    try { text = readFileSync(join(dir, "reply.json"), "utf8"); } catch {}
+    if (r.code !== 0 || !text.trim()) {
+      const detail = (r.timedOut ? "codex timed out" : r.output.trim().slice(-1500)) || "no reply";
+      const limited = LIMIT_WORDS.some((w) => detail.toLowerCase().includes(w));
+      return { ok: false, limited, error: limited ? `Codex plan limit: ${detail.slice(-300)}` : `Codex failed: ${detail.slice(-400)}` };
+    }
+    let reply;
+    try {
+      reply = JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+    } catch {
+      return { ok: false, limited: false, error: "The reply was not valid JSON." };
+    }
+    const out = sdk.normalizeNpcGenerateReply(reply, input, { gear });
+    if (out.kind === "questions") return { ok: true, result: { kind: "questions", questions: out.questions } };
+    return { ok: true, result: { kind: "npcs", npcs: out.npcs, notes: out.notes } };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function handleStats(job) {
+  log(`job ${job.id}: stat block`);
+  let outcome;
+  try {
+    outcome = await writeStats(job);
+  } catch (err) {
+    outcome = { ok: false, limited: false, error: `Worker error: ${err.message}` };
+  }
+  if (outcome.ok) {
+    try {
+      const res = await api("POST", `/npc-generate-jobs/${job.id}/result`, { json: outcome.result });
+      log(`job ${job.id}: ${res.status} (${outcome.result.kind})`);
+      return;
+    } catch (err) {
+      // The API rejected the records (it marks the attempt failed itself).
+      log(`job ${job.id}: result rejected: ${err.message.slice(0, 500)}`);
+      return;
+    }
+  }
+  log(`job ${job.id}: failed: ${outcome.error}`);
+  const res = await api("POST", `/npc-generate-jobs/${job.id}/fail`, {
+    json: { error: outcome.error, ...(outcome.limited ? { deferSeconds: PLAN_LIMIT_DEFER_S } : {}) },
+  });
+  log(`job ${job.id}: now ${res.status}`);
+}
+
+// ---- images -------------------------------------------------------------------------
+
 async function handle(job) {
   log(`job ${job.id}: ${job.kind}`);
   let outcome;
@@ -158,6 +242,17 @@ async function main() {
   }
   const deadline = Date.now() + loopSeconds * 1000;
   for (;;) {
+    // Stat blocks first: someone is usually waiting on the result in the builder.
+    // (A failed claim, e.g. an API without stat-block jobs yet, must not stop image jobs.)
+    const stats = await api("POST", "/npc-generate-jobs/claim").then((d) => d.job, (err) => {
+      log(`stat-block claim failed: ${err.message.slice(0, 200)}`);
+      return null;
+    });
+    if (stats) {
+      await handleStats(stats);
+      if (once) return;
+      continue;
+    }
     const { job } = await api("POST", "/npc-image-jobs/claim");
     if (job) {
       await handle(job);
