@@ -422,6 +422,7 @@ function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
       "whisperTouched" => (bool)($record["whisperTouched"] ?? false),
       "faction" => $record["faction"] ?? null,
       "images" => $record["images"] ?? (object)[],
+      "tags" => array_values(array_filter($record["tags"] ?? [], "is_string")),
       "updatedAt" => $row["updated_at"],
     ] + npc_meta($row, $user, $hasValidApiKey);
   }

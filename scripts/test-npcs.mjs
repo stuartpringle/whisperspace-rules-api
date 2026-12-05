@@ -391,6 +391,8 @@ async function run() {
   assert.notEqual(draftNpc.data.record.id, "ignored", "server assigns ids");
   assert.equal(draftNpc.data.record.images, undefined, "no image URLs from the worker");
   assert.equal((await owner.client.req("GET", `/npcs/${gJob.result.npcs[0].id}`)).status, 404, "drafts are private");
+  const listed = (await admin.client.req("GET", "/npcs?scope=mine")).data.items.find((x) => x.id === gJob.result.npcs[0].id);
+  assert.deepEqual(listed.tags, ["ai-draft", "family:abc"], "list includes tags");
   assert.equal((await worker.req("POST", `/npc-generate-jobs/${g3.id}/result`, { json: { kind: "questions", questions: [{ question: "?" }] } })).status, 409);
   // Pending cap per user.
   for (let i = 0; i < 3; i++) assert.equal((await admin.client.req("POST", "/npcs/generate", { json: { input: {} } })).status, 202);
