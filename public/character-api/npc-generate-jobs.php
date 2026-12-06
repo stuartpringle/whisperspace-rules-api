@@ -58,7 +58,7 @@ function npc_generate_job_public(array $job): array {
     "status" => $job["status"],
     "attempts" => (int)$job["attempts"],
     "error" => $job["error"],
-    "input" => json_decode($job["input"] ?? "null", true),
+    "input" => array_diff_key(json_decode($job["input"] ?? "null", true) ?? [], ["_server" => true]),
     "result" => $job["result"] !== null ? json_decode($job["result"], true) : null,
     "notBefore" => $job["not_before"],
     "createdAt" => $job["created_at"],
@@ -80,11 +80,14 @@ function npc_generate_require_admin_user(PDO $pdo): array {
  * owns the drafts. Used by the builder and by integrations. Responds with an error when the
  * input is too long or the user already has too many pending.
  */
-function npc_generate_enqueue(PDO $pdo, string $userId, $input): array {
+function npc_generate_enqueue(PDO $pdo, string $userId, $input, array $server = []): array {
   rate_limit(20, 3600, "npc-generate:" . $userId);
   if (!is_array($input) || ($input !== [] && array_is_list($input))) {
     respond_error(400, "invalid_input", ["message" => "input must be an object."]);
   }
+  // _server: set by the API only (e.g. pictures the integration uploaded), never by a client.
+  unset($input["_server"]);
+  if ($server) $input["_server"] = $server;
   // listId: the drafts also go into this list of the user's (checked again when they're saved).
   if (array_key_exists("listId", $input)) {
     $input["listId"] = npc_list_id_from($input["listId"], $pdo, $userId);
@@ -185,12 +188,21 @@ function npc_generate_store_result(PDO $pdo, array $job): void {
       ai_job_retry_or_fail($pdo, NPC_GENERATE_JOBS_TABLE, $job, $message);
       respond_error(400, "validation_failed", $errors);
     }
-    $records[] = [$record, npc_generate_clean_notes($entry["notes"] ?? null)];
+    $subject = is_string($entry["imageSubject"] ?? null) ? $entry["imageSubject"] : "";
+    $records[] = [$record, npc_generate_clean_notes($entry["notes"] ?? null), $subject];
   }
 
   // The list the request named, if it is still the requester's.
   $input = json_decode((string)$job["input"], true);
   $listId = is_array($input) && is_string($input["listId"] ?? null) ? $input["listId"] : null;
+  // Pictures: an uploaded one (portrait + cropped token now, an AI token from it later), or with
+  // autoImages, an AI portrait and then a token drawn from it.
+  $pictures = is_array($input["_server"]["pictures"] ?? null) ? $input["_server"]["pictures"] : null;
+  foreach (["portrait", "token"] as $kind) {
+    $file = $pictures[$kind] ?? null;
+    if ($pictures !== null && !(is_string($file) && preg_match('/^[a-f0-9]{32}\.webp$/', $file) && is_file(npc_media_dir() . "/" . $file))) $pictures = null;
+  }
+  $autoImages = $pictures !== null || (is_array($input) && ($input["autoImages"] ?? false) === true);
   if ($listId !== null) {
     $stmt = $pdo->prepare("SELECT id FROM " . NPC_LISTS_TABLE . " WHERE id = :id AND owner_user_id = :uid");
     $stmt->execute([":id" => $listId, ":uid" => $job["requested_by"]]);
@@ -200,8 +212,10 @@ function npc_generate_store_result(PDO $pdo, array $job): void {
   $summary = [];
   $pdo->beginTransaction();
   try {
-    foreach ($records as [$record, $notes]) {
+    foreach ($records as [$record, $notes, $subject]) {
+      if ($pictures !== null) $record["images"] = npc_images_from_files($pictures);
       npc_write($pdo, $record, ["owner_user_id" => $job["requested_by"], "visibility" => "private"], true);
+      if ($autoImages) npc_image_queue_for_new_npc($pdo, $record, $subject, $job["requested_by"], $pictures["portrait"] ?? null);
       // A full list just doesn't get them; the drafts are still saved.
       if ($listId !== null) npc_list_add($pdo, $listId, $record["id"]);
       $summary[] = ["id" => $record["id"], "name" => $record["name"], "tier" => $record["tier"], "type" => $record["type"], "notes" => $notes];

@@ -15,8 +15,10 @@ declare(strict_types=1);
 //   Token:              GET  /integrations/me
 //                       GET  /integrations/lists                 the owner's NPC lists (npc-lists.php)
 //                       GET  /integrations/npcs[?list=<id>]      their NPCs, or one list's NPCs
-//                       POST /integrations/npcs/drafts    { name, source?, listId? }
-//                       POST /integrations/npcs/generate  { name?, prompt?, tier?, type?, source?, listId? }  (owner must be an admin)
+//                       POST /integrations/npcs/drafts    { name, source?, listId?, portrait? }
+//                       POST /integrations/npcs/generate  { name?, prompt?, tier?, type?, source?, listId?, portrait? }  (owner must be an admin)
+//   portrait: the bot's picture of the NPC (base64). It becomes the portrait, with a token cropped
+//   from it; generate also has the AI draw a token from it, or, without one, a portrait and token.
 //                       GET  /integrations/npcs/generate/:jobId
 
 require_once __DIR__ . "/npc-generate-jobs.php";
@@ -264,6 +266,8 @@ function handle_integrations(PDO $pdo, array $tail): void {
     if ($name === "") respond_error(400, "name_required");
     $listId = npc_list_id_from($body["listId"] ?? null, $pdo, $actor["id"]);
     $source = integration_source($body["source"] ?? null);
+    if (array_key_exists("portrait", $body)) rate_limit(30, 3600, "integration-portrait:" . $actor["token_id"]);
+    $pictures = npc_store_base64_portrait($body["portrait"] ?? null);
     $now = gmdate("c");
     // A blank Tier 1 human (like the builder's "New NPC") with the name and where they were met.
     $record = [
@@ -285,6 +289,7 @@ function handle_integrations(PDO $pdo, array $tail): void {
     if ($note !== "") $record["notes"] = $note;
     $errors = validate_npc_record($record);
     if ($errors) respond_error(400, "validation_failed", $errors);
+    if ($pictures) $record["images"] = npc_images_from_files($pictures);
     $row = npc_write($pdo, $record, ["owner_user_id" => $actor["id"], "visibility" => "private"], true);
     // A full list doesn't stop the draft.
     $listed = $listId !== null && npc_list_add($pdo, $listId, $row["id"]);
@@ -309,8 +314,12 @@ function handle_integrations(PDO $pdo, array $tail): void {
       "listId" => $body["listId"] ?? null,
       // Nobody is there to answer questions.
       "allowQuestions" => false,
+      // Draw a portrait and token too (a token only, when the bot sent its picture).
+      "autoImages" => true,
     ];
-    $job = npc_generate_enqueue($pdo, $actor["id"], array_filter($input, fn($v) => $v !== null));
+    if (array_key_exists("portrait", $body)) rate_limit(30, 3600, "integration-portrait:" . $actor["token_id"]);
+    $pictures = npc_store_base64_portrait($body["portrait"] ?? null);
+    $job = npc_generate_enqueue($pdo, $actor["id"], array_filter($input, fn($v) => $v !== null), $pictures ? ["pictures" => $pictures] : []);
     respond(202, ["job" => integration_generate_job_public($job)]);
   }
 

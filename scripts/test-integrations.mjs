@@ -7,7 +7,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ECOSYSTEM, startCharacterApi } from "./lib/character-api-test.mjs";
 
-const { Client, signup, makeAdmin, finish, workerKey } = startCharacterApi("integrations");
+const { Client, signup, makeAdmin, finish, workerKey, php, work } = startCharacterApi("integrations");
+const makePng = (w, h, red = 40) => {
+  const path = join(work, `p-${w}x${h}-${red}.png`);
+  php('$i=imagecreatetruecolor((int)$argv[2],(int)$argv[3]); imagefill($i,0,0,imagecolorallocate($i,(int)$argv[4],120,200)); imagepng($i,$argv[1]);', path, String(w), String(h), String(red));
+  return readFileSync(path);
+};
 const guard = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
 const bearer = (token) => new Client({ Authorization: `Bearer ${token}` });
 
@@ -86,7 +91,7 @@ async function run() {
   assert.equal(gen.status, 202, JSON.stringify(gen.data));
   assert.equal(gen.data.job.status, "queued");
   const job = await admin.client.req("GET", `/npc-generate-jobs/${gen.data.job.id}`);
-  assert.deepEqual(job.data.job.input, { type: "random", tiers: [2], description: "Gruff but fair", name: "Old Marn", source: { whereMet: "the Brine Docks" }, allowQuestions: false });
+  assert.deepEqual(job.data.job.input, { type: "random", tiers: [2], description: "Gruff but fair", name: "Old Marn", source: { whereMet: "the Brine Docks" }, allowQuestions: false, autoImages: true });
   const status = await adminBot.req("GET", `/integrations/npcs/generate/${gen.data.job.id}`);
   assert.equal(status.status, 200);
   assert.deepEqual(status.data.job.npcs, []);
@@ -103,6 +108,57 @@ async function run() {
   assert.equal(finished.data.job.npcs.length, 1);
   assert.equal(finished.data.job.npcs[0].name, "Old Marn");
   assert.equal(finished.data.job.npcs[0].url, `https://builder.whisperspace.com/bestiary/${finished.data.job.npcs[0].id}`);
+
+  // Pictures. Without one, the AI draws a portrait, then a token with that portrait as reference.
+  const marnId = finished.data.job.npcs[0].id;
+  let claim = await worker.req("POST", "/npc-image-jobs/claim");
+  assert.equal(claim.data.job.kind, "portrait");
+  assert.equal(claim.data.job.reference, null);
+  assert.match(claim.data.job.prompt, /Subject: Old Marn/, "no imageSubject from the worker: name and description");
+  assert.equal((await worker.req("POST", "/npc-image-jobs/claim")).data.job, null, "the token waits for the portrait");
+  assert.equal((await worker.req("POST", `/npc-image-jobs/${claim.data.job.id}/result`, { body: makePng(600, 800), contentType: "image/png" })).status, 200);
+  claim = await worker.req("POST", "/npc-image-jobs/claim");
+  assert.equal(claim.data.job.kind, "token");
+  assert.match(claim.data.job.reference, /^iVBORw0KGgo/, "the new portrait, as PNG");
+  assert.match(claim.data.job.prompt, /round virtual tabletop token/);
+  await worker.req("POST", `/npc-image-jobs/${claim.data.job.id}/result`, { body: makePng(512, 512), contentType: "image/png" });
+  const marnNpcs = (await adminBot.req("GET", "/integrations/npcs")).data.items;
+  const marn = marnNpcs.find((n) => n.id === marnId);
+  assert.ok(marn.portraitUrl && marn.tokenUrl, "both pictures saved");
+
+  // With the bot's picture: it is the portrait at once (plus a cropped token), and the AI draws a token from it.
+  const picture = makePng(900, 1200).toString("base64");
+  assert.equal((await adminBot.req("POST", "/integrations/npcs/generate", { json: { name: "Brine Hag", portrait: "not base64!" } })).status, 400);
+  assert.equal((await adminBot.req("POST", "/integrations/npcs/generate", { json: { name: "Brine Hag", portrait: Buffer.from("hello").toString("base64") } })).status, 415);
+  const hagJob = await adminBot.req("POST", "/integrations/npcs/generate", { json: { name: "Brine Hag", portrait: `data:image/png;base64,${picture}` } });
+  assert.equal(hagJob.status, 202, JSON.stringify(hagJob.data));
+  const hagInput = (await admin.client.req("GET", `/npc-generate-jobs/${hagJob.data.job.id}`)).data.job.input;
+  assert.equal(hagInput._server, undefined, "server-only fields are not shown");
+  // A builder request can't smuggle in server-only fields.
+  const smuggled = await admin.client.req("POST", "/npcs/generate", { json: { input: { _server: { pictures: { portrait: "x" } } } } });
+  assert.equal(smuggled.status, 202);
+  assert.equal((await worker.req("POST", "/npc-generate-jobs/claim")).data.job.id, hagJob.data.job.id);
+  const hagDone = await worker.req("POST", `/npc-generate-jobs/${hagJob.data.job.id}/result`, {
+    json: { kind: "npcs", npcs: [{ record: { ...guard, name: "Brine Hag", tier: 3 }, notes: [], imageSubject: "A hunched brine hag in a kelp shawl." }], notes: [] },
+  });
+  assert.equal(hagDone.status, 200, JSON.stringify(hagDone.data));
+  const hag = (await adminBot.req("GET", "/integrations/npcs")).data.items.find((n) => n.name === "Brine Hag");
+  assert.ok(hag.portraitUrl && hag.tokenUrl, "the bot's picture and a cropped token straight away");
+  claim = await worker.req("POST", "/npc-image-jobs/claim");
+  assert.equal(claim.data.job.kind, "token", "no AI portrait: the bot's picture is used");
+  assert.match(claim.data.job.reference, /^iVBORw0KGgo/);
+  assert.match(claim.data.job.prompt, /Subject: A hunched brine hag in a kelp shawl\./);
+  await worker.req("POST", `/npc-image-jobs/${claim.data.job.id}/result`, { body: makePng(512, 512, 220), contentType: "image/png" });
+  const hagAfter = (await adminBot.req("GET", "/integrations/npcs")).data.items.find((n) => n.name === "Brine Hag");
+  assert.equal(hagAfter.portraitUrl, hag.portraitUrl, "the portrait stays the bot's");
+  assert.notEqual(hagAfter.tokenUrl, hag.tokenUrl, "the AI token replaces the cropped one");
+
+  // Drafts take a picture too (portrait and a cropped token; no AI).
+  const drawn = await bot.req("POST", "/integrations/npcs/drafts", { json: { name: "Pictured", portrait: picture } });
+  assert.equal(drawn.status, 201, JSON.stringify(drawn.data));
+  const pictured = (await gm.client.req("GET", `/npcs/${drawn.data.id}`)).data.record;
+  assert.ok(pictured.images.portrait && pictured.images.token);
+  assert.equal((await worker.req("POST", "/npc-image-jobs/claim")).data.job, null, "no AI pictures for drafts");
 
   // Revoking is immediate; someone else can't revoke it.
   const id = listed.data.items[0].id;

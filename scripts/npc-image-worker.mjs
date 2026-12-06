@@ -136,14 +136,26 @@ function findImage(dir) {
 }
 
 async function draw(job) {
+  // A reference picture of the subject (e.g. the portrait a token is drawn from) goes in as an
+  // attachment; Codex's image tool keeps the subject's look from it.
+  const reference = job.reference
+    ? "The attached image is a reference picture of this subject. Draw the same character: keep their face, build, " +
+      "clothing, colours and distinguishing features, but follow the composition below rather than the reference's framing.\n\n"
+    : "";
   const instruction =
     "Use your image generation tool to create exactly one image, then save it in the current folder as out.png. " +
     "No text, letters, captions, logos or watermarks in the image. Don't do anything else; when the file is saved, " +
-    `reply with just: out.png\n\nImage description:\n${job.prompt}`;
+    `reply with just: out.png\n\n${reference}Image description:\n${job.prompt}`;
   const dir = mkdtempSync(join(tmpdir(), "ws-npc-img-"));
   try {
     const started = Date.now();
-    const r = await runCodex(instruction, dir);
+    const extra = [];
+    if (job.reference) {
+      // Outside the output folder, so findImage can't mistake it for the result.
+      writeFileSync(`${dir}-reference.png`, Buffer.from(job.reference, "base64"));
+      extra.push("-i", `${dir}-reference.png`);
+    }
+    const r = await runCodex(instruction, dir, extra);
     const file = findImage(dir);
     const tokens = r.output.match(/tokens used\s*\n\s*([\d,]+)/)?.[1];
     log(`job ${job.id} codex exit=${r.code} in ${Math.round((Date.now() - started) / 1000)}s` + (tokens ? `, ${tokens} tokens` : ""));
@@ -155,6 +167,7 @@ async function draw(job) {
     return { ok: false, limited, error: limited ? `Codex plan limit: ${detail.slice(-300)}` : `Codex failed: ${detail.slice(-400)}` };
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    rmSync(`${dir}-reference.png`, { force: true });
   }
 }
 
@@ -201,7 +214,9 @@ async function writeStats(job) {
     }
     const out = sdk.normalizeNpcGenerateReply(reply, input, { gear });
     if (out.kind === "questions") return { ok: true, result: { kind: "questions", questions: out.questions } };
-    return { ok: true, result: { kind: "npcs", npcs: out.npcs, notes: out.notes } };
+    // imageSubject: what the API uses if it draws pictures for them (autoImages).
+    const npcs = out.npcs.map((n) => ({ ...n, imageSubject: sdk.buildNpcImagePrompt(n.record) }));
+    return { ok: true, result: { kind: "npcs", npcs, notes: out.notes } };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -124,6 +124,11 @@ CREATE TABLE IF NOT EXISTS app_settings (
 SQL
     );
   }
+  // reference: a media file the worker attaches as a reference picture of the subject.
+  // next_prompt: a token prompt to queue when this portrait is done (with it as the reference).
+  foreach (["reference", "next_prompt"] as $column) {
+    if (!column_exists($pdo, "npc_image_jobs", $column)) $pdo->exec("ALTER TABLE npc_image_jobs ADD COLUMN {$column} TEXT NULL");
+  }
   create_index_if_missing($pdo, "npc_image_jobs", "idx_npc_image_jobs_status", "status");
   create_index_if_missing($pdo, "npc_image_jobs", "idx_npc_image_jobs_npc", "npc_id");
 }
@@ -261,6 +266,45 @@ function npc_image_compose_prompt(PDO $pdo, string $kind, string $subject, ?stri
   return implode("\n\n", $parts);
 }
 
+/**
+ * Queues an AI image for an NPC unless one of that kind is already pending; returns the job
+ * (or the pending one). $reference is a media file name; $nextPrompt a token prompt to queue
+ * once this portrait is done.
+ */
+function npc_image_queue(PDO $pdo, string $npcId, string $kind, string $prompt, ?string $requestedBy, ?string $reference = null, ?string $nextPrompt = null): array {
+  $stmt = $pdo->prepare("SELECT * FROM npc_image_jobs WHERE npc_id = :npc AND kind = :kind AND status IN ('queued', 'running')");
+  $stmt->execute([":npc" => $npcId, ":kind" => $kind]);
+  $pending = $stmt->fetch(PDO::FETCH_ASSOC);
+  if ($pending) return $pending + ["pending" => true];
+  $job = ai_job_new([
+    "npc_id" => $npcId,
+    "kind" => $kind,
+    "prompt" => $prompt,
+    "requested_by" => $requestedBy,
+    "reference" => $reference,
+    "next_prompt" => $nextPrompt,
+  ]);
+  ai_job_insert($pdo, NPC_IMAGE_JOBS_TABLE, $job);
+  return $job;
+}
+
+/**
+ * Queues the pictures for a new NPC: with an uploaded portrait (media file), an AI token drawn
+ * from it; without one, a portrait and then a token drawn from that portrait. $subject is the
+ * description (sdk buildNpcImagePrompt).
+ */
+function npc_image_queue_for_new_npc(PDO $pdo, array $record, string $subject, ?string $requestedBy, ?string $portraitFile): void {
+  $subject = mb_substr(trim($subject), 0, NPC_IMAGE_PROMPT_MAX_CHARS);
+  if ($subject === "") $subject = trim(($record["name"] ?? "") . ". " . ($record["description"] ?? ""));
+  $faction = $record["faction"] ?? null;
+  $token = npc_image_compose_prompt($pdo, "token", $subject, $faction);
+  if ($portraitFile !== null) {
+    npc_image_queue($pdo, $record["id"], "token", $token, $requestedBy, $portraitFile);
+  } else {
+    npc_image_queue($pdo, $record["id"], "portrait", npc_image_compose_prompt($pdo, "portrait", $subject, $faction), $requestedBy, null, $token);
+  }
+}
+
 /** POST /npcs/:id/images/:kind/generate  { prompt } */
 function npc_image_generate(PDO $pdo, array $row, string $kind, bool $hasValidApiKey): void {
   require_csrf_unless_api_key($hasValidApiKey);
@@ -273,20 +317,10 @@ function npc_image_generate(PDO $pdo, array $row, string $kind, bool $hasValidAp
     respond_error(400, "prompt_too_long", ["maxChars" => NPC_IMAGE_PROMPT_MAX_CHARS]);
   }
 
-  $stmt = $pdo->prepare("SELECT * FROM npc_image_jobs WHERE npc_id = :npc AND kind = :kind AND status IN ('queued', 'running')");
-  $stmt->execute([":npc" => $row["id"], ":kind" => $kind]);
-  $pending = $stmt->fetch(PDO::FETCH_ASSOC);
-  if ($pending) {
-    respond_error(409, "job_pending", ["message" => "A picture is already being made for this.", "job" => npc_image_job_public($pending)]);
+  $job = npc_image_queue($pdo, $row["id"], $kind, npc_image_compose_prompt($pdo, $kind, $subject, npc_decode($row)["faction"] ?? null), $user["id"] ?? null);
+  if (!empty($job["pending"])) {
+    respond_error(409, "job_pending", ["message" => "A picture is already being made for this.", "job" => npc_image_job_public($job)]);
   }
-
-  $job = ai_job_new([
-    "npc_id" => $row["id"],
-    "kind" => $kind,
-    "prompt" => npc_image_compose_prompt($pdo, $kind, $subject, npc_decode($row)["faction"] ?? null),
-    "requested_by" => $user["id"] ?? null,
-  ]);
-  ai_job_insert($pdo, NPC_IMAGE_JOBS_TABLE, $job);
   respond(202, ["job" => npc_image_job_public($job)]);
 }
 
@@ -334,6 +368,19 @@ function handle_npc_image_style(PDO $pdo, bool $hasValidApiKey): void {
 
 // ---- worker routes ----------------------------------------------------------------
 
+/** A job's reference picture as base64 PNG (what Codex takes as an attachment), or null. */
+function npc_image_reference_png($file): ?string {
+  if (!is_string($file) || !preg_match('/^[a-f0-9]{32}\.webp$/', $file)) return null;
+  $path = npc_media_dir() . "/" . $file;
+  $img = is_file($path) ? @imagecreatefromwebp($path) : false;
+  if ($img === false) return null;
+  ob_start();
+  imagepng($img);
+  $png = (string)ob_get_clean();
+  imagedestroy($img);
+  return $png === "" ? null : base64_encode($png);
+}
+
 function handle_npc_image_jobs(PDO $pdo, array $tail): void {
   if (!has_valid_ai_worker_key()) respond_error(401, "worker_key_required");
   if ($_SERVER["REQUEST_METHOD"] !== "POST") respond_error(405, "method_not_allowed");
@@ -341,7 +388,14 @@ function handle_npc_image_jobs(PDO $pdo, array $tail): void {
   // POST /npc-image-jobs/claim: the oldest due job, or {job: null}.
   if (($tail[1] ?? null) === "claim" && count($tail) === 2) {
     $job = ai_job_claim_next($pdo, NPC_IMAGE_JOBS_TABLE, "The image worker stopped before finishing.");
-    if ($job) respond(200, ["job" => ["id" => $job["id"], "kind" => $job["kind"], "prompt" => $job["prompt"]]]);
+    if ($job) {
+      respond(200, ["job" => [
+        "id" => $job["id"],
+        "kind" => $job["kind"],
+        "prompt" => $job["prompt"],
+        "reference" => npc_image_reference_png($job["reference"] ?? null),
+      ]]);
+    }
     respond(200, ["job" => null]);
   }
 
@@ -360,8 +414,14 @@ function handle_npc_image_jobs(PDO $pdo, array $tail): void {
     }
     // npc_process_image ends the request on a bad image; mark the job failed first so it doesn't sit "running".
     npc_image_job_update($pdo, $id, ["status" => "failed", "error" => "The generated image could not be processed.", "finished_at" => gmdate("c")]);
-    npc_apply_image($pdo, $row, $job["kind"], $bytes);
+    $updated = npc_apply_image($pdo, $row, $job["kind"], $bytes);
     npc_image_job_update($pdo, $id, ["status" => "done", "error" => null, "finished_at" => gmdate("c")]);
+    // A portrait for a new NPC: now its token, drawn from this portrait.
+    $next = $job["next_prompt"] ?? null;
+    if (is_string($next) && $next !== "") {
+      $portrait = npc_media_file_from_url(npc_decode($updated)["images"]["portrait"] ?? null);
+      npc_image_queue($pdo, $row["id"], "token", $next, $job["requested_by"], $portrait);
+    }
     respond(200, ["ok" => true, "status" => "done"]);
   }
 

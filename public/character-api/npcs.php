@@ -356,6 +356,35 @@ function npc_store_image(string $webp): string {
   return $file;
 }
 
+/**
+ * A picture sent inside a JSON request (base64; a data: URL is fine), stored as an NPC portrait
+ * plus a round token cropped from it: { portrait, token } media file names, or null when none
+ * was sent. Errors end the request.
+ */
+function npc_store_base64_portrait($raw): ?array {
+  if ($raw === null || $raw === "") return null;
+  if (!is_string($raw)) respond_error(400, "invalid_image", ["message" => "portrait must be a base64 string."]);
+  $raw = preg_replace('#^data:[^,]{0,100},#', "", $raw);
+  if (strlen($raw) > intdiv(NPC_IMAGE_MAX_BYTES * 4, 3) + 8) {
+    respond_error(413, "image_too_large", ["message" => "That image is too large (max 7 MB)."]);
+  }
+  $bytes = base64_decode($raw, true);
+  if ($bytes === false || $bytes === "") respond_error(400, "invalid_image", ["message" => "portrait is not valid base64."]);
+  return [
+    "portrait" => npc_store_image(npc_process_image($bytes, "portrait")),
+    "token" => npc_store_image(npc_process_image($bytes, "token", true)),
+  ];
+}
+
+/** images for a record from stored media file names. */
+function npc_images_from_files(array $files): array {
+  $images = [];
+  foreach (["portrait", "token"] as $kind) {
+    if (!empty($files[$kind])) $images[$kind] = npc_media_base_url() . "/npc-media/" . $files[$kind];
+  }
+  return $images;
+}
+
 function read_upload_body(): string {
   $length = (int)($_SERVER["CONTENT_LENGTH"] ?? 0);
   if ($length > NPC_IMAGE_MAX_BYTES) respond_error(413, "image_too_large", ["maxBytes" => NPC_IMAGE_MAX_BYTES]);
