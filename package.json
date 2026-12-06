@@ -35,6 +35,7 @@
     "test:character-auth": "bash scripts/test-character-ownership.sh",
     "test:npcs": "node scripts/test-npcs.mjs",
     "test:integrations": "node scripts/test-integrations.mjs",
+    "test:npc-lists": "node scripts/test-npc-lists.mjs",
     "build": "vite build",
     "dev": "npm run generate:data && vite",
     "preview": "vite preview --host"

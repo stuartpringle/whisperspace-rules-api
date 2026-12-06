@@ -382,6 +382,12 @@ function handle_npc_media(array $tail): void {
 // ---- routes -------------------------------------------------------------------
 
 function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
+  // ?list=<id>: one of the user's lists (npc-lists.php), whatever the scope.
+  if (isset($_GET["list"])) {
+    if (!$user) respond_error(401, "unauthenticated");
+    $list = npc_list_fetch_owned($pdo, (string)$_GET["list"], $user["id"]);
+    npc_list_respond_rows(npc_list_member_rows($pdo, $list["id"], $user), $user, $hasValidApiKey);
+  }
   $scope = strtolower((string)($_GET["scope"] ?? "default"));
   $where = [];
   $params = [];
@@ -411,8 +417,12 @@ function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
   $sql = "SELECT * FROM npcs" . ($where ? " WHERE " . implode(" AND ", $where) : "") . " ORDER BY tier ASC, name ASC";
   $stmt = $pdo->prepare($sql);
   $stmt->execute($params);
+  npc_list_respond_rows($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [], $user, $hasValidApiKey);
+}
+
+function npc_list_respond_rows(array $rows, ?array $user, bool $hasValidApiKey): void {
   $items = [];
-  foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+  foreach ($rows as $row) {
     $record = npc_decode($row);
     $items[] = [
       "id" => $row["id"],
@@ -560,6 +570,7 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     if ($method === "PUT") npc_update($pdo, $row, $user, $hasValidApiKey);
     $files = npc_image_files(npc_decode($row));
     $pdo->prepare("DELETE FROM npcs WHERE id = :id")->execute([":id" => $row["id"]]);
+    npc_lists_forget_npc($pdo, $row["id"]);
     npc_cleanup_media($pdo, $files);
     respond(200, ["ok" => true]);
   }

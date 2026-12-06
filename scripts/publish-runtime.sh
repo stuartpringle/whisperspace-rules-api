@@ -11,6 +11,7 @@ cp "${CHAR_API_SRC}/npc-image-jobs.php" "${CHAR_API_DEST}/npc-image-jobs.php"
 cp "${CHAR_API_SRC}/ai-jobs.php" "${CHAR_API_DEST}/ai-jobs.php"
 cp "${CHAR_API_SRC}/npc-generate-jobs.php" "${CHAR_API_DEST}/npc-generate-jobs.php"
 cp "${CHAR_API_SRC}/integrations.php" "${CHAR_API_DEST}/integrations.php"
+cp "${CHAR_API_SRC}/npc-lists.php" "${CHAR_API_DEST}/npc-lists.php"
 cp "${CHAR_API_SRC}/.htaccess" "${CHAR_API_DEST}/.htaccess"
 if [[ -f "${CHAR_API_SRC}/.env.example" ]]; then
   cp "${CHAR_API_SRC}/.env.example" "${CHAR_API_DEST}/.env.example"

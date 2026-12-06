@@ -85,6 +85,11 @@ function npc_generate_enqueue(PDO $pdo, string $userId, $input): array {
   if (!is_array($input) || ($input !== [] && array_is_list($input))) {
     respond_error(400, "invalid_input", ["message" => "input must be an object."]);
   }
+  // listId: the drafts also go into this list of the user's (checked again when they're saved).
+  if (array_key_exists("listId", $input)) {
+    $input["listId"] = npc_list_id_from($input["listId"], $pdo, $userId);
+    if ($input["listId"] === null) unset($input["listId"]);
+  }
   $encoded = json_encode((object)$input, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
   if ($encoded === false || strlen($encoded) > NPC_GENERATE_INPUT_MAX_BYTES) {
     respond_error(400, "input_too_long", ["maxBytes" => NPC_GENERATE_INPUT_MAX_BYTES]);
@@ -183,11 +188,22 @@ function npc_generate_store_result(PDO $pdo, array $job): void {
     $records[] = [$record, npc_generate_clean_notes($entry["notes"] ?? null)];
   }
 
+  // The list the request named, if it is still the requester's.
+  $input = json_decode((string)$job["input"], true);
+  $listId = is_array($input) && is_string($input["listId"] ?? null) ? $input["listId"] : null;
+  if ($listId !== null) {
+    $stmt = $pdo->prepare("SELECT id FROM " . NPC_LISTS_TABLE . " WHERE id = :id AND owner_user_id = :uid");
+    $stmt->execute([":id" => $listId, ":uid" => $job["requested_by"]]);
+    $listId = $stmt->fetchColumn() ?: null;
+  }
+
   $summary = [];
   $pdo->beginTransaction();
   try {
     foreach ($records as [$record, $notes]) {
       npc_write($pdo, $record, ["owner_user_id" => $job["requested_by"], "visibility" => "private"], true);
+      // A full list just doesn't get them; the drafts are still saved.
+      if ($listId !== null) npc_list_add($pdo, $listId, $record["id"]);
       $summary[] = ["id" => $record["id"], "name" => $record["name"], "tier" => $record["tier"], "type" => $record["type"], "notes" => $notes];
     }
     $result = ["kind" => "npcs", "npcs" => $summary, "notes" => npc_generate_clean_notes($body["notes"] ?? null)];

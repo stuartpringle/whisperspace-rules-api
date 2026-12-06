@@ -86,12 +86,13 @@ export function startCharacterApi(name) {
     return execFileSync(PHP, ["-r", code, ...args], { encoding: "utf8" });
   }
 
-  /** Runs one SQL statement on the test DB (SQLite or MySQL) with positional parameters. */
+  /** Runs one SQL statement on the test DB (SQLite or MySQL) with positional parameters; returns its rows. */
   function sql(statement, ...params) {
     const connect = MYSQL
       ? '$db=new PDO("mysql:unix_socket=".getenv("DB_SOCKET").";dbname=".getenv("DB_DATABASE"), getenv("DB_USERNAME"), getenv("DB_PASSWORD"));'
       : '$db=new PDO("sqlite:".$argv[1]);';
-    php(connect + ' $db->prepare($argv[2])->execute(array_slice($argv, 3));', dbPath, statement, ...params);
+    const out = php(connect + ' $s=$db->prepare($argv[2]); $s->execute(array_slice($argv, 3)); echo json_encode($s->columnCount() ? $s->fetchAll(PDO::FETCH_ASSOC) : []);', dbPath, statement, ...params);
+    return JSON.parse(out || "[]");
   }
 
   function makeAdmin(userId) {

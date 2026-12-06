@@ -424,6 +424,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_npc_image_tables($pdo);
   ensure_npc_generate_tables($pdo);
   ensure_integration_tokens_table($pdo);
+  ensure_npc_list_tables($pdo);
 }
 
 function column_exists(PDO $pdo, string $table, string $column): bool {
@@ -2153,13 +2154,15 @@ if (count($tail) === 0) {
       "POST /character-api/npc-generate-jobs/:id/result|fail (image worker key)",
       "GET /character-api/npc-media/:file",
       "GET|POST /character-api/integration-tokens, DELETE /character-api/integration-tokens/:id (session)",
-      "GET /character-api/integrations/me|npcs (integration token)",
+      "GET|POST /character-api/npc-lists, GET|PUT|DELETE /character-api/npc-lists/:id, PUT|DELETE /character-api/npc-lists/:id/npcs/:npcId (session)",
+      "GET /character-api/integrations/me|npcs|lists (integration token)",
       "POST /character-api/integrations/npcs/drafts|generate, GET /character-api/integrations/npcs/generate/:id (integration token)",
     ],
   ]);
 }
 
 require_once __DIR__ . "/npcs.php";
+require_once __DIR__ . "/npc-lists.php";
 require_once __DIR__ . "/integrations.php";
 
 if ($tail[0] === "npc-media") {
@@ -2203,6 +2206,10 @@ if ($tail[0] === "npc-image-jobs") {
 
 if ($tail[0] === "npc-generate-jobs") {
   handle_npc_generate_jobs($pdo, $tail);
+}
+
+if ($tail[0] === "npc-lists") {
+  handle_npc_lists($pdo, $tail);
 }
 
 if ($tail[0] === "integration-tokens") {

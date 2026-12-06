@@ -13,9 +13,10 @@ declare(strict_types=1);
 //   Session (builder):  GET /integration-tokens, POST /integration-tokens { name },
 //                       DELETE /integration-tokens/:id
 //   Token:              GET  /integrations/me
-//                       GET  /integrations/npcs
-//                       POST /integrations/npcs/drafts    { name, source? }
-//                       POST /integrations/npcs/generate  { name?, prompt?, tier?, type?, source? }  (owner must be an admin)
+//                       GET  /integrations/lists                 the owner's NPC lists (npc-lists.php)
+//                       GET  /integrations/npcs[?list=<id>]      their NPCs, or one list's NPCs
+//                       POST /integrations/npcs/drafts    { name, source?, listId? }
+//                       POST /integrations/npcs/generate  { name?, prompt?, tier?, type?, source?, listId? }  (owner must be an admin)
 //                       GET  /integrations/npcs/generate/:jobId
 
 require_once __DIR__ . "/npc-generate-jobs.php";
@@ -174,10 +175,12 @@ function integration_source_note(array $source): string {
   return implode("\n", $lines);
 }
 
-function integration_npc_summary(array $row): array {
+function integration_npc_summary(array $row, string $userId): array {
   $record = npc_decode($row);
   return [
     "id" => $row["id"],
+    // A list can hold official and community NPCs too.
+    "owned" => ($row["owner_user_id"] ?? null) === $userId,
     "name" => $row["name"],
     "faction" => $record["faction"] ?? null,
     "type" => $row["type"],
@@ -229,11 +232,29 @@ function handle_integrations(PDO $pdo, array $tail): void {
     ]);
   }
 
+  if ($method === "GET" && $path === "lists") {
+    integration_require_scope($actor, "npcs:read");
+    $lists = npc_lists_for_user($pdo, $actor);
+    respond(200, ["items" => array_map(fn($l) => [
+      "id" => $l["id"],
+      "name" => $l["name"],
+      "description" => $l["description"],
+      "count" => $l["count"],
+      "updatedAt" => $l["updatedAt"],
+    ], $lists)]);
+  }
+
   if ($method === "GET" && $path === "npcs") {
     integration_require_scope($actor, "npcs:read");
-    $stmt = $pdo->prepare("SELECT * FROM npcs WHERE owner_user_id = :user ORDER BY updated_at DESC");
-    $stmt->execute([":user" => $actor["id"]]);
-    respond(200, ["items" => array_map("integration_npc_summary", $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [])]);
+    if (isset($_GET["list"])) {
+      $list = npc_list_fetch_owned($pdo, (string)$_GET["list"], $actor["id"]);
+      $rows = npc_list_member_rows($pdo, $list["id"], $actor);
+    } else {
+      $stmt = $pdo->prepare("SELECT * FROM npcs WHERE owner_user_id = :user ORDER BY updated_at DESC");
+      $stmt->execute([":user" => $actor["id"]]);
+      $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
+    respond(200, ["items" => array_map(fn($row) => integration_npc_summary($row, $actor["id"]), $rows)]);
   }
 
   if ($method === "POST" && $path === "npcs/drafts") {
@@ -241,6 +262,7 @@ function handle_integrations(PDO $pdo, array $tail): void {
     $body = parse_body();
     $name = mb_substr(trim((string)($body["name"] ?? "")), 0, 120);
     if ($name === "") respond_error(400, "name_required");
+    $listId = npc_list_id_from($body["listId"] ?? null, $pdo, $actor["id"]);
     $source = integration_source($body["source"] ?? null);
     $now = gmdate("c");
     // A blank Tier 1 human (like the builder's "New NPC") with the name and where they were met.
@@ -264,7 +286,10 @@ function handle_integrations(PDO $pdo, array $tail): void {
     $errors = validate_npc_record($record);
     if ($errors) respond_error(400, "validation_failed", $errors);
     $row = npc_write($pdo, $record, ["owner_user_id" => $actor["id"], "visibility" => "private"], true);
+    // A full list doesn't stop the draft.
+    $listed = $listId !== null && npc_list_add($pdo, $listId, $row["id"]);
     respond(201, [
+      "listed" => $listed,
       "id" => $row["id"],
       "url" => integration_builder_url("/bestiary/" . rawurlencode($row["id"]) . "/edit"),
     ]);
@@ -281,6 +306,7 @@ function handle_integrations(PDO $pdo, array $tail): void {
       "description" => is_string($body["prompt"] ?? null) ? $body["prompt"] : null,
       "name" => is_string($body["name"] ?? null) ? $body["name"] : null,
       "source" => integration_source($body["source"] ?? null) ?: null,
+      "listId" => $body["listId"] ?? null,
       // Nobody is there to answer questions.
       "allowQuestions" => false,
     ];

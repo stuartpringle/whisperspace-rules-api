@@ -484,6 +484,18 @@ Worker: `scripts/npc-image-worker.mjs`, run by `springle`'s crontab (the user wh
 
 Regression tests: `node scripts/test-npcs.mjs` and `node scripts/test-integrations.mjs` (also run by the root `rules:publish` via `scripts/test-character-auth.sh`). Both use `scripts/lib/character-api-test.mjs`: SQLite by default; `WS_TEST_DB_DRIVER=mysql` with `DB_SOCKET`/`DB_DATABASE`/`DB_USERNAME`/`DB_PASSWORD` runs them against a throwaway MySQL (point `WS_ECOSYSTEM_ROOT` and `WS_LEGACY_ECOSYSTEM_ROOT` at a directory without `rules-api/.env`, with `sdk` linked in, so the production DB settings are never loaded).
 
+#### NPC lists
+
+A user's own groupings of NPCs, e.g. one per campaign (`public/character-api/npc-lists.php`, tables `npc_lists` and `npc_list_items`). Private to the owner; a list can hold any NPC the owner can see (their own, official, community), and an NPC that stops being visible to them drops out of the list's results and count. Deleting a list leaves its NPCs; deleting an NPC removes it from every list. Max 100 lists per user, 1000 NPCs per list. Session + CSRF:
+
+- `GET /character-api/npc-lists[?npc=<id>]` → `{ items: [{ id, name, description, count, createdAt, updatedAt, contains? }] }` (with `npc`, `contains` says whether each list holds it).
+- `POST /character-api/npc-lists { name, description? }` → `201 { list }`; `PUT /character-api/npc-lists/:id { name?, description? }` → `{ list }`; `DELETE /character-api/npc-lists/:id`.
+- `PUT|DELETE /character-api/npc-lists/:id/npcs/:npcId` → `{ list }` (add is idempotent; `409 list_full`).
+- `GET /character-api/npcs?list=<id>` → the list's NPCs (same item shape as the other scopes).
+- AI stat blocks: `listId` in a `POST /npcs/generate` input puts the saved drafts in that list (checked when queued and again when saved; a full list just doesn't get them).
+
+Others' lists answer `404 list_not_found`. Test: `npm run test:npc-lists`.
+
 #### Integrations (The Transcribinator)
 
 Another app can use a user's bestiary with an integration token (`public/character-api/integrations.php`, table `integration_tokens`). Users make them in the builder (Settings → Connections). A token is `wsi_` + 48 hex characters, returned once and stored as a SHA-256 hash; scopes `npcs:read npcs:draft npcs:generate` (all three for now); max 20 live per user; revoking is immediate.
@@ -491,9 +503,10 @@ Another app can use a user's bestiary with an integration token (`public/charact
 - Session + CSRF: `GET /character-api/integration-tokens` (`{ items: [{ id, name, scopes, createdAt, lastUsedAt }] }`), `POST /character-api/integration-tokens { name }` → `201 { token, item }`, `DELETE /character-api/integration-tokens/:id`.
 - `Authorization: Bearer wsi_…` (no cookies or CSRF; 240 requests/hour per token):
   - `GET /character-api/integrations/me` → `{ name, scopes, canGenerate }` (`canGenerate`: the owner is an admin).
-  - `GET /character-api/integrations/npcs` → `{ items: [{ id, name, faction, type, tier, description, whisperTouched, portraitUrl, tokenUrl, url, updatedAt }] }`: the owner's NPCs, newest first. `url` is the builder page; image URLs are public (unguessable) media URLs.
-  - `POST /character-api/integrations/npcs/drafts { name, source?: { description, whereMet, session, campaign } }` → `201 { id, url }`: a blank private Tier 1 human tagged `transcribinator`, the source in `notes` ("First met: …", same wording as the sdk's AI drafts); `url` opens the editor.
-  - `POST /character-api/integrations/npcs/generate { name?, prompt?, tier?, type?, source? }` → `202 { job }` (admin owners only, else `403 admin_required`; never asks the AI's questions). `GET /character-api/integrations/npcs/generate/:id` → `{ job: { id, status, error, npcs: [{ id, name, url }], createdAt, finishedAt } }`.
+  - `GET /character-api/integrations/lists` → `{ items: [{ id, name, description, count, updatedAt }] }`: the owner's NPC lists (a campaign points at one).
+  - `GET /character-api/integrations/npcs[?list=<id>]` → `{ items: [{ id, owned, name, faction, type, tier, description, whisperTouched, portraitUrl, tokenUrl, url, updatedAt }] }`: the owner's NPCs, newest first, or with `list` that list's NPCs (which can include official/community ones, `owned: false`; `404 list_not_found` for anyone else's list). `url` is the builder page; image URLs are public (unguessable) media URLs.
+  - `POST /character-api/integrations/npcs/drafts { name, source?: { description, whereMet, session, campaign }, listId? }` → `201 { id, url, listed }`: a blank private Tier 1 human tagged `transcribinator`, the source in `notes` ("First met: …", same wording as the sdk's AI drafts), added to `listId` (`listed: false` if that list is full); `url` opens the editor.
+  - `POST /character-api/integrations/npcs/generate { name?, prompt?, tier?, type?, source?, listId? }` → `202 { job }` (admin owners only, else `403 admin_required`; never asks the AI's questions). `GET /character-api/integrations/npcs/generate/:id` → `{ job: { id, status, error, npcs: [{ id, name, url }], createdAt, finishedAt } }`.
 - Builder URLs use `WS_BUILDER_URL` (default `https://builder.whisperspace.com`).
 
 ## Codex Audit Guardrails
