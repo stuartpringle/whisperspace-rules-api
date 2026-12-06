@@ -18,7 +18,7 @@ const LATEST_DIR = path.join(ROOT, "public", "rules-api", "latest");
 const RULES_API_PUBLIC_URL = (
   process.env.RULES_API_PUBLIC_URL || "https://rules-api.whisperspace.com/rules-api/latest"
 ).replace(/\/+$/, "");
-const DOCS_PUBLIC_URL = (process.env.DOCS_PUBLIC_URL || "https://docs.whisperspace.com").replace(/\/+$/, "");
+const DOCS_PUBLIC_URL = (process.env.DOCS_PUBLIC_URL || "https://rules.whisperspace.com").replace(/\/+$/, "");
 const SAFE_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 const CHAPTERS_DIR_NAME = "chapters";
 

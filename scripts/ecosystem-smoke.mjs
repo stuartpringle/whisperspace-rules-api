@@ -31,7 +31,7 @@ const urls = {
   builder: process.env.WS_BUILDER_BASE || "https://builder.whisperspace.com",
   obr: process.env.WS_OBR_BASE || "https://obr.whisperspace.com",
   gm: process.env.WS_GM_BASE || "https://gm.whisperspace.com",
-  docs: process.env.WS_DOCS_BASE || "https://docs.whisperspace.com",
+  docs: process.env.WS_DOCS_BASE || "https://rules.whisperspace.com",
 };
 
 async function run() {

@@ -32,7 +32,7 @@ Security planning note:
   - Target path: `/hdd/sites/whisperspace/character-builder`
 - `whisperspace-docs`
   - Public rules reference app.
-  - URL: `https://docs.whisperspace.com`
+  - URL: `https://rules.whisperspace.com`
   - Target path: `/hdd/sites/whisperspace/docs`
 - `whisperspace-developer`
   - Developer docs site.
