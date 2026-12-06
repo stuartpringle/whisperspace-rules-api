@@ -134,10 +134,11 @@ async function run() {
   assert.equal(hagJob.status, 202, JSON.stringify(hagJob.data));
   const hagInput = (await admin.client.req("GET", `/npc-generate-jobs/${hagJob.data.job.id}`)).data.job.input;
   assert.equal(hagInput._server, undefined, "server-only fields are not shown");
+  assert.equal((await worker.req("POST", "/npc-generate-jobs/claim")).data.job.id, hagJob.data.job.id);
   // A builder request can't smuggle in server-only fields.
   const smuggled = await admin.client.req("POST", "/npcs/generate", { json: { input: { _server: { pictures: { portrait: "x" } } } } });
   assert.equal(smuggled.status, 202);
-  assert.equal((await worker.req("POST", "/npc-generate-jobs/claim")).data.job.id, hagJob.data.job.id);
+  assert.equal((await admin.client.req("GET", `/npc-generate-jobs/${smuggled.data.job.id}`)).data.job.input._server, undefined);
   const hagDone = await worker.req("POST", `/npc-generate-jobs/${hagJob.data.job.id}/result`, {
     json: { kind: "npcs", npcs: [{ record: { ...guard, name: "Brine Hag", tier: 3 }, notes: [], imageSubject: "A hunched brine hag in a kelp shawl." }], notes: [] },
   });

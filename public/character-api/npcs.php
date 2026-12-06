@@ -610,6 +610,11 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     npc_copy($pdo, $row, $hasValidApiKey);
   }
 
+  if ($action === "images" && count($tail) === 5 && $tail[3] === "missing" && $tail[4] === "generate") {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    npc_image_generate_missing($pdo, $row, $hasValidApiKey);
+  }
+
   if ($action === "images" && count($tail) === 5 && $tail[4] === "generate" && array_key_exists($tail[3], NPC_IMAGE_KINDS)) {
     if ($method !== "POST") respond_error(405, "method_not_allowed");
     npc_image_generate($pdo, $row, $tail[3], $hasValidApiKey);

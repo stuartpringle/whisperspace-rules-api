@@ -215,8 +215,7 @@ function npc_generate_store_result(PDO $pdo, array $job): void {
     foreach ($records as [$record, $notes, $subject]) {
       if ($pictures !== null) $record["images"] = npc_images_from_files($pictures);
       npc_write($pdo, $record, ["owner_user_id" => $job["requested_by"], "visibility" => "private"], true);
-      if ($autoImages) npc_image_queue_for_new_npc($pdo, $record, $subject, $job["requested_by"], $pictures["portrait"] ?? null);
-      // A full list just doesn't get them; the drafts are still saved.
+      if ($autoImages) npc_image_queue_missing($pdo, $record, $subject, $job["requested_by"], $pictures["portrait"] ?? null);
       if ($listId !== null) npc_list_add($pdo, $listId, $record["id"]);
       $summary[] = ["id" => $record["id"], "name" => $record["name"], "tier" => $record["tier"], "type" => $record["type"], "notes" => $notes];
     }

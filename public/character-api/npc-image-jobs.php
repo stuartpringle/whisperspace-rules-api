@@ -289,20 +289,86 @@ function npc_image_queue(PDO $pdo, string $npcId, string $kind, string $prompt, 
 }
 
 /**
- * Queues the pictures for a new NPC: with an uploaded portrait (media file), an AI token drawn
- * from it; without one, a portrait and then a token drawn from that portrait. $subject is the
- * description (sdk buildNpcImagePrompt).
+ * Queues the pictures an NPC is missing, each drawn to match what it has: no pictures, a
+ * portrait and then a token from it; a portrait only, a token from it; a token only, a portrait
+ * from it. $portraitFile overrides the record's portrait (one just uploaded). $subject is the
+ * description (sdk buildNpcImagePrompt). Returns the jobs queued.
  */
-function npc_image_queue_for_new_npc(PDO $pdo, array $record, string $subject, ?string $requestedBy, ?string $portraitFile): void {
+function npc_image_queue_missing(PDO $pdo, array $record, string $subject, ?string $requestedBy, ?string $portraitFile = null): array {
   $subject = mb_substr(trim($subject), 0, NPC_IMAGE_PROMPT_MAX_CHARS);
   if ($subject === "") $subject = trim(($record["name"] ?? "") . ". " . ($record["description"] ?? ""));
   $faction = $record["faction"] ?? null;
-  $token = npc_image_compose_prompt($pdo, "token", $subject, $faction);
-  if ($portraitFile !== null) {
-    npc_image_queue($pdo, $record["id"], "token", $token, $requestedBy, $portraitFile);
-  } else {
-    npc_image_queue($pdo, $record["id"], "portrait", npc_image_compose_prompt($pdo, "portrait", $subject, $faction), $requestedBy, null, $token);
+  $portrait = $portraitFile ?? npc_media_file_from_url($record["images"]["portrait"] ?? null);
+  $token = npc_media_file_from_url($record["images"]["token"] ?? null);
+  $tokenPrompt = npc_image_compose_prompt($pdo, "token", $subject, $faction);
+  $portraitPrompt = npc_image_compose_prompt($pdo, "portrait", $subject, $faction);
+  if ($portrait !== null && ($portraitFile !== null || $token === null)) {
+    return [npc_image_queue($pdo, $record["id"], "token", $tokenPrompt, $requestedBy, $portrait)];
   }
+  if ($portrait === null && $token !== null) {
+    return [npc_image_queue($pdo, $record["id"], "portrait", $portraitPrompt, $requestedBy, $token)];
+  }
+  if ($portrait === null) {
+    return [npc_image_queue($pdo, $record["id"], "portrait", $portraitPrompt, $requestedBy, null, $tokenPrompt)];
+  }
+  return [];
+}
+
+/** POST /npcs/:id/images/missing/generate  { prompt } (admin): npc_image_queue_missing. */
+function npc_image_generate_missing(PDO $pdo, array $row, bool $hasValidApiKey): void {
+  require_csrf_unless_api_key($hasValidApiKey);
+  $user = require_admin($pdo, $hasValidApiKey);
+  rate_limit(20, 3600, "npc-image-generate");
+  $subject = trim((string)(parse_body()["prompt"] ?? ""));
+  if (mb_strlen($subject) > NPC_IMAGE_PROMPT_MAX_CHARS) respond_error(400, "prompt_too_long", ["maxChars" => NPC_IMAGE_PROMPT_MAX_CHARS]);
+  $jobs = npc_image_queue_missing($pdo, npc_decode($row), $subject, $user["id"] ?? null);
+  if (!$jobs) respond_error(409, "nothing_missing", ["message" => "This NPC has a portrait and a token already."]);
+  respond(202, ["jobs" => array_map("npc_image_job_public", $jobs)]);
+}
+
+// ---- unused media -------------------------------------------------------------------
+
+const NPC_MEDIA_SWEEP_SETTING = "npc_media_swept_at";
+const NPC_MEDIA_SWEEP_EVERY_SECONDS = 6 * 3600;
+// Younger files are left alone: they may belong to a request still being made.
+const NPC_MEDIA_SWEEP_MIN_AGE_SECONDS = 24 * 3600;
+
+/**
+ * Deletes media files nothing uses: no NPC shows them, and no unfinished image job (reference)
+ * or AI stat-block job (an integration's uploaded picture) still needs them. Returns how many.
+ */
+function npc_media_sweep(PDO $pdo, int $minAgeSeconds = NPC_MEDIA_SWEEP_MIN_AGE_SECONDS): int {
+  $dir = npc_media_dir();
+  if (!is_dir($dir)) return 0;
+  $keep = [];
+  foreach ($pdo->query("SELECT data FROM npcs")->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+    foreach (npc_image_files(npc_decode($row)) as $file) $keep[$file] = true;
+  }
+  foreach ($pdo->query("SELECT reference FROM npc_image_jobs WHERE status IN ('queued', 'running')")->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+    if (is_string($row["reference"] ?? null)) $keep[$row["reference"]] = true;
+  }
+  foreach ($pdo->query("SELECT input FROM " . NPC_GENERATE_JOBS_TABLE . " WHERE status IN ('queued', 'running')")->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+    $input = json_decode((string)$row["input"], true);
+    foreach (is_array($input["_server"]["pictures"] ?? null) ? $input["_server"]["pictures"] : [] as $file) {
+      if (is_string($file)) $keep[$file] = true;
+    }
+  }
+  $removed = 0;
+  foreach (glob($dir . "/*.webp") ?: [] as $path) {
+    $file = basename($path);
+    if (!preg_match('/^[a-f0-9]{32}\.webp$/', $file) || isset($keep[$file])) continue;
+    if (time() - (int)@filemtime($path) < $minAgeSeconds) continue;
+    if (@unlink($path)) $removed++;
+  }
+  return $removed;
+}
+
+/** Runs the sweep at most every few hours (called from the worker's job polling). */
+function npc_media_sweep_if_due(PDO $pdo): void {
+  $last = strtotime((string)(app_setting_get($pdo, NPC_MEDIA_SWEEP_SETTING) ?? "")) ?: 0;
+  if (time() - $last < NPC_MEDIA_SWEEP_EVERY_SECONDS) return;
+  app_setting_set($pdo, NPC_MEDIA_SWEEP_SETTING, gmdate("c"), null);
+  npc_media_sweep($pdo);
 }
 
 /** POST /npcs/:id/images/:kind/generate  { prompt } */
@@ -387,6 +453,7 @@ function handle_npc_image_jobs(PDO $pdo, array $tail): void {
 
   // POST /npc-image-jobs/claim: the oldest due job, or {job: null}.
   if (($tail[1] ?? null) === "claim" && count($tail) === 2) {
+    npc_media_sweep_if_due($pdo);
     $job = ai_job_claim_next($pdo, NPC_IMAGE_JOBS_TABLE, "The image worker stopped before finishing.");
     if ($job) {
       respond(200, ["job" => [

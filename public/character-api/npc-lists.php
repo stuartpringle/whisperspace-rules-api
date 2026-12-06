@@ -5,7 +5,8 @@ declare(strict_types=1);
 // NPC lists: a user's own groupings of NPCs ("Rust Market crew", "Campaign 2"), e.g. one per
 // campaign, so The Transcribinator can be pointed at a campaign's list. A list is private to its
 // owner and can hold any NPC the owner can see (their own, official and community ones). Deleting
-// a list leaves its NPCs alone; deleting an NPC takes it out of every list. Included from index.php.
+// a list leaves its NPCs alone; deleting an NPC takes it out of every list. An NPC can be in any
+// number of lists, and lists have no size cap (creating lists is rate limited). Included from index.php.
 //
 //   GET    /npc-lists[?npc=<id>]        the user's lists (with ?npc, whether each holds that NPC)
 //   POST   /npc-lists                   { name, description? }
@@ -13,12 +14,12 @@ declare(strict_types=1);
 //   DELETE /npc-lists/:id
 //   PUT    /npc-lists/:id/npcs/:npcId   add an NPC
 //   DELETE /npc-lists/:id/npcs/:npcId   remove it
+//   POST   /npc-lists/:id/npcs           { add?: [ids], remove?: [ids] }  (bulk; up to 500 ids)
 //   GET    /npcs?list=<id>              (npcs.php) the list's NPCs
 
 const NPC_LISTS_TABLE = "npc_lists";
 const NPC_LIST_ITEMS_TABLE = "npc_list_items";
-const NPC_LISTS_MAX_PER_USER = 100;
-const NPC_LIST_MAX_ITEMS = 1000;
+const NPC_LIST_BULK_MAX = 500;
 const NPC_LIST_NAME_MAX = 80;
 const NPC_LIST_DESCRIPTION_MAX = 500;
 
@@ -104,25 +105,24 @@ function npc_list_member_rows(PDO $pdo, string $listId, array $user): array {
   return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 }
 
-/** Adds an NPC to a list (fine if it's there already); false when the list is full. */
+/** Adds an NPC to a list (fine if it's there already); true when it was added. */
 function npc_list_add(PDO $pdo, string $listId, string $npcId): bool {
   $exists = $pdo->prepare("SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :list AND npc_id = :npc");
   $exists->execute([":list" => $listId, ":npc" => $npcId]);
-  if ($exists->fetchColumn()) return true;
-  $count = $pdo->prepare("SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :list");
-  $count->execute([":list" => $listId]);
-  if ((int)$count->fetchColumn() >= NPC_LIST_MAX_ITEMS) return false;
-  $now = gmdate("c");
+  if ($exists->fetchColumn()) return false;
   $pdo->prepare("INSERT INTO " . NPC_LIST_ITEMS_TABLE . " (list_id, npc_id, added_at) VALUES (:list, :npc, :now)")
-    ->execute([":list" => $listId, ":npc" => $npcId, ":now" => $now]);
+    ->execute([":list" => $listId, ":npc" => $npcId, ":now" => gmdate("c")]);
   npc_list_touch($pdo, $listId);
   return true;
 }
 
-function npc_list_add_or_fail(PDO $pdo, string $listId, string $npcId): void {
-  if (!npc_list_add($pdo, $listId, $npcId)) {
-    respond_error(409, "list_full", ["message" => "A list holds at most " . NPC_LIST_MAX_ITEMS . " NPCs."]);
-  }
+/** Ids from a bulk request: unique strings, at most NPC_LIST_BULK_MAX. */
+function npc_list_bulk_ids($raw): array {
+  if ($raw === null) return [];
+  if (!is_array($raw) || !array_is_list($raw)) respond_error(400, "invalid_ids", ["message" => "add/remove must be lists of NPC ids."]);
+  $ids = array_values(array_unique(array_filter($raw, fn($id) => is_string($id) && $id !== "")));
+  if (count($ids) > NPC_LIST_BULK_MAX) respond_error(400, "too_many_ids", ["max" => NPC_LIST_BULK_MAX]);
+  return $ids;
 }
 
 function npc_list_touch(PDO $pdo, string $listId): void {
@@ -179,11 +179,6 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     if ($method === "POST") {
       rate_limit(60, 3600, "npc-list-create");
       $fields = npc_list_fields(parse_body(), false);
-      $count = $pdo->prepare("SELECT COUNT(*) FROM " . NPC_LISTS_TABLE . " WHERE owner_user_id = :uid");
-      $count->execute([":uid" => $user["id"]]);
-      if ((int)$count->fetchColumn() >= NPC_LISTS_MAX_PER_USER) {
-        respond_error(409, "too_many_lists", ["message" => "You have " . NPC_LISTS_MAX_PER_USER . " lists already."]);
-      }
       $now = gmdate("c");
       $id = uuid4();
       $pdo->prepare("INSERT INTO " . NPC_LISTS_TABLE . " (id, owner_user_id, name, description, created_at, updated_at) VALUES (:id, :uid, :name, :description, :now, :now2)")
@@ -215,12 +210,42 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     respond_error(405, "method_not_allowed");
   }
 
+  // Bulk: { add: [ids], remove: [ids] }. NPCs the user can't see are skipped.
+  if (count($tail) === 3 && $tail[2] === "npcs") {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    $body = parse_body();
+    $add = npc_list_bulk_ids($body["add"] ?? null);
+    $remove = npc_list_bulk_ids($body["remove"] ?? null);
+    $added = 0;
+    $skipped = [];
+    $pdo->beginTransaction();
+    foreach ($add as $npcId) {
+      $row = npc_fetch_row($pdo, $npcId);
+      if (!$row || !npc_can_view($row, $user, false)) {
+        $skipped[] = $npcId;
+        continue;
+      }
+      if (npc_list_add($pdo, $list["id"], $row["id"])) $added++;
+    }
+    $removed = 0;
+    $delete = $pdo->prepare("DELETE FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :list AND npc_id = :npc");
+    foreach ($remove as $npcId) {
+      $delete->execute([":list" => $list["id"], ":npc" => $npcId]);
+      $removed += $delete->rowCount();
+    }
+    if ($removed) npc_list_touch($pdo, $list["id"]);
+    $pdo->commit();
+    foreach (npc_lists_for_user($pdo, $user) as $item) {
+      if ($item["id"] === $list["id"]) respond(200, ["list" => $item, "added" => $added, "removed" => $removed, "skipped" => $skipped]);
+    }
+  }
+
   if (count($tail) === 4 && $tail[2] === "npcs") {
     $npcId = (string)$tail[3];
     if ($method === "PUT") {
       $row = npc_fetch_row($pdo, $npcId);
       if (!$row || !npc_can_view($row, $user, false)) respond_error(404, "not_found");
-      npc_list_add_or_fail($pdo, $list["id"], $row["id"]);
+      npc_list_add($pdo, $list["id"], $row["id"]);
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }
     if ($method === "DELETE") {

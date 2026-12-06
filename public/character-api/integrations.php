@@ -291,10 +291,8 @@ function handle_integrations(PDO $pdo, array $tail): void {
     if ($errors) respond_error(400, "validation_failed", $errors);
     if ($pictures) $record["images"] = npc_images_from_files($pictures);
     $row = npc_write($pdo, $record, ["owner_user_id" => $actor["id"], "visibility" => "private"], true);
-    // A full list doesn't stop the draft.
-    $listed = $listId !== null && npc_list_add($pdo, $listId, $row["id"]);
+    if ($listId !== null) npc_list_add($pdo, $listId, $row["id"]);
     respond(201, [
-      "listed" => $listed,
       "id" => $row["id"],
       "url" => integration_builder_url("/bestiary/" . rawurlencode($row["id"]) . "/edit"),
     ]);
