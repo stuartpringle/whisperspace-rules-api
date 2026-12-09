@@ -8,7 +8,7 @@
       "title": "Archetypes and Feats",
       "slug": "archetypes-and-feats",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/archetypes-and-feats.json",
-      "docsUrl": "https://docs.whisperspace.com/archetypes-and-feats/",
+      "docsUrl": "https://rules.whisperspace.com/archetypes-and-feats/",
       "bytes": 41904,
       "sha256": "840ca64ddf524c9bd8fee3f47ebf9d68d56db72a76189448b6a180c6d2910ff9",
       "updatedAt": "2026-09-11T03:26:08.000Z"
@@ -17,7 +17,7 @@
       "title": "Attributes and Skills",
       "slug": "attributes-and-skills",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/attributes-and-skills.json",
-      "docsUrl": "https://docs.whisperspace.com/attributes-and-skills/",
+      "docsUrl": "https://rules.whisperspace.com/attributes-and-skills/",
       "bytes": 16274,
       "sha256": "6a6b17917b8524b1f93057b187a66a747b0a979400e76740e8d4e56b9bcc1247",
       "updatedAt": "2026-10-29T01:57:24.000Z"
@@ -26,7 +26,7 @@
       "title": "Character Creation",
       "slug": "character-creation",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/character-creation.json",
-      "docsUrl": "https://docs.whisperspace.com/character-creation/",
+      "docsUrl": "https://rules.whisperspace.com/character-creation/",
       "bytes": 12809,
       "sha256": "86f55cc1f4c049a0cfdae8aad31f7a929520f5d233c815d5b36d9148be3fafb5",
       "updatedAt": "2026-08-16T01:15:55.000Z"
@@ -35,7 +35,7 @@
       "title": "Character Progression",
       "slug": "character-progression",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/character-progression.json",
-      "docsUrl": "https://docs.whisperspace.com/character-progression/",
+      "docsUrl": "https://rules.whisperspace.com/character-progression/",
       "bytes": 834,
       "sha256": "f3a5b623a0f0d95c87621c6bded1ff8ee287ddcf44fabd2a1e2b5d8c31475c41",
       "updatedAt": "2026-08-16T01:15:55.000Z"
@@ -44,7 +44,7 @@
       "title": "Combat",
       "slug": "combat",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/combat.json",
-      "docsUrl": "https://docs.whisperspace.com/combat/",
+      "docsUrl": "https://rules.whisperspace.com/combat/",
       "bytes": 44975,
       "sha256": "4240711e4f29ab7d4b9d654623b3e64226d4180afb5366792ca57e92fb382498",
       "updatedAt": "2026-12-04T06:58:21.490Z"
@@ -53,7 +53,7 @@
       "title": "Conditions",
       "slug": "conditions",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/conditions.json",
-      "docsUrl": "https://docs.whisperspace.com/conditions/",
+      "docsUrl": "https://rules.whisperspace.com/conditions/",
       "bytes": 9842,
       "sha256": "0a6ae905ce78075dad4d01c2e66571842f98be625474ea357edbf14a881cd2fa",
       "updatedAt": "2026-12-04T06:54:41.731Z"
@@ -62,7 +62,7 @@
       "title": "Core Game Principles",
       "slug": "core-game-principles",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/core-game-principles.json",
-      "docsUrl": "https://docs.whisperspace.com/core-game-principles/",
+      "docsUrl": "https://rules.whisperspace.com/core-game-principles/",
       "bytes": 4071,
       "sha256": "ee051f89102d79e187326bcb1f820ff418c8c9d8b403ba1324f0e0fe1c1ce31b",
       "updatedAt": "2026-09-04T04:45:50.000Z"
@@ -71,7 +71,7 @@
       "title": "Core Mechanics",
       "slug": "core-mechanics",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/core-mechanics.json",
-      "docsUrl": "https://docs.whisperspace.com/core-mechanics/",
+      "docsUrl": "https://rules.whisperspace.com/core-mechanics/",
       "bytes": 6426,
       "sha256": "9268c7c41c97b62f7fa5531dc6f8ccab1a0e2e56198655bbf45a5d378099a6ef",
       "updatedAt": "2026-09-11T03:26:08.000Z"
@@ -80,7 +80,7 @@
       "title": "Core Philosophies",
       "slug": "core-philosophies",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/core-philosophies.json",
-      "docsUrl": "https://docs.whisperspace.com/core-philosophies/",
+      "docsUrl": "https://rules.whisperspace.com/core-philosophies/",
       "bytes": 2285,
       "sha256": "13483197d565f28ccfcdcadb4d59675b3a7ebc32410a50b55ef9c81f68b90f39",
       "updatedAt": "2026-08-16T01:15:55.000Z"
@@ -89,7 +89,7 @@
       "title": "Downtime",
       "slug": "downtime",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/downtime.json",
-      "docsUrl": "https://docs.whisperspace.com/downtime/",
+      "docsUrl": "https://rules.whisperspace.com/downtime/",
       "bytes": 99,
       "sha256": "ddb80f4e3dd8f6730bfd9fc69e41c4c7a3232c9c4c7eb2b90544e45efcb1c8b5",
       "updatedAt": "2026-02-08T21:47:30.000Z"
@@ -98,7 +98,7 @@
       "title": "Empaths",
       "slug": "empaths",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/empaths.json",
-      "docsUrl": "https://docs.whisperspace.com/empaths/",
+      "docsUrl": "https://rules.whisperspace.com/empaths/",
       "bytes": 13607,
       "sha256": "9e4b484290b294c7fa69f8a62a3df15297676f5c819281e296f6fb0891f863cf",
       "updatedAt": "2026-12-04T06:58:21.490Z"
@@ -107,7 +107,7 @@
       "title": "Enemy NPCs, Villains, and Monsters",
       "slug": "enemy-npcs-villains-and-monsters",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/enemy-npcs-villains-and-monsters.json",
-      "docsUrl": "https://docs.whisperspace.com/enemy-npcs-villains-and-monsters/",
+      "docsUrl": "https://rules.whisperspace.com/enemy-npcs-villains-and-monsters/",
       "bytes": 44730,
       "sha256": "2a1eb123050f156e03006c6e602c2976e422930c80e141ddc4db2fc285bb8033",
       "updatedAt": "2026-12-04T08:00:20.162Z"
@@ -116,7 +116,7 @@
       "title": "Environments",
       "slug": "environments",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/environments.json",
-      "docsUrl": "https://docs.whisperspace.com/environments/",
+      "docsUrl": "https://rules.whisperspace.com/environments/",
       "bytes": 992,
       "sha256": "332680339309204f9a308930c220ae5ed4dadbf2b7ef37c27adc3082bdbf1186",
       "updatedAt": "2026-02-08T21:47:30.000Z"
@@ -125,7 +125,7 @@
       "title": "Equipment & Gear",
       "slug": "equipment-gear",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/equipment-gear.json",
-      "docsUrl": "https://docs.whisperspace.com/equipment-gear/",
+      "docsUrl": "https://rules.whisperspace.com/equipment-gear/",
       "bytes": 57381,
       "sha256": "c3bedbcc3b24836b6bec2721bb8ce892af2f6c68de96ddc6b49f324f62bc7cb9",
       "updatedAt": "2026-12-04T06:58:21.490Z"
@@ -134,7 +134,7 @@
       "title": "Exploration",
       "slug": "exploration",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/exploration.json",
-      "docsUrl": "https://docs.whisperspace.com/exploration/",
+      "docsUrl": "https://rules.whisperspace.com/exploration/",
       "bytes": 108,
       "sha256": "46dacd0bd33ece85176b43cdc585079a671697dc3512d553b3174d8bed3f81dc",
       "updatedAt": "2026-02-08T21:47:30.000Z"
@@ -143,7 +143,7 @@
       "title": "Hacking",
       "slug": "hacking",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/hacking.json",
-      "docsUrl": "https://docs.whisperspace.com/hacking/",
+      "docsUrl": "https://rules.whisperspace.com/hacking/",
       "bytes": 7667,
       "sha256": "ce4a6cecb06597c7fdafb623ad976850813f36847e85c4e4477772d8f281dc9f",
       "updatedAt": "2026-08-16T01:15:55.000Z"
@@ -152,7 +152,7 @@
       "title": "Health & Wounds",
       "slug": "health-wounds",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/health-wounds.json",
-      "docsUrl": "https://docs.whisperspace.com/health-wounds/",
+      "docsUrl": "https://rules.whisperspace.com/health-wounds/",
       "bytes": 4615,
       "sha256": "44f9c2bb57491c768212238201eb0bd4cd773652e49448a488e7403e4b1d5080",
       "updatedAt": "2026-09-06T05:49:50.000Z"
@@ -161,7 +161,7 @@
       "title": "Movement",
       "slug": "movement",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/movement.json",
-      "docsUrl": "https://docs.whisperspace.com/movement/",
+      "docsUrl": "https://rules.whisperspace.com/movement/",
       "bytes": 13340,
       "sha256": "c3e6ecb1156cfd2a9b65587773ab4bec2946a1b420c9e8c5629503671911111c",
       "updatedAt": "2026-08-16T01:15:55.000Z"
@@ -170,7 +170,7 @@
       "title": "Nanomancy",
       "slug": "nanomancy",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/nanomancy.json",
-      "docsUrl": "https://docs.whisperspace.com/nanomancy/",
+      "docsUrl": "https://rules.whisperspace.com/nanomancy/",
       "bytes": 19418,
       "sha256": "cfe937e46792469016e33b68b4bd8f4546707beea692584424d46ddee920580b",
       "updatedAt": "2026-12-04T06:58:21.490Z"
@@ -179,7 +179,7 @@
       "title": "Resting",
       "slug": "resting",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/resting.json",
-      "docsUrl": "https://docs.whisperspace.com/resting/",
+      "docsUrl": "https://rules.whisperspace.com/resting/",
       "bytes": 241,
       "sha256": "a731a0edad5308003bfa0cda2fc7d3f9d6aeafb4617205e891b406499f1421d2",
       "updatedAt": "2026-08-16T01:15:55.000Z"
@@ -188,7 +188,7 @@
       "title": "Robots",
       "slug": "robots",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/robots.json",
-      "docsUrl": "https://docs.whisperspace.com/robots/",
+      "docsUrl": "https://rules.whisperspace.com/robots/",
       "bytes": 93,
       "sha256": "78ab23d425fdf21304cca50366ac786398808d59093e01b273837d2e1cd04509",
       "updatedAt": "2026-02-08T21:47:30.000Z"
@@ -197,7 +197,7 @@
       "title": "Running the Game",
       "slug": "running-the-game",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/running-the-game.json",
-      "docsUrl": "https://docs.whisperspace.com/running-the-game/",
+      "docsUrl": "https://rules.whisperspace.com/running-the-game/",
       "bytes": 1081,
       "sha256": "e1a3a1377d022ea4bddb99d5c7987bff31689b0b93f05f28ab11d89b87e0ab3e",
       "updatedAt": "2026-12-04T03:52:15.021Z"
@@ -206,7 +206,7 @@
       "title": "Skippable Intro",
       "slug": "skippable-intro",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/skippable-intro.json",
-      "docsUrl": "https://docs.whisperspace.com/skippable-intro/",
+      "docsUrl": "https://rules.whisperspace.com/skippable-intro/",
       "bytes": 1238,
       "sha256": "6a97200900969700090d74fecdc391b50e3f2502557db4f422c1730f7fb09a74",
       "updatedAt": "2026-08-16T01:15:55.000Z"
@@ -215,7 +215,7 @@
       "title": "Starships",
       "slug": "starships",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/starships.json",
-      "docsUrl": "https://docs.whisperspace.com/starships/",
+      "docsUrl": "https://rules.whisperspace.com/starships/",
       "bytes": 28914,
       "sha256": "98ec2da725e766cd66de7cae2488d21128ebc833f917767bf61d99cce74e957c",
       "updatedAt": "2026-12-04T07:30:05.812Z"
@@ -224,7 +224,7 @@
       "title": "Stealth",
       "slug": "stealth",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/stealth.json",
-      "docsUrl": "https://docs.whisperspace.com/stealth/",
+      "docsUrl": "https://rules.whisperspace.com/stealth/",
       "bytes": 285,
       "sha256": "e4dc2f9ff33dbd7336b32bf8a5520ee646086a6ea8faf2cb9bf920f8296b7bfa",
       "updatedAt": "2026-09-04T05:47:27.000Z"
@@ -233,7 +233,7 @@
       "title": "Stress",
       "slug": "stress",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/stress.json",
-      "docsUrl": "https://docs.whisperspace.com/stress/",
+      "docsUrl": "https://rules.whisperspace.com/stress/",
       "bytes": 13029,
       "sha256": "2851fff09ff315d2c65d9a32ec54542658e89f4ce96749caebe2b84a4387daf2",
       "updatedAt": "2026-08-16T01:15:55.000Z"
@@ -242,7 +242,7 @@
       "title": "Table of Contents",
       "slug": "table-of-contents",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/table-of-contents.json",
-      "docsUrl": "https://docs.whisperspace.com/table-of-contents/",
+      "docsUrl": "https://rules.whisperspace.com/table-of-contents/",
       "bytes": 17961,
       "sha256": "ecdd7fb2c8f30388cd96608f45c31d00cbb785b1168e72b65ca62e2063e72140",
       "updatedAt": "2026-12-04T06:54:41.731Z"
@@ -251,7 +251,7 @@
       "title": "The World",
       "slug": "the-world",
       "url": "https://rules-api.whisperspace.com/rules-api/latest/chapters/the-world.json",
-      "docsUrl": "https://docs.whisperspace.com/the-world/",
+      "docsUrl": "https://rules.whisperspace.com/the-world/",
       "bytes": 19077,
       "sha256": "28571f888e04410fdc937794c393db6d913ff68ea53715302d6574c9519714f0",
       "updatedAt": "2026-02-08T21:47:30.000Z"
