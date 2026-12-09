@@ -409,6 +409,7 @@ function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
 
 function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasValidApiKey): void {
   $authors = content_authors($pdo, $rows);
+  $uses = content_uses($pdo, "npc", $rows);
   $items = [];
   foreach ($rows as $row) {
     $record = npc_decode($row);
@@ -422,6 +423,7 @@ function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasVal
       "images" => $record["images"] ?? (object)[],
       "tags" => array_values(array_filter($record["tags"] ?? [], "is_string")),
       "updatedAt" => $row["updated_at"],
+      "uses" => $uses[$row["id"]] ?? 0,
     ] + npc_meta($row, $user, $hasValidApiKey, $authors);
   }
   respond(200, ["items" => $items]);

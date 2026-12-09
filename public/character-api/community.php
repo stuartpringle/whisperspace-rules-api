@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-// Community: public display names, public NPC lists and following them. Included from index.php.
+// Community: public display names, public lists (of NPCs and homebrew) and following them. Included from index.php.
 // Emails are never shown; anything shared is credited to the owner's display name, and sharing
 // (a public NPC or a public list) needs one. Following a public list shows its NPCs as the author
 // keeps them (Copy to mine takes a fixed copy). Others only ever see a list's public and official
@@ -146,6 +146,7 @@ function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $par
   $follows = NPC_LIST_FOLLOWS_TABLE;
   $sql = "SELECT l.*, u.display_name AS author,"
     . " (SELECT COUNT(*) FROM {$items} i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = l.id AND n.visibility IN ('public', 'official')) AS npc_count,"
+    . " (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " lh JOIN homebrew hb ON hb.id = lh.homebrew_id WHERE lh.list_id = l.id AND hb.visibility IN ('public', 'official')) AS homebrew_count,"
     . " (SELECT COUNT(*) FROM {$follows} f WHERE f.list_id = l.id) AS follower_count";
   if ($viewer) {
     $sql .= ", (SELECT COUNT(*) FROM {$follows} mine WHERE mine.list_id = l.id AND mine.user_id = :viewer) AS is_following";
@@ -166,6 +167,7 @@ function community_list_item(array $row, ?array $viewer): array {
     "author" => $row["author"] ?? null,
     "owned" => $viewer !== null && $row["owner_user_id"] === $viewer["id"],
     "count" => (int)$row["npc_count"],
+    "homebrewCount" => (int)$row["homebrew_count"],
     "followers" => (int)$row["follower_count"],
     "following" => (int)($row["is_following"] ?? 0) > 0,
     "publishedAt" => $row["published_at"] ?? null,
@@ -213,7 +215,8 @@ function handle_community(PDO $pdo, array $tail): void {
       $params += [":q1" => $like, ":q2" => $like, ":q3" => $like];
     }
     // Empty lists (nothing others can see) aren't worth browsing.
-    $where .= " AND EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND vn.visibility IN ('public', 'official'))";
+    $where .= " AND (EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND vn.visibility IN ('public', 'official'))"
+      . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_HOMEBREW_TABLE . " vh JOIN homebrew vhb ON vhb.id = vh.homebrew_id WHERE vh.list_id = l.id AND vhb.visibility IN ('public', 'official')))";
     $order = ($_GET["sort"] ?? "popular") === "new" ? "l.published_at DESC, l.name ASC" : "follower_count DESC, l.updated_at DESC";
     $limit = max(1, min(COMMUNITY_PAGE_MAX, (int)($_GET["limit"] ?? 50)));
     $offset = max(0, (int)($_GET["offset"] ?? 0));

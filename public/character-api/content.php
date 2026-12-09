@@ -64,6 +64,38 @@ function content_authors(PDO $pdo, array $rows): array {
   return user_display_names($pdo, $ids);
 }
 
+/**
+ * How many people use each of $rows (NPCs or homebrew): others than its owner who copied it or
+ * put it in one of their lists. id => count, for the community pages' "used by N".
+ */
+function content_uses(PDO $pdo, string $type, array $rows): array {
+  $owners = [];
+  foreach ($rows as $row) $owners[$row["id"]] = $row["owner_user_id"] ?? null;
+  if (!$owners) return [];
+  [$table, $sourceColumn, $listTable, $listColumn] = $type === "npc"
+    ? ["npcs", "source_npc_id", NPC_LIST_ITEMS_TABLE, "npc_id"]
+    : [HOMEBREW_TABLE, "source_id", NPC_LIST_HOMEBREW_TABLE, "homebrew_id"];
+  $marks = [];
+  $params = [];
+  foreach (array_keys($owners) as $i => $id) {
+    $marks[] = ":c{$i}";
+    $params[":c{$i}"] = $id;
+  }
+  $in = implode(", ", $marks);
+  $users = [];
+  $copies = $pdo->prepare("SELECT {$sourceColumn} AS item, owner_user_id AS user FROM {$table} WHERE {$sourceColumn} IN ({$in})");
+  $copies->execute($params);
+  $listed = $pdo->prepare("SELECT li.{$listColumn} AS item, l.owner_user_id AS user FROM {$listTable} li JOIN " . NPC_LISTS_TABLE . " l ON l.id = li.list_id WHERE li.{$listColumn} IN ({$in})");
+  $listed->execute($params);
+  foreach ([...($copies->fetchAll(PDO::FETCH_ASSOC) ?: []), ...($listed->fetchAll(PDO::FETCH_ASSOC) ?: [])] as $use) {
+    if ($use["user"] === null || $use["user"] === ($owners[$use["item"]] ?? null)) continue;
+    $users[$use["item"]][$use["user"]] = true;
+  }
+  $out = [];
+  foreach (array_keys($owners) as $id) $out[$id] = count($users[$id] ?? []);
+  return $out;
+}
+
 /** What the viewer may do with a row, and who made it ($authors from content_authors). */
 function content_meta(array $row, ?array $user, bool $hasValidApiKey, array $authors = []): array {
   return [

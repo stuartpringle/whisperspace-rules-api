@@ -39,6 +39,7 @@
     "test:community": "node scripts/test-community.mjs",
     "test:homebrew": "node scripts/test-homebrew.mjs",
     "test:moderation": "node scripts/test-moderation.mjs",
+    "test:list-homebrew": "node scripts/test-list-homebrew.mjs",
     "build": "vite build",
     "dev": "npm run generate:data && vite",
     "preview": "vite preview --host"

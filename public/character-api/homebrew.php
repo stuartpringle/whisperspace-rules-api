@@ -8,7 +8,10 @@ declare(strict_types=1);
 // adding one to a character copies it in.
 // Access follows content.php (private / public / official); sharing needs a display name.
 //
-//   GET    /homebrew?scope=mine|public|official|default&kind=&q=&sort=new|name&limit=&offset=
+//   GET    /homebrew?scope=mine|public|official|default|lists&kind=&q=&sort=new|name|popular&limit=&offset=
+//          lists: entries in the caller's own lists and the public lists they follow (each with
+//          `lists`, the ones holding it); ?list=<id>: one list's entries (npc-lists.php).
+//          Items carry `uses`: how many others copied it or put it in a list (content_uses).
 //   POST   /homebrew                  { kind, entry, description? } (?visibility=)
 //   GET    /homebrew/:id
 //   PUT    /homebrew/:id              { kind, entry, description?, visibility? }
@@ -160,7 +163,8 @@ function homebrew_view(array $row, ?array $user, bool $hasValidApiKey, array $au
 }
 
 function homebrew_respond(PDO $pdo, int $code, array $row, ?array $user, bool $hasValidApiKey): void {
-  respond($code, ["item" => homebrew_view($row, $user, $hasValidApiKey, content_authors($pdo, [$row]))]);
+  $uses = content_uses($pdo, "homebrew", [$row]);
+  respond($code, ["item" => homebrew_view($row, $user, $hasValidApiKey, content_authors($pdo, [$row])) + ["uses" => $uses[$row["id"]] ?? 0]]);
 }
 
 /** Inserts (with owner/source) or updates a row from a cleaned body; returns the stored row. */
@@ -214,28 +218,56 @@ function homebrew_require_room(PDO $pdo, ?array $user): void {
 // ---- routes ----------------------------------------------------------------------------
 
 function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
-  $scope = strtolower((string)($_GET["scope"] ?? "default"));
   $where = [];
   $params = [];
   $mine = isset($user["id"]);
-  switch ($scope) {
-    case "official":
-      $where[] = "visibility = 'official'";
-      break;
-    case "public":
-      $where[] = "visibility = 'public'";
-      break;
-    case "mine":
-      if (!$mine) respond_error(401, "unauthenticated");
-      $where[] = "owner_user_id = :uid";
-      $params[":uid"] = $user["id"];
-      break;
-    case "default":
-      $where[] = $mine ? "(visibility = 'official' OR owner_user_id = :uid)" : "visibility = 'official'";
-      if ($mine) $params[":uid"] = $user["id"];
-      break;
-    default:
-      respond_error(400, "invalid_scope", ["allowed" => ["default", "official", "public", "mine"]]);
+  $isAdmin = content_is_admin($user, $hasValidApiKey);
+  // What the viewer can see of an entry in a list: shared ones, and their own.
+  $visibleInList = function () use ($mine, $isAdmin, $user, &$params): string {
+    if ($isAdmin) return "1 = 1";
+    if (!$mine) return "visibility IN ('public', 'official')";
+    $params[":viewer"] = $user["id"];
+    return "(visibility IN ('public', 'official') OR owner_user_id = :viewer)";
+  };
+  $listsOf = null; // scope=lists: the caller's own and followed list ids
+  if (isset($_GET["list"])) {
+    $list = npc_list_fetch_viewable($pdo, (string)$_GET["list"], $user);
+    $where[] = "id IN (SELECT homebrew_id FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :list)";
+    $params[":list"] = $list["id"];
+    $where[] = $visibleInList();
+  } else {
+    $scope = strtolower((string)($_GET["scope"] ?? "default"));
+    switch ($scope) {
+      case "official":
+        $where[] = "visibility = 'official'";
+        break;
+      case "public":
+        $where[] = "visibility = 'public'";
+        break;
+      case "mine":
+        if (!$mine) respond_error(401, "unauthenticated");
+        $where[] = "owner_user_id = :uid";
+        $params[":uid"] = $user["id"];
+        break;
+      case "lists":
+        if (!$mine) respond_error(401, "unauthenticated");
+        $listsOf = homebrew_user_list_ids($pdo, $user);
+        if (!$listsOf) respond(200, ["items" => []]);
+        $marks = [];
+        foreach (array_keys($listsOf) as $i => $id) {
+          $marks[] = ":l{$i}";
+          $params[":l{$i}"] = $id;
+        }
+        $where[] = "id IN (SELECT homebrew_id FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id IN (" . implode(", ", $marks) . "))";
+        $where[] = $visibleInList();
+        break;
+      case "default":
+        $where[] = $mine ? "(visibility = 'official' OR owner_user_id = :uid)" : "visibility = 'official'";
+        if ($mine) $params[":uid"] = $user["id"];
+        break;
+      default:
+        respond_error(400, "invalid_scope", ["allowed" => ["default", "official", "public", "mine", "lists"]]);
+    }
   }
   $kind = $_GET["kind"] ?? null;
   if ($kind !== null) {
@@ -248,15 +280,55 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
     $where[] = "LOWER(name) LIKE :q ESCAPE '!'";
     $params[":q"] = "%" . strtr(mb_strtolower(mb_substr($q, 0, 80)), ["!" => "!!", "%" => "!%", "_" => "!_"]) . "%";
   }
-  $order = ($_GET["sort"] ?? "") === "new" ? "published_at DESC, name ASC" : "name ASC";
+  $sort = (string)($_GET["sort"] ?? "name");
+  $order = $sort === "new" ? "published_at DESC, name ASC" : "name ASC";
   $limit = max(1, min(1000, (int)($_GET["limit"] ?? 1000)));
   $offset = max(0, (int)($_GET["offset"] ?? 0));
-  $sql = "SELECT * FROM homebrew WHERE " . implode(" AND ", $where) . " ORDER BY {$order} LIMIT {$limit} OFFSET {$offset}";
-  $stmt = $pdo->prepare($sql);
+  // Most used is counted, not stored: sort every match, then take the page.
+  $page = $sort === "popular" ? "" : " LIMIT {$limit} OFFSET {$offset}";
+  $stmt = $pdo->prepare("SELECT * FROM homebrew WHERE " . implode(" AND ", $where) . " ORDER BY {$order}{$page}");
   $stmt->execute($params);
   $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  $uses = content_uses($pdo, "homebrew", $rows);
+  if ($sort === "popular") {
+    usort($rows, fn($a, $b) => ($uses[$b["id"]] <=> $uses[$a["id"]]) ?: strcmp((string)$b["published_at"], (string)$a["published_at"]));
+    $rows = array_slice($rows, $offset, $limit);
+  }
   $authors = content_authors($pdo, $rows);
-  respond(200, ["items" => array_map(fn($row) => homebrew_view($row, $user, $hasValidApiKey, $authors), $rows)]);
+  $inLists = $listsOf === null ? [] : homebrew_lists_holding($pdo, $listsOf, array_column($rows, "id"));
+  respond(200, ["items" => array_map(function ($row) use ($user, $hasValidApiKey, $authors, $uses, $listsOf, $inLists) {
+    $view = homebrew_view($row, $user, $hasValidApiKey, $authors) + ["uses" => $uses[$row["id"]] ?? 0];
+    if ($listsOf !== null) $view["lists"] = $inLists[$row["id"]] ?? [];
+    return $view;
+  }, $rows)]);
+}
+
+/** The user's own lists and the public lists they follow: id => name. */
+function homebrew_user_list_ids(PDO $pdo, array $user): array {
+  $stmt = $pdo->prepare("SELECT id, name FROM " . NPC_LISTS_TABLE . " WHERE owner_user_id = :owner"
+    . " OR (visibility = 'public' AND id IN (SELECT list_id FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :follower))");
+  $stmt->execute([":owner" => $user["id"], ":follower" => $user["id"]]);
+  $out = [];
+  foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) $out[$row["id"]] = $row["name"];
+  return $out;
+}
+
+/** homebrew id => [{ id, name }] of the lists among $lists (id => name) that hold it. */
+function homebrew_lists_holding(PDO $pdo, array $lists, array $homebrewIds): array {
+  if (!$homebrewIds) return [];
+  $marks = [];
+  $params = [];
+  foreach (array_values($homebrewIds) as $i => $id) {
+    $marks[] = ":h{$i}";
+    $params[":h{$i}"] = $id;
+  }
+  $stmt = $pdo->prepare("SELECT list_id, homebrew_id FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE homebrew_id IN (" . implode(", ", $marks) . ") ORDER BY added_at");
+  $stmt->execute($params);
+  $out = [];
+  foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+    if (isset($lists[$row["list_id"]])) $out[$row["homebrew_id"]][] = ["id" => $row["list_id"], "name" => $lists[$row["list_id"]]];
+  }
+  return $out;
 }
 
 function homebrew_create(PDO $pdo, bool $hasValidApiKey): void {
@@ -316,6 +388,7 @@ function handle_homebrew(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     if (!content_can_edit($row, $user, $hasValidApiKey)) respond_error(403, "forbidden");
     if ($method === "PUT") homebrew_update($pdo, $row, $user, $hasValidApiKey);
     $pdo->prepare("DELETE FROM homebrew WHERE id = :id")->execute([":id" => $row["id"]]);
+    npc_lists_forget_homebrew($pdo, $row["id"]);
     respond(200, ["ok" => true]);
   }
 

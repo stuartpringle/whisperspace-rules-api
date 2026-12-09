@@ -17,9 +17,15 @@ declare(strict_types=1);
 //   DELETE /npc-lists/:id/npcs/:npcId   remove it
 //   POST   /npc-lists/:id/npcs           { add?: [ids], remove?: [ids] }  (bulk; up to 500 ids)
 //   GET    /npcs?list=<id>              (npcs.php) the list's NPCs
+// Lists hold homebrew too (gear and feats, homebrew.php), any entry the owner can see:
+//   GET    /npc-lists?homebrew=<id>     whether each of the user's lists holds that entry
+//   PUT    /npc-lists/:id/homebrew/:homebrewId   add it
+//   DELETE /npc-lists/:id/homebrew/:homebrewId   remove it
+//   GET    /homebrew?list=<id>          (homebrew.php) the list's homebrew
 
 const NPC_LISTS_TABLE = "npc_lists";
 const NPC_LIST_ITEMS_TABLE = "npc_list_items";
+const NPC_LIST_HOMEBREW_TABLE = "npc_list_homebrew";
 const NPC_LIST_BULK_MAX = 500;
 const NPC_LIST_NAME_MAX = 80;
 const NPC_LIST_DESCRIPTION_MAX = 500;
@@ -50,6 +56,16 @@ CREATE TABLE IF NOT EXISTS {$q(NPC_LIST_ITEMS_TABLE)} (
 )
 SQL
   );
+  $pdo->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS {$q(NPC_LIST_HOMEBREW_TABLE)} (
+  list_id {$key} NOT NULL,
+  homebrew_id {$key} NOT NULL,
+  added_at {$time} NOT NULL,
+  PRIMARY KEY (list_id, homebrew_id)
+)
+SQL
+  );
+  create_index_if_missing($pdo, NPC_LIST_HOMEBREW_TABLE, "idx_npc_list_homebrew_item", "homebrew_id");
   create_index_if_missing($pdo, NPC_LISTS_TABLE, "idx_npc_lists_owner", "owner_user_id");
   create_index_if_missing($pdo, NPC_LIST_ITEMS_TABLE, "idx_npc_list_items_npc", "npc_id");
 }
@@ -68,29 +84,40 @@ function npc_list_fetch_owned(PDO $pdo, string $listId, string $userId): array {
   return $row;
 }
 
-/** The user's lists, each with how many NPCs it holds (that they can still see). */
-function npc_lists_for_user(PDO $pdo, array $user, ?string $npcId = null): array {
-  $visible = npc_list_visible_sql((bool)($user["is_admin"] ?? false));
+/**
+ * The user's lists, each with how many NPCs and homebrew entries it holds (that they can still
+ * see). $contains = ["npc" => id] or ["homebrew" => id] adds whether each list holds that one.
+ */
+function npc_lists_for_user(PDO $pdo, array $user, ?array $contains = null): array {
+  $isAdmin = (bool)($user["is_admin"] ?? false);
+  $visible = npc_list_visible_sql($isAdmin);
+  $visibleHomebrew = $isAdmin ? "1 = 1" : "(hb.owner_user_id = :uid2 OR hb.visibility IN ('public', 'official'))";
   $sql = "SELECT l.*, (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = l.id AND {$visible}) AS npc_count"
-    // Members others can't see (the owner's private NPCs), so a public list can say so.
-    . ", (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " h JOIN npcs hn ON hn.id = h.npc_id WHERE h.list_id = l.id AND hn.visibility = 'private') AS hidden_count"
+    . ", (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " li JOIN homebrew hb ON hb.id = li.homebrew_id WHERE li.list_id = l.id AND {$visibleHomebrew}) AS homebrew_count"
+    // Members others can't see (the owner's private NPCs and homebrew), so a public list can say so.
+    . ", (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " h JOIN npcs hn ON hn.id = h.npc_id WHERE h.list_id = l.id AND hn.visibility = 'private')"
+    . " + (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " hh JOIN homebrew hhb ON hhb.id = hh.homebrew_id WHERE hh.list_id = l.id AND hhb.visibility = 'private') AS hidden_count"
     . ", (SELECT COUNT(*) FROM " . NPC_LIST_FOLLOWS_TABLE . " f WHERE f.list_id = l.id) AS follower_count";
   // Native prepares (MySQL): each placeholder once, and none unused.
   $params = [":owner" => $user["id"]];
-  if (!($user["is_admin"] ?? false)) $params[":uid"] = $user["id"];
-  if ($npcId !== null) {
-    $sql .= ", (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " c WHERE c.list_id = l.id AND c.npc_id = :npc) AS has_npc";
-    $params[":npc"] = $npcId;
+  if (!$isAdmin) $params += [":uid" => $user["id"], ":uid2" => $user["id"]];
+  if (isset($contains["npc"])) {
+    $sql .= ", (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " c WHERE c.list_id = l.id AND c.npc_id = :npc) AS has_item";
+    $params[":npc"] = $contains["npc"];
+  } elseif (isset($contains["homebrew"])) {
+    $sql .= ", (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " c WHERE c.list_id = l.id AND c.homebrew_id = :homebrew) AS has_item";
+    $params[":homebrew"] = $contains["homebrew"];
   }
   $sql .= " FROM " . NPC_LISTS_TABLE . " l WHERE l.owner_user_id = :owner ORDER BY l.name ASC";
   $stmt = $pdo->prepare($sql);
   $stmt->execute($params);
-  return array_map(function (array $row) use ($npcId) {
+  return array_map(function (array $row) use ($contains) {
     $item = [
       "id" => $row["id"],
       "name" => $row["name"],
       "description" => $row["description"],
       "count" => (int)$row["npc_count"],
+      "homebrewCount" => (int)$row["homebrew_count"],
       "visibility" => $row["visibility"] ?? "private",
       "hiddenCount" => (int)$row["hidden_count"],
       "followers" => (int)$row["follower_count"],
@@ -98,7 +125,7 @@ function npc_lists_for_user(PDO $pdo, array $user, ?string $npcId = null): array
       "createdAt" => $row["created_at"],
       "updatedAt" => $row["updated_at"],
     ];
-    if ($npcId !== null) $item["contains"] = (int)$row["has_npc"] > 0;
+    if ($contains !== null) $item["contains"] = (int)$row["has_item"] > 0;
     return $item;
   }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 }
@@ -135,6 +162,21 @@ function npc_list_bulk_ids($raw): array {
 
 function npc_list_touch(PDO $pdo, string $listId): void {
   $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET updated_at = :now WHERE id = :id")->execute([":now" => gmdate("c"), ":id" => $listId]);
+}
+
+/** Adds a homebrew entry to a list (fine if it's there already). */
+function npc_list_add_homebrew(PDO $pdo, string $listId, string $homebrewId): void {
+  $exists = $pdo->prepare("SELECT 1 FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :list AND homebrew_id = :hb");
+  $exists->execute([":list" => $listId, ":hb" => $homebrewId]);
+  if ($exists->fetchColumn()) return;
+  $pdo->prepare("INSERT INTO " . NPC_LIST_HOMEBREW_TABLE . " (list_id, homebrew_id, added_at) VALUES (:list, :hb, :now)")
+    ->execute([":list" => $listId, ":hb" => $homebrewId, ":now" => gmdate("c")]);
+  npc_list_touch($pdo, $listId);
+}
+
+/** A deleted homebrew entry leaves every list. */
+function npc_lists_forget_homebrew(PDO $pdo, string $homebrewId): void {
+  $pdo->prepare("DELETE FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE homebrew_id = :hb")->execute([":hb" => $homebrewId]);
 }
 
 /** A deleted NPC leaves every list. */
@@ -188,8 +230,8 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
 
   if (count($tail) === 1) {
     if ($method === "GET") {
-      $npc = isset($_GET["npc"]) ? (string)$_GET["npc"] : null;
-      respond(200, ["items" => npc_lists_for_user($pdo, $user, $npc), "following" => npc_lists_followed($pdo, $user)]);
+      $contains = isset($_GET["npc"]) ? ["npc" => (string)$_GET["npc"]] : (isset($_GET["homebrew"]) ? ["homebrew" => (string)$_GET["homebrew"]] : null);
+      respond(200, ["items" => npc_lists_for_user($pdo, $user, $contains), "following" => npc_lists_followed($pdo, $user)]);
     }
     if ($method === "POST") {
       rate_limit(60, 3600, "npc-list-create");
@@ -225,6 +267,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     }
     if ($method === "DELETE") {
       $pdo->prepare("DELETE FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
+      $pdo->prepare("DELETE FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
       npc_list_forget_follows($pdo, $list["id"]);
       $pdo->prepare("DELETE FROM " . NPC_LISTS_TABLE . " WHERE id = :id")->execute([":id" => $list["id"]]);
       respond(200, ["ok" => true]);
@@ -273,6 +316,23 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     if ($method === "DELETE") {
       $pdo->prepare("DELETE FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :list AND npc_id = :npc")
         ->execute([":list" => $list["id"], ":npc" => $npcId]);
+      npc_list_touch($pdo, $list["id"]);
+      npc_list_respond($pdo, 200, $user, $list["id"]);
+    }
+    respond_error(405, "method_not_allowed");
+  }
+
+  if (count($tail) === 4 && $tail[2] === "homebrew") {
+    $homebrewId = (string)$tail[3];
+    if ($method === "PUT") {
+      $row = homebrew_fetch_row($pdo, $homebrewId);
+      if (!$row || !content_can_view($row, $user, false)) respond_error(404, "not_found");
+      npc_list_add_homebrew($pdo, $list["id"], $row["id"]);
+      npc_list_respond($pdo, 200, $user, $list["id"]);
+    }
+    if ($method === "DELETE") {
+      $pdo->prepare("DELETE FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :list AND homebrew_id = :hb")
+        ->execute([":list" => $list["id"], ":hb" => $homebrewId]);
       npc_list_touch($pdo, $list["id"]);
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }
