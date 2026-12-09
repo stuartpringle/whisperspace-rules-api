@@ -495,6 +495,7 @@ A user's own groupings of NPCs, e.g. one per campaign (`public/character-api/npc
 - `GET /character-api/npc-lists[?npc=<id>]` → `{ items: [{ id, name, description, count, createdAt, updatedAt, contains? }] }` (with `npc`, `contains` says whether each list holds it).
 - `POST /character-api/npc-lists { name, description? }` → `201 { list }`; `PUT /character-api/npc-lists/:id { name?, description? }` → `{ list }`; `DELETE /character-api/npc-lists/:id`.
 - `PUT|DELETE /character-api/npc-lists/:id/npcs/:npcId` → `{ list }` (add is idempotent).
+- Lists hold homebrew too (2026-12-09, table `npc_list_homebrew`): `PUT|DELETE /character-api/npc-lists/:id/homebrew/:homebrewId` → `{ list }` (any entry the owner can see); `GET /npc-lists?homebrew=<id>` sets `contains`; lists carry `homebrewCount`, and `hiddenCount` counts private NPCs and homebrew. `GET /homebrew?list=<id>` reads a list's entries (others: shared ones only); `GET /homebrew?scope=lists` = entries in your own and followed lists, each with `lists: [{ id, name }]`. Public lists with only homebrew are browsable; deleting an entry removes it from every list.
 - `POST /character-api/npc-lists/:id/npcs { add?: [ids], remove?: [ids] }` → `{ list, added, removed, skipped }` (bulk, up to 500 ids each; NPCs the user can't see are `skipped`).
 - `GET /character-api/npcs?list=<id>` → the list's NPCs (same item shape as the other scopes).
 - AI stat blocks: `listId` in a `POST /npcs/generate` input puts the saved drafts in that list (checked when queued and again when saved; a full list just doesn't get them).
@@ -517,12 +518,14 @@ Homebrew gear (`homebrew.php`, 2026-12-09; access rules shared with NPCs in `con
 - `kind`: `weapon` | `armour` | `item` | `cyberware` | `narcotic` | `rig` | `software` | `feat` (feat: name, category, requirement, description, gameplayEffects — the rules' feat table plus effects). `entry` fields per kind are the gear data's (e.g. weapon: name, skillId, useDC, damage, range, ammo, bulk, cost, req, damageType, keywords, gameplayEffects); unknown fields, wrong types, negatives, text > 2000 or names > 80 → `400 validation_failed` with every problem. Blank text is dropped.
 - `POST /character-api/homebrew[?visibility=]` `{ kind, entry, description? }` (session + CSRF, 120 writes/hour, 500 per user → `409 homebrew_limit`); `GET|PUT|DELETE /character-api/homebrew/:id` (owner, or admin; official only by admins); `POST /character-api/homebrew/:id/copy` → a private copy for the caller with `sourceId`. Public needs a display name (`409 display_name_required`); others' private entries are `404`.
 
+Usage counts (2026-12-09): homebrew items and NPC summaries carry `uses`, the number of other people who copied the entry or put it in one of their lists (`content_uses` in `content.php`); `GET /homebrew?sort=popular` orders by it.
+
 Moderation (`moderation.php`, 2026-12-09): sharing is immediate; anyone signed in reports a shared entry, admins act on it.
 - `POST /character-api/reports` `{ type: npc|homebrew|list, id, reason: offensive|spam|broken|stolen|other, note? }` (session + CSRF, 30/day) → `201` (`200` when it updates your open report on that entry). Only public entries (others → `404`), not your own (`400 own_content`).
 - `GET /character-api/admin/reports[?status=open|closed&limit=&offset=]` (admin) → `{ items: [{ type, id, target: { name, visibility, hidden, hiddenAt, author, updatedAt, kind? | tier?, npcType? | description? } | null, reports: [{ id, reason, note, reporter, createdAt, resolvedAt, resolution }] }], openCount }`; one item per entry, newest activity first; reporters by display name only.
 - `POST /character-api/admin/reports/resolve` (admin) `{ type, id, action }`: `hide` (private + `hidden_at`; the owner keeps it but sharing it again → `403 hidden_by_moderator`, see `content_require_shareable`), `restore` (public again), `promote` (official; not lists), `dismiss`. Closes every open report on the entry (`resolution` hidden | restored | promoted | dismissed); works on unreported entries too. NPCs, homebrew and your lists carry `hidden` for their owner.
 
-Tests: `npm run test:community`, `npm run test:homebrew`, `npm run test:moderation` (all run by the publish checks).
+Tests: `npm run test:community`, `npm run test:homebrew`, `npm run test:moderation`, `npm run test:list-homebrew` (all run by the publish checks).
 
 #### Integrations (The Transcribinator)
 
