@@ -191,13 +191,17 @@ async function writeStats(job) {
   const input = sdk.sanitizeNpcGenerateInput(job.input);
   const gear = await sdk.loadNpcGearData(readRules);
   const tables = sdk.extractNpcRuleTables(await readRules(sdk.NPC_RULES_CHAPTER_ASSET));
-  // Keywords, damage types and the setting chapter help the model reuse the game's own rules;
+  // Keywords, damage types, conditions, actions, feats, cyberware, hacking and the setting chapter help the model reuse the game's own rules;
   // a missing chapter only leaves that part out.
   const optional = (file) => readRules(file).catch(() => null);
-  const [gearChapter, combatChapter, worldChapter] = await Promise.all([
+  const [gearChapter, combatChapter, worldChapter, conditionsChapter, featsChapter, hackingChapter, cyberware] = await Promise.all([
     optional(sdk.NPC_GEAR_CHAPTER_ASSET),
     optional(sdk.NPC_COMBAT_CHAPTER_ASSET),
     optional(sdk.NPC_WORLD_CHAPTER_ASSET),
+    optional(sdk.NPC_CONDITIONS_CHAPTER_ASSET),
+    optional(sdk.NPC_FEATS_CHAPTER_ASSET),
+    optional(sdk.NPC_HACKING_CHAPTER_ASSET),
+    optional(sdk.NPC_CYBERWARE_ASSET),
   ]);
   const prompt = sdk.buildNpcGeneratePrompt(input, {
     tables,
@@ -205,6 +209,7 @@ async function writeStats(job) {
     setting: job.setting || undefined,
     gearRules: gearChapter && combatChapter ? sdk.extractNpcGearRules(gearChapter, combatChapter) : undefined,
     world: worldChapter ? sdk.rulesChapterText(worldChapter) : undefined,
+    reference: sdk.extractNpcRulesReference({ conditionsChapter, combatChapter, featsChapter, hackingChapter, cyberware }),
   });
   const dir = mkdtempSync(join(tmpdir(), "ws-npc-gen-"));
   try {
