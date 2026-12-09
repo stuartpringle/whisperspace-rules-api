@@ -241,7 +241,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     $pdo->beginTransaction();
     foreach ($add as $npcId) {
       $row = npc_fetch_row($pdo, $npcId);
-      if (!$row || !npc_can_view($row, $user, false)) {
+      if (!$row || !content_can_view($row, $user, false)) {
         $skipped[] = $npcId;
         continue;
       }
@@ -264,7 +264,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     $npcId = (string)$tail[3];
     if ($method === "PUT") {
       $row = npc_fetch_row($pdo, $npcId);
-      if (!$row || !npc_can_view($row, $user, false)) respond_error(404, "not_found");
+      if (!$row || !content_can_view($row, $user, false)) respond_error(404, "not_found");
       npc_list_add($pdo, $list["id"], $row["id"]);
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }

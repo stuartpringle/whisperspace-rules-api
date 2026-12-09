@@ -426,6 +426,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_integration_tokens_table($pdo);
   ensure_npc_list_tables($pdo);
   ensure_community_schema($pdo);
+  ensure_homebrew_table($pdo);
 }
 
 function column_exists(PDO $pdo, string $table, string $column): bool {
@@ -2166,6 +2167,7 @@ if (count($tail) === 0) {
 require_once __DIR__ . "/npcs.php";
 require_once __DIR__ . "/npc-lists.php";
 require_once __DIR__ . "/community.php";
+require_once __DIR__ . "/homebrew.php";
 require_once __DIR__ . "/integrations.php";
 
 if ($tail[0] === "npc-media") {
@@ -2220,6 +2222,9 @@ if ($tail[0] === "account") {
 }
 if ($tail[0] === "community") {
   handle_community($pdo, $tail);
+}
+if ($tail[0] === "homebrew") {
+  handle_homebrew($pdo, $tail, $hasValidApiKey);
 }
 if ($tail[0] === "integration-tokens") {
   handle_integration_tokens($pdo, $tail);

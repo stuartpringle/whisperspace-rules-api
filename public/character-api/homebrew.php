@@ -1,0 +1,324 @@
+<?php
+
+declare(strict_types=1);
+
+// Homebrew gear: weapons, armour, items, cyberware, narcotics and hacking gear players and GMs make.
+// Each entry is a template in the same shape as the rules API's gear data (weapons.json etc.), so
+// clients show and use it exactly like official gear; adding one to a character copies it in.
+// Access follows content.php (private / public / official); sharing needs a display name.
+//
+//   GET    /homebrew?scope=mine|public|official|default&kind=&q=&sort=new|name&limit=&offset=
+//   POST   /homebrew                  { kind, entry, description? } (?visibility=)
+//   GET    /homebrew/:id
+//   PUT    /homebrew/:id              { kind, entry, description?, visibility? }
+//   DELETE /homebrew/:id
+//   POST   /homebrew/:id/copy         a private copy for the caller
+
+require_once __DIR__ . "/content.php";
+
+const HOMEBREW_TABLE = "homebrew";
+const HOMEBREW_MAX_PER_USER = 500;
+const HOMEBREW_TEXT_MAX = 2000;
+const HOMEBREW_NAME_MAX = 80;
+const HOMEBREW_NUMBER_MAX = 10000000;
+
+/** Fields of each kind: field => "string" | "number" | "strings". Every kind has a name. */
+const HOMEBREW_KINDS = [
+  "weapon" => [
+    "skillId" => "string", "useDC" => "number", "damage" => "number", "range" => "string", "ammo" => "number",
+    "bulk" => "number", "cost" => "number", "req" => "string", "damageType" => "string", "keywords" => "strings",
+    "gameplayEffects" => "strings",
+  ],
+  "armour" => [
+    "protection" => "number", "durability" => "number", "bulk" => "number", "cost" => "number", "req" => "string",
+    "special" => "string", "keywords" => "strings", "gameplayEffects" => "strings",
+  ],
+  "item" => ["effect" => "string", "uses" => "string", "bulk" => "number", "cost" => "number", "gameplayEffects" => "strings"],
+  "cyberware" => [
+    "tier" => "number", "effect" => "string", "installationDifficulty" => "number", "requirements" => "string",
+    "physicalImpact" => "string", "bulk" => "number", "cost" => "number", "gameplayEffects" => "strings",
+  ],
+  "narcotic" => [
+    "effect" => "string", "uses" => "number", "addictionScore" => "number", "legality" => "string", "bulk" => "number",
+    "cost" => "number", "gameplayEffects" => "strings",
+  ],
+  "rig" => ["systemTierAccess" => "number", "maxSoftwareTier" => "number", "bulk" => "number", "cost" => "number"],
+  "software" => ["tier" => "number", "notes" => "string", "cost" => "number"],
+];
+
+function ensure_homebrew_table(PDO $pdo): void {
+  $mysql = is_mysql_driver(db_driver());
+  $key = $mysql ? "VARCHAR(36)" : "TEXT";
+  $short = $mysql ? "VARCHAR(16)" : "TEXT";
+  $time = $mysql ? "VARCHAR(40)" : "TEXT";
+  $name = $mysql ? "VARCHAR(" . HOMEBREW_NAME_MAX . ")" : "TEXT";
+  $data = $mysql ? "MEDIUMTEXT" : "TEXT";
+  $pdo->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS homebrew (
+  id {$key} PRIMARY KEY,
+  owner_user_id {$key} NULL,
+  visibility {$short} NOT NULL DEFAULT 'private',
+  kind {$short} NOT NULL,
+  name {$name} NOT NULL,
+  source_id {$key} NULL,
+  data {$data} NOT NULL,
+  created_at {$time} NOT NULL,
+  updated_at {$time} NOT NULL,
+  published_at {$time} NULL
+)
+SQL
+  );
+  create_index_if_missing($pdo, HOMEBREW_TABLE, "idx_homebrew_owner", "owner_user_id");
+  create_index_if_missing($pdo, HOMEBREW_TABLE, "idx_homebrew_visibility", "visibility, kind");
+}
+
+// ---- validation -------------------------------------------------------------------
+
+/** The cleaned { kind, entry, description } from a request body, or a 400 listing every problem. */
+function homebrew_clean_body(array $body): array {
+  $errors = [];
+  $kind = $body["kind"] ?? null;
+  if (!is_string($kind) || !isset(HOMEBREW_KINDS[$kind])) {
+    respond_error(400, "validation_failed", ["kind must be one of " . implode(", ", array_keys(HOMEBREW_KINDS))]);
+  }
+  $entry = $body["entry"] ?? null;
+  if (!is_array($entry) || ($entry !== [] && array_is_list($entry))) respond_error(400, "validation_failed", ["entry must be an object"]);
+
+  $fields = ["name" => "string"] + HOMEBREW_KINDS[$kind];
+  $clean = [];
+  foreach ($entry as $field => $value) {
+    if ($field === "id") continue; // clients may echo the id they show; the row id is the id
+    $type = $fields[$field] ?? null;
+    if ($type === null) {
+      $errors[] = "entry.{$field} is not a {$kind} field";
+      continue;
+    }
+    if ($value === null) continue;
+    if ($type === "string") {
+      if (!is_string($value)) $errors[] = "entry.{$field} must be text";
+      elseif (mb_strlen($value) > HOMEBREW_TEXT_MAX) $errors[] = "entry.{$field} is too long (max " . HOMEBREW_TEXT_MAX . ")";
+      elseif (trim($value) !== "") $clean[$field] = trim($value);
+    } elseif ($type === "number") {
+      if (!is_int($value) && !is_float($value)) $errors[] = "entry.{$field} must be a number";
+      elseif (!is_finite((float)$value) || $value < 0 || $value > HOMEBREW_NUMBER_MAX) $errors[] = "entry.{$field} must be between 0 and " . HOMEBREW_NUMBER_MAX;
+      else $clean[$field] = $value;
+    } else {
+      if (!is_array($value) || !array_is_list($value) || count($value) > 30) {
+        $errors[] = "entry.{$field} must be a list of at most 30";
+        continue;
+      }
+      $list = [];
+      foreach ($value as $item) {
+        if (!is_string($item) || mb_strlen($item) > 200) $errors[] = "entry.{$field} items must be text of at most 200 characters";
+        elseif (trim($item) !== "") $list[] = trim($item);
+      }
+      if ($list) $clean[$field] = $list;
+    }
+  }
+  $name = $clean["name"] ?? "";
+  if ($name === "") $errors[] = "entry.name must not be empty";
+  elseif (mb_strlen($name) > HOMEBREW_NAME_MAX) $errors[] = "entry.name is too long (max " . HOMEBREW_NAME_MAX . ")";
+
+  $description = $body["description"] ?? null;
+  if ($description !== null && (!is_string($description) || mb_strlen($description) > HOMEBREW_TEXT_MAX)) {
+    $errors[] = "description must be text of at most " . HOMEBREW_TEXT_MAX . " characters";
+  }
+  if ($errors) respond_error(400, "validation_failed", $errors);
+  $out = ["kind" => $kind, "entry" => $clean];
+  if (is_string($description) && trim($description) !== "") $out["description"] = trim($description);
+  return $out;
+}
+
+// ---- storage -------------------------------------------------------------------------
+
+function homebrew_fetch_row(PDO $pdo, string $id): ?array {
+  $stmt = $pdo->prepare("SELECT * FROM homebrew WHERE id = :id");
+  $stmt->execute([":id" => $id]);
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  return $row ?: null;
+}
+
+/** A row as the API shows it: the record plus what the viewer may do with it. */
+function homebrew_view(array $row, ?array $user, bool $hasValidApiKey, array $authors): array {
+  $data = json_decode($row["data"] ?? "", true);
+  $data = is_array($data) ? $data : [];
+  $entry = is_array($data["entry"] ?? null) ? $data["entry"] : [];
+  return [
+    "id" => $row["id"],
+    "kind" => $row["kind"],
+    "name" => $row["name"],
+    "entry" => (object)$entry,
+    "description" => $data["description"] ?? null,
+    "createdAt" => $row["created_at"],
+    "updatedAt" => $row["updated_at"],
+    "publishedAt" => $row["published_at"] ?? null,
+    "sourceId" => $row["source_id"] ?? null,
+  ] + content_meta($row, $user, $hasValidApiKey, $authors);
+}
+
+function homebrew_respond(PDO $pdo, int $code, array $row, ?array $user, bool $hasValidApiKey): void {
+  respond($code, ["item" => homebrew_view($row, $user, $hasValidApiKey, content_authors($pdo, [$row]))]);
+}
+
+/** Inserts (with owner/source) or updates a row from a cleaned body; returns the stored row. */
+function homebrew_write(PDO $pdo, string $id, array $clean, string $visibility, ?array $insert, ?array $previous = null): array {
+  $now = gmdate("c");
+  $data = json_encode(
+    ["entry" => (object)$clean["entry"]] + (isset($clean["description"]) ? ["description" => $clean["description"]] : []),
+    JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+  );
+  // First made public (or official): the "newest" order of the community pages.
+  $published = $previous["published_at"] ?? null;
+  if ($visibility !== "private" && $published === null) $published = $now;
+  $params = [
+    ":id" => $id,
+    ":visibility" => $visibility,
+    ":kind" => $clean["kind"],
+    ":name" => $clean["entry"]["name"],
+    ":data" => $data,
+    ":updated_at" => $now,
+    ":published_at" => $published,
+  ];
+  if ($insert !== null) {
+    $stmt = $pdo->prepare(<<<'SQL'
+INSERT INTO homebrew (id, owner_user_id, visibility, kind, name, source_id, data, created_at, updated_at, published_at)
+VALUES (:id, :owner, :visibility, :kind, :name, :source, :data, :created_at, :updated_at, :published_at)
+SQL
+    );
+    $params[":owner"] = $insert["owner_user_id"];
+    $params[":source"] = $insert["source_id"] ?? null;
+    $params[":created_at"] = $now;
+  } else {
+    $stmt = $pdo->prepare(<<<'SQL'
+UPDATE homebrew SET visibility = :visibility, kind = :kind, name = :name, data = :data, updated_at = :updated_at, published_at = :published_at
+WHERE id = :id
+SQL
+    );
+  }
+  $stmt->execute($params);
+  return homebrew_fetch_row($pdo, $id);
+}
+
+function homebrew_require_room(PDO $pdo, ?array $user): void {
+  if (!isset($user["id"])) return; // admin through the API key
+  $stmt = $pdo->prepare("SELECT COUNT(*) FROM homebrew WHERE owner_user_id = :uid");
+  $stmt->execute([":uid" => $user["id"]]);
+  if ((int)$stmt->fetchColumn() >= HOMEBREW_MAX_PER_USER) {
+    respond_error(409, "homebrew_limit", ["message" => "You have " . HOMEBREW_MAX_PER_USER . " homebrew entries; delete some to make more."]);
+  }
+}
+
+// ---- routes ----------------------------------------------------------------------------
+
+function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
+  $scope = strtolower((string)($_GET["scope"] ?? "default"));
+  $where = [];
+  $params = [];
+  $mine = isset($user["id"]);
+  switch ($scope) {
+    case "official":
+      $where[] = "visibility = 'official'";
+      break;
+    case "public":
+      $where[] = "visibility = 'public'";
+      break;
+    case "mine":
+      if (!$mine) respond_error(401, "unauthenticated");
+      $where[] = "owner_user_id = :uid";
+      $params[":uid"] = $user["id"];
+      break;
+    case "default":
+      $where[] = $mine ? "(visibility = 'official' OR owner_user_id = :uid)" : "visibility = 'official'";
+      if ($mine) $params[":uid"] = $user["id"];
+      break;
+    default:
+      respond_error(400, "invalid_scope", ["allowed" => ["default", "official", "public", "mine"]]);
+  }
+  $kind = $_GET["kind"] ?? null;
+  if ($kind !== null) {
+    if (!is_string($kind) || !isset(HOMEBREW_KINDS[$kind])) respond_error(400, "invalid_kind", ["allowed" => array_keys(HOMEBREW_KINDS)]);
+    $where[] = "kind = :kind";
+    $params[":kind"] = $kind;
+  }
+  $q = trim((string)($_GET["q"] ?? ""));
+  if ($q !== "") {
+    $where[] = "LOWER(name) LIKE :q ESCAPE '!'";
+    $params[":q"] = "%" . strtr(mb_strtolower(mb_substr($q, 0, 80)), ["!" => "!!", "%" => "!%", "_" => "!_"]) . "%";
+  }
+  $order = ($_GET["sort"] ?? "") === "new" ? "published_at DESC, name ASC" : "name ASC";
+  $limit = max(1, min(1000, (int)($_GET["limit"] ?? 1000)));
+  $offset = max(0, (int)($_GET["offset"] ?? 0));
+  $sql = "SELECT * FROM homebrew WHERE " . implode(" AND ", $where) . " ORDER BY {$order} LIMIT {$limit} OFFSET {$offset}";
+  $stmt = $pdo->prepare($sql);
+  $stmt->execute($params);
+  $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  $authors = content_authors($pdo, $rows);
+  respond(200, ["items" => array_map(fn($row) => homebrew_view($row, $user, $hasValidApiKey, $authors), $rows)]);
+}
+
+function homebrew_create(PDO $pdo, bool $hasValidApiKey): void {
+  require_csrf_unless_api_key($hasValidApiKey);
+  $user = content_require_actor($pdo, $hasValidApiKey);
+  $body = parse_body();
+  $visibility = content_requested_visibility($body, "private");
+  require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "gear");
+  if ($visibility === "public") require_display_name($user);
+  $clean = homebrew_clean_body($body);
+  rate_limit(120, 3600, "homebrew-write");
+  homebrew_require_room($pdo, $user);
+  $row = homebrew_write($pdo, uuid4(), $clean, $visibility, ["owner_user_id" => $user["id"] ?? null]);
+  homebrew_respond($pdo, 201, $row, $user, $hasValidApiKey);
+}
+
+function homebrew_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): void {
+  $body = parse_body();
+  $visibility = content_requested_visibility($body, $row["visibility"]);
+  require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "gear");
+  if ($visibility === "public" && $row["visibility"] !== "public") require_display_name($user);
+  $clean = homebrew_clean_body($body);
+  rate_limit(120, 3600, "homebrew-write");
+  homebrew_respond($pdo, 200, homebrew_write($pdo, $row["id"], $clean, $visibility, null, $row), $user, $hasValidApiKey);
+}
+
+function homebrew_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
+  require_csrf();
+  $user = require_auth($pdo);
+  homebrew_require_room($pdo, $user);
+  $data = json_decode($source["data"] ?? "", true);
+  $clean = ["kind" => $source["kind"], "entry" => is_array($data["entry"] ?? null) ? $data["entry"] : ["name" => $source["name"]]];
+  if (isset($data["description"])) $clean["description"] = $data["description"];
+  $row = homebrew_write($pdo, uuid4(), $clean, "private", ["owner_user_id" => $user["id"], "source_id" => $source["id"]]);
+  homebrew_respond($pdo, 201, $row, $user, $hasValidApiKey);
+}
+
+function handle_homebrew(PDO $pdo, array $tail, bool $hasValidApiKey): void {
+  $method = $_SERVER["REQUEST_METHOD"];
+  $user = current_user($pdo);
+
+  if (count($tail) === 1) {
+    if ($method === "GET") homebrew_list($pdo, $user, $hasValidApiKey);
+    if ($method === "POST") homebrew_create($pdo, $hasValidApiKey);
+    respond_error(405, "method_not_allowed");
+  }
+
+  $row = homebrew_fetch_row($pdo, (string)$tail[1]);
+  // Someone else's private entries are indistinguishable from missing ones.
+  if (!$row || !content_can_view($row, $user, $hasValidApiKey)) respond_error(404, "not_found");
+
+  if (count($tail) === 2) {
+    if ($method === "GET") homebrew_respond($pdo, 200, $row, $user, $hasValidApiKey);
+    if (!in_array($method, ["PUT", "DELETE"], true)) respond_error(405, "method_not_allowed");
+    require_csrf_unless_api_key($hasValidApiKey);
+    if (!content_can_edit($row, $user, $hasValidApiKey)) respond_error(403, "forbidden");
+    if ($method === "PUT") homebrew_update($pdo, $row, $user, $hasValidApiKey);
+    $pdo->prepare("DELETE FROM homebrew WHERE id = :id")->execute([":id" => $row["id"]]);
+    respond(200, ["ok" => true]);
+  }
+
+  if (count($tail) === 3 && $tail[2] === "copy") {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    homebrew_copy($pdo, $row, $hasValidApiKey);
+  }
+
+  respond_error(404, "not_found");
+}

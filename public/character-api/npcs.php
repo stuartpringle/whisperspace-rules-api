@@ -14,10 +14,10 @@ declare(strict_types=1);
 // Image files are content-addressed and shared between copies; a file is
 // removed only once no NPC references it.
 
+require_once __DIR__ . "/content.php";
 require_once __DIR__ . "/npc-image-jobs.php";
 require_once __DIR__ . "/npc-generate-jobs.php";
 
-const NPC_VISIBILITIES = ["private", "public", "official"];
 // Below php-fpm post_max_size (8M), which would otherwise drop the body silently.
 const NPC_IMAGE_MAX_BYTES = 7 * 1024 * 1024;
 const NPC_IMAGE_MAX_PIXELS = 16 * 1024 * 1024;
@@ -78,59 +78,8 @@ function validate_npc_record(array $record): array {
   return $errors;
 }
 
-function npc_requested_visibility(array &$body, ?string $fallback): ?string {
-  $value = $_GET["visibility"] ?? ($body["visibility"] ?? $fallback);
-  unset($body["visibility"]);
-  if (!is_string($value)) return $fallback;
-  $value = strtolower(trim($value));
-  if (!in_array($value, NPC_VISIBILITIES, true)) {
-    respond_error(400, "invalid_visibility", ["allowed" => NPC_VISIBILITIES]);
-  }
-  return $value;
-}
-
-function require_npc_visibility_allowed(string $visibility, ?array $user, bool $hasValidApiKey): void {
-  if ($visibility === "official" && !$hasValidApiKey && !($user["is_admin"] ?? false)) {
-    respond_error(403, "admin_required", ["message" => "Only admins can publish official NPCs."]);
-  }
-}
-
-// ---- access -------------------------------------------------------------------
-
-function npc_owned_by(array $row, ?array $user): bool {
-  return $user !== null && isset($user["id"]) && ($row["owner_user_id"] ?? null) === $user["id"];
-}
-
-function npc_is_admin(?array $user, bool $hasValidApiKey): bool {
-  return $hasValidApiKey || (bool)($user["is_admin"] ?? false);
-}
-
-function npc_can_view(array $row, ?array $user, bool $hasValidApiKey): bool {
-  if (in_array($row["visibility"], ["public", "official"], true)) return true;
-  return npc_owned_by($row, $user) || npc_is_admin($user, $hasValidApiKey);
-}
-
-function npc_can_edit(array $row, ?array $user, bool $hasValidApiKey): bool {
-  if (npc_is_admin($user, $hasValidApiKey)) return true;
-  return $row["visibility"] !== "official" && npc_owned_by($row, $user);
-}
-
-/** Display names of the owners of public (community) NPCs among $rows: owner id => name. */
-function npc_authors(PDO $pdo, array $rows): array {
-  $ids = [];
-  foreach ($rows as $row) if (($row["visibility"] ?? "") === "public") $ids[] = $row["owner_user_id"] ?? null;
-  return user_display_names($pdo, $ids);
-}
-
 function npc_meta(array $row, ?array $user, bool $hasValidApiKey, array $authors = []): array {
-  return [
-    "visibility" => $row["visibility"],
-    // Community NPCs are credited to their owner's display name (never an email).
-    "author" => ($row["visibility"] ?? "") === "public" ? ($authors[$row["owner_user_id"] ?? ""] ?? null) : null,
-    "owned" => npc_owned_by($row, $user),
-    "editable" => npc_can_edit($row, $user, $hasValidApiKey),
-    "sourceNpcId" => $row["source_npc_id"] ?? null,
-  ];
+  return content_meta($row, $user, $hasValidApiKey, $authors) + ["sourceNpcId" => $row["source_npc_id"] ?? null];
 }
 
 function npc_decode(array $row): array {
@@ -158,7 +107,7 @@ function npc_fetch_row(PDO $pdo, string $id): ?array {
 }
 
 function npc_respond(PDO $pdo, int $code, array $row, ?array $user, bool $hasValidApiKey): void {
-  respond($code, ["record" => npc_decode($row), "meta" => npc_meta($row, $user, $hasValidApiKey, npc_authors($pdo, [$row]))]);
+  respond($code, ["record" => npc_decode($row), "meta" => npc_meta($row, $user, $hasValidApiKey, content_authors($pdo, [$row]))]);
 }
 
 function npc_write(PDO $pdo, array $record, array $columns, bool $insert): array {
@@ -443,7 +392,7 @@ function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
       $params[":uid"] = $user["id"];
       break;
     case "all":
-      if (!npc_is_admin($user, $hasValidApiKey)) respond_error(403, "admin_required");
+      if (!content_is_admin($user, $hasValidApiKey)) respond_error(403, "admin_required");
       break;
     case "default":
       $where[] = $mine ? "(visibility = 'official' OR owner_user_id = :uid)" : "visibility = 'official'";
@@ -459,7 +408,7 @@ function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
 }
 
 function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasValidApiKey): void {
-  $authors = npc_authors($pdo, $rows);
+  $authors = content_authors($pdo, $rows);
   $items = [];
   foreach ($rows as $row) {
     $record = npc_decode($row);
@@ -480,10 +429,10 @@ function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasVal
 
 function npc_create(PDO $pdo, bool $hasValidApiKey): void {
   require_csrf_unless_api_key($hasValidApiKey);
-  $user = npc_require_actor($pdo, $hasValidApiKey);
+  $user = content_require_actor($pdo, $hasValidApiKey);
   $body = parse_body();
-  $visibility = npc_requested_visibility($body, "private");
-  require_npc_visibility_allowed($visibility, $user, $hasValidApiKey);
+  $visibility = content_requested_visibility($body, "private");
+  require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "NPCs");
   if ($visibility === "public") require_display_name($user);
   $now = gmdate("c");
   $body["id"] = is_string($body["id"] ?? null) && $body["id"] !== "" ? $body["id"] : uuid4();
@@ -504,8 +453,8 @@ function npc_create(PDO $pdo, bool $hasValidApiKey): void {
 function npc_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): void {
   $body = parse_body();
   if (($body["id"] ?? $row["id"]) !== $row["id"]) respond_error(400, "id_mismatch");
-  $visibility = npc_requested_visibility($body, $row["visibility"]);
-  require_npc_visibility_allowed($visibility, $user, $hasValidApiKey);
+  $visibility = content_requested_visibility($body, $row["visibility"]);
+  require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "NPCs");
   if ($visibility === "public" && $row["visibility"] !== "public") require_display_name($user);
 
   $ifUnmod = get_if_unmodified_since();
@@ -569,18 +518,6 @@ function npc_set_image(PDO $pdo, array $row, string $kind, ?string $bytes, ?arra
   npc_respond($pdo, 200, npc_apply_image($pdo, $row, $kind, $bytes, $frame), $user, $hasValidApiKey);
 }
 
-function require_csrf_unless_api_key(bool $hasValidApiKey): void {
-  if (!$hasValidApiKey) require_csrf();
-}
-
-/** The acting user: a signed-in session, or an admin acting through the API key. */
-function npc_require_actor(PDO $pdo, bool $hasValidApiKey): array {
-  $user = current_user($pdo);
-  if ($user) return $user;
-  if ($hasValidApiKey) return ["id" => null, "is_admin" => true];
-  respond_error(401, "unauthenticated");
-}
-
 function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
   $method = $_SERVER["REQUEST_METHOD"];
   $user = current_user($pdo);
@@ -597,7 +534,7 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
   }
 
   $row = npc_fetch_row($pdo, (string)$tail[1]);
-  if (!$row || !npc_can_view($row, $user, $hasValidApiKey)) {
+  if (!$row || !content_can_view($row, $user, $hasValidApiKey)) {
     // Private NPCs of other users are indistinguishable from missing ones.
     respond_error(404, "not_found");
   }
@@ -607,7 +544,7 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     if ($method === "GET") npc_respond($pdo, 200, $row, $user, $hasValidApiKey);
     if (!in_array($method, ["PUT", "DELETE"], true)) respond_error(405, "method_not_allowed");
     require_csrf_unless_api_key($hasValidApiKey);
-    if (!npc_can_edit($row, $user, $hasValidApiKey)) respond_error(403, "forbidden");
+    if (!content_can_edit($row, $user, $hasValidApiKey)) respond_error(403, "forbidden");
     if ($method === "PUT") npc_update($pdo, $row, $user, $hasValidApiKey);
     $files = npc_image_files(npc_decode($row));
     $pdo->prepare("DELETE FROM npcs WHERE id = :id")->execute([":id" => $row["id"]]);
@@ -642,7 +579,7 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
   if ($action === "images" && count($tail) === 4 && array_key_exists($tail[3], NPC_IMAGE_KINDS)) {
     if (!in_array($method, ["POST", "DELETE"], true)) respond_error(405, "method_not_allowed");
     require_csrf_unless_api_key($hasValidApiKey);
-    if (!npc_can_edit($row, $user, $hasValidApiKey)) respond_error(403, "forbidden");
+    if (!content_can_edit($row, $user, $hasValidApiKey)) respond_error(403, "forbidden");
     if ($method === "POST") rate_limit(30, 3600, "npc-image-upload");
     npc_set_image($pdo, $row, $tail[3], $method === "POST" ? read_upload_body() : null, $user, $hasValidApiKey);
   }

@@ -1,0 +1,105 @@
+#!/usr/bin/env node
+// Homebrew gear API regression test: per-kind validation (catalog shape, unknown fields refused),
+// private by default, sharing needs a display name, community browsing with authors (never emails),
+// only owners edit, copies are private, official is admin-only.
+import assert from "node:assert/strict";
+import { startCharacterApi } from "./lib/character-api-test.mjs";
+
+const { Client, signup, makeAdmin, finish } = startCharacterApi("homebrew");
+
+const blaster = {
+  kind: "weapon",
+  entry: { name: "  Ion Blaster ", skillId: "weapons_medium", useDC: 8, damage: 4, range: "Med", ammo: 6, bulk: 2, cost: 2400, damageType: "Energy", keywords: ["Stun (1)", " ", "Two-Handed"], req: "" },
+  description: "Riot police sidearm.",
+};
+
+async function run() {
+  const anon = new Client();
+  const gm = await signup("gm@example.com");
+  const fan = await signup("fan@example.com");
+  const admin = await signup("admin@example.com");
+  makeAdmin(admin.id);
+
+  // Validation: kind, entry shape, field types and bounds; text is trimmed, blanks dropped.
+  const bad = [
+    { kind: "starship", entry: { name: "X" } },
+    { kind: "weapon", entry: ["Pistol"] },
+    { kind: "weapon", entry: { name: "  " } },
+    { kind: "weapon", entry: { name: "Gun", damage: "lots" } },
+    { kind: "weapon", entry: { name: "Gun", damage: -1 } },
+    { kind: "weapon", entry: { name: "Gun", protection: 3 } },
+    { kind: "armour", entry: { name: "Plate", keywords: "Flimsy" } },
+    { kind: "item", entry: { name: "x".repeat(81) } },
+    { kind: "item", entry: { name: "Kit" }, description: 7 },
+  ];
+  for (const body of bad) {
+    const res = await gm.client.req("POST", "/homebrew", { json: body });
+    assert.equal(res.status, 400, `rejects ${JSON.stringify(body).slice(0, 80)}`);
+    assert.equal(res.data.error, "validation_failed");
+  }
+  assert.equal((await anon.req("POST", "/homebrew", { json: blaster })).status, 403, "guests: no session, no CSRF token");
+
+  const made = await gm.client.req("POST", "/homebrew", { json: blaster });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const item = made.data.item;
+  assert.deepEqual([item.kind, item.name, item.visibility, item.owned, item.editable, item.author], ["weapon", "Ion Blaster", "private", true, true, null]);
+  assert.deepEqual(item.entry.keywords, ["Stun (1)", "Two-Handed"]);
+  assert.equal(item.entry.req, undefined, "blank text dropped");
+  assert.equal(item.description, "Riot police sidearm.");
+
+  // Private: others and guests can't see it, list it or change it.
+  assert.equal((await fan.client.req("GET", `/homebrew/${item.id}`)).status, 404);
+  assert.equal((await anon.req("GET", `/homebrew/${item.id}`)).status, 404);
+  assert.equal((await fan.client.req("PUT", `/homebrew/${item.id}`, { json: blaster })).status, 404);
+  assert.equal((await anon.req("GET", "/homebrew?scope=public")).data.items.length, 0);
+  assert.equal((await anon.req("GET", "/homebrew?scope=mine")).status, 401);
+  assert.deepEqual((await gm.client.req("GET", "/homebrew?scope=mine")).data.items.map((i) => i.name), ["Ion Blaster"]);
+
+  // Sharing needs a display name; then it's browsable with the author's name, never an email.
+  const share = (who, id, body = blaster) => who.client.req("PUT", `/homebrew/${id}`, { json: { ...body, visibility: "public" } });
+  assert.equal((await share(gm, item.id)).data.error, "display_name_required");
+  await gm.client.req("PUT", "/account/display-name", { json: { displayName: "Sela Vance" } });
+  const shared = await share(gm, item.id);
+  assert.equal(shared.status, 200, JSON.stringify(shared.data));
+  assert.deepEqual([shared.data.item.visibility, shared.data.item.author], ["public", "Sela Vance"]);
+  assert.ok(shared.data.item.publishedAt);
+  await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "armour", entry: { name: "Riot Shield Vest", protection: 2, durability: 6, keywords: ["Resist (Blade 1, Ballistic 1)"] } } });
+  await gm.client.req("POST", "/homebrew", { json: { kind: "rig", entry: { name: "Hidden Deck", systemTierAccess: 2 } } });
+
+  const community = await anon.req("GET", "/homebrew?scope=public");
+  assert.deepEqual(community.data.items.map((i) => [i.name, i.author, i.owned]), [["Ion Blaster", "Sela Vance", false], ["Riot Shield Vest", "Sela Vance", false]]);
+  assert.ok(!JSON.stringify(community.data).includes("@example.com"), "no emails anywhere");
+  assert.deepEqual((await anon.req("GET", "/homebrew?scope=public&kind=armour")).data.items.map((i) => i.name), ["Riot Shield Vest"]);
+  assert.deepEqual((await anon.req("GET", "/homebrew?scope=public&q=ion%20bl")).data.items.map((i) => i.name), ["Ion Blaster"]);
+  assert.equal((await anon.req("GET", "/homebrew?scope=public&q=100%25")).data.items.length, 0, "LIKE wildcards are literal");
+  assert.equal((await anon.req("GET", "/homebrew?kind=starship")).status, 400);
+  assert.equal((await anon.req("GET", `/homebrew/${item.id}`)).data.item.entry.damage, 4);
+
+  // Only the owner edits; anyone signed in can copy a public entry (a private copy of their own).
+  assert.equal((await fan.client.req("PUT", `/homebrew/${item.id}`, { json: blaster })).status, 403);
+  assert.equal((await fan.client.req("DELETE", `/homebrew/${item.id}`)).status, 403);
+  assert.equal((await anon.req("POST", `/homebrew/${item.id}/copy`)).status, 403);
+  const copy = await fan.client.req("POST", `/homebrew/${item.id}/copy`);
+  assert.equal(copy.status, 201, JSON.stringify(copy.data));
+  assert.deepEqual([copy.data.item.visibility, copy.data.item.owned, copy.data.item.sourceId, copy.data.item.entry.damage], ["private", true, item.id, 4]);
+  const tuned = await fan.client.req("PUT", `/homebrew/${copy.data.item.id}`, { json: { ...blaster, entry: { ...blaster.entry, damage: 5 } } });
+  assert.equal(tuned.data.item.entry.damage, 5);
+  assert.equal((await anon.req("GET", `/homebrew/${item.id}`)).data.item.entry.damage, 4, "the original is untouched");
+
+  // Official gear is admin-only.
+  assert.equal((await gm.client.req("POST", "/homebrew?visibility=official", { json: blaster })).status, 403);
+  const official = await admin.client.req("POST", "/homebrew?visibility=official", { json: { kind: "software", entry: { name: "Ghostkey", tier: 2, notes: "Opens doors." } } });
+  assert.equal(official.status, 201, JSON.stringify(official.data));
+  assert.deepEqual((await anon.req("GET", "/homebrew")).data.items.map((i) => i.name), ["Ghostkey"], "default scope: official only for guests");
+  assert.deepEqual((await gm.client.req("GET", "/homebrew")).data.items.map((i) => i.name), ["Ghostkey", "Hidden Deck", "Ion Blaster", "Riot Shield Vest"], "default: official + mine");
+  assert.equal((await gm.client.req("PUT", `/homebrew/${official.data.item.id}`, { json: { kind: "software", entry: { name: "Mine now" } } })).status, 403);
+
+  // Going private again hides it; deleting removes it.
+  await gm.client.req("PUT", `/homebrew/${item.id}`, { json: { ...blaster, visibility: "private" } });
+  assert.equal((await anon.req("GET", `/homebrew/${item.id}`)).status, 404);
+  assert.equal((await gm.client.req("DELETE", `/homebrew/${item.id}`)).status, 200);
+  assert.equal((await gm.client.req("GET", `/homebrew/${item.id}`)).status, 404);
+  assert.equal((await fan.client.req("GET", `/homebrew/${copy.data.item.id}`)).status, 200, "copies outlive their source");
+}
+
+finish(run, "Homebrew API regression test passed");
