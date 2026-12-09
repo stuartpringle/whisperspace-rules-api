@@ -146,7 +146,8 @@ Key files:
 - `rules.json` (full rules tree)
 - `assets/images/*` (images referenced in rules content)
 - `skills.json`, `weapons.json`, `armour.json`, `items.json`, `cyberware.json`, `narcotics.json`, `hacking_gear.json`
-- `weapon_keywords.json`, `skill_tooltips.json`
+- `weapon_keywords.json`, `armour_keywords.json` (2026-12-09), `skill_tooltips.json`
+- Gear data comes from the rulebook's Gear List tables (`scripts/parse-gear.mjs` → `src/data/*.yaml` → `generate:data`). Every entry has an `id` (slug of the name); weapons and armour carry `keywords` (armour only when all its traits are armour keywords; other text stays in `special`). Keyword lists split on commas outside brackets. `generate:data` publishes every file in its list, so a new data file needs only that one entry.
 - (Not served here) `scripts/export-markdown.mjs <dir>` renders `rules.json` as one Markdown file per chapter plus a README index for the GitHub repo `stuartpringle/whisperspace-rules`; the root `rules:publish` runs it and pushes only when the output changes.
 - `meta.json` (semver + hashes; `generatedAt` only changes when the version or a published file's hash changes, so hourly publish runs with no rule edits leave it untouched)
 - `chapters/index.json` + `chapters/<slug>.json` (each chapter of `rules.json` as its own minified file, sized for AI tools/agents that can't take the full 760KB tree in one fetch; written by `generate:data`, not listed in `meta.json`). Each index entry has a content `sha256` and an `updatedAt` that only changes when that chapter's content changes (seeded from git history on first appearance); the docs sitemap uses it for `<lastmod>`.
