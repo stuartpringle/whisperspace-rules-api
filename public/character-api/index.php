@@ -425,6 +425,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_npc_generate_tables($pdo);
   ensure_integration_tokens_table($pdo);
   ensure_npc_list_tables($pdo);
+  ensure_community_schema($pdo);
 }
 
 function column_exists(PDO $pdo, string $table, string $column): bool {
@@ -987,7 +988,7 @@ function current_user(PDO $pdo): ?array {
   if ($token === "") return $cached = null;
   $hash = hash_token($token);
   $stmt = $pdo->prepare(<<<'SQL'
-SELECT us.id AS session_id, us.user_id, us.revoked_at, us.expires_at, u.email, u.is_admin
+SELECT us.id AS session_id, us.user_id, us.revoked_at, us.expires_at, u.email, u.is_admin, u.display_name
 FROM user_sessions us
 JOIN users u ON u.id = us.user_id
 WHERE us.token_hash = :hash
@@ -1004,6 +1005,7 @@ SQL
     "id" => $row["user_id"],
     "email" => $row["email"],
     "is_admin" => (bool)$row["is_admin"],
+    "display_name" => $row["display_name"] ?? null,
   ];
   return $cached;
 }
@@ -1534,7 +1536,7 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       if (!$user) {
         respond(200, ["user" => null, "csrfToken" => $csrf]);
       }
-      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "isAdmin" => (bool)$user["is_admin"]], "csrfToken" => $csrf]);
+      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null], "csrfToken" => $csrf]);
       break;
 
     case "csrf":
@@ -2163,6 +2165,7 @@ if (count($tail) === 0) {
 
 require_once __DIR__ . "/npcs.php";
 require_once __DIR__ . "/npc-lists.php";
+require_once __DIR__ . "/community.php";
 require_once __DIR__ . "/integrations.php";
 
 if ($tail[0] === "npc-media") {
@@ -2212,6 +2215,12 @@ if ($tail[0] === "npc-lists") {
   handle_npc_lists($pdo, $tail);
 }
 
+if ($tail[0] === "account") {
+  handle_account($pdo, $tail);
+}
+if ($tail[0] === "community") {
+  handle_community($pdo, $tail);
+}
 if ($tail[0] === "integration-tokens") {
   handle_integration_tokens($pdo, $tail);
 }

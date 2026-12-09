@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 // NPC lists: a user's own groupings of NPCs ("Rust Market crew", "Campaign 2"), e.g. one per
 // campaign, so The Transcribinator can be pointed at a campaign's list. A list is private to its
-// owner and can hold any NPC the owner can see (their own, official and community ones). Deleting
+// owner unless made public (community.php) and can hold any NPC the owner can see (their own, official and community ones). Deleting
 // a list leaves its NPCs alone; deleting an NPC takes it out of every list. An NPC can be in any
 // number of lists, and lists have no size cap (creating lists is rate limited). Included from index.php.
 //
-//   GET    /npc-lists[?npc=<id>]        the user's lists (with ?npc, whether each holds that NPC)
-//   POST   /npc-lists                   { name, description? }
-//   PUT    /npc-lists/:id               { name?, description? }
+//   GET    /npc-lists[?npc=<id>]        the user's lists (with ?npc, whether each holds that NPC),
+//                                        plus "following": public lists they follow (community.php)
+//   POST   /npc-lists                   { name, description?, visibility? }
+//   PUT    /npc-lists/:id               { name?, description?, visibility? }  (public needs a display name)
 //   DELETE /npc-lists/:id
 //   PUT    /npc-lists/:id/npcs/:npcId   add an NPC
 //   DELETE /npc-lists/:id/npcs/:npcId   remove it
@@ -70,7 +71,10 @@ function npc_list_fetch_owned(PDO $pdo, string $listId, string $userId): array {
 /** The user's lists, each with how many NPCs it holds (that they can still see). */
 function npc_lists_for_user(PDO $pdo, array $user, ?string $npcId = null): array {
   $visible = npc_list_visible_sql((bool)($user["is_admin"] ?? false));
-  $sql = "SELECT l.*, (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = l.id AND {$visible}) AS npc_count";
+  $sql = "SELECT l.*, (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = l.id AND {$visible}) AS npc_count"
+    // Members others can't see (the owner's private NPCs), so a public list can say so.
+    . ", (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " h JOIN npcs hn ON hn.id = h.npc_id WHERE h.list_id = l.id AND hn.visibility = 'private') AS hidden_count"
+    . ", (SELECT COUNT(*) FROM " . NPC_LIST_FOLLOWS_TABLE . " f WHERE f.list_id = l.id) AS follower_count";
   // Native prepares (MySQL): each placeholder once, and none unused.
   $params = [":owner" => $user["id"]];
   if (!($user["is_admin"] ?? false)) $params[":uid"] = $user["id"];
@@ -87,6 +91,9 @@ function npc_lists_for_user(PDO $pdo, array $user, ?string $npcId = null): array
       "name" => $row["name"],
       "description" => $row["description"],
       "count" => (int)$row["npc_count"],
+      "visibility" => $row["visibility"] ?? "private",
+      "hiddenCount" => (int)$row["hidden_count"],
+      "followers" => (int)$row["follower_count"],
       "createdAt" => $row["created_at"],
       "updatedAt" => $row["updated_at"],
     ];
@@ -95,12 +102,12 @@ function npc_lists_for_user(PDO $pdo, array $user, ?string $npcId = null): array
   }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 }
 
-/** Rows of the NPCs in a list that the owner can see (the caller checked ownership). */
-function npc_list_member_rows(PDO $pdo, string $listId, array $user): array {
-  $visible = npc_list_visible_sql((bool)($user["is_admin"] ?? false));
+/** Rows of the NPCs in a list that the viewer can see (the caller checked they may read the list). */
+function npc_list_member_rows(PDO $pdo, string $listId, ?array $user): array {
+  $visible = $user ? npc_list_visible_sql((bool)($user["is_admin"] ?? false)) : "n.visibility IN ('public', 'official')";
   $stmt = $pdo->prepare("SELECT n.* FROM npcs n JOIN " . NPC_LIST_ITEMS_TABLE . " i ON i.npc_id = n.id WHERE i.list_id = :list AND {$visible} ORDER BY n.tier ASC, n.name ASC");
   $params = [":list" => $listId];
-  if (!($user["is_admin"] ?? false)) $params[":uid"] = $user["id"];
+  if ($user && !($user["is_admin"] ?? false)) $params[":uid"] = $user["id"];
   $stmt->execute($params);
   return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 }
@@ -156,6 +163,13 @@ function npc_list_fields(array $body, bool $partial): array {
     $description = mb_substr(trim((string)($body["description"] ?? "")), 0, NPC_LIST_DESCRIPTION_MAX);
     $out["description"] = $description === "" ? null : $description;
   }
+  if (array_key_exists("visibility", $body)) {
+    $visibility = $body["visibility"];
+    if (!in_array($visibility, NPC_LIST_VISIBILITIES, true)) respond_error(400, "invalid_visibility", ["allowed" => NPC_LIST_VISIBILITIES]);
+    $out["visibility"] = $visibility;
+  } elseif (!$partial) {
+    $out["visibility"] = "private";
+  }
   return $out;
 }
 
@@ -174,15 +188,16 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
   if (count($tail) === 1) {
     if ($method === "GET") {
       $npc = isset($_GET["npc"]) ? (string)$_GET["npc"] : null;
-      respond(200, ["items" => npc_lists_for_user($pdo, $user, $npc)]);
+      respond(200, ["items" => npc_lists_for_user($pdo, $user, $npc), "following" => npc_lists_followed($pdo, $user)]);
     }
     if ($method === "POST") {
       rate_limit(60, 3600, "npc-list-create");
       $fields = npc_list_fields(parse_body(), false);
+      if ($fields["visibility"] === "public") require_display_name($user);
       $now = gmdate("c");
       $id = uuid4();
-      $pdo->prepare("INSERT INTO " . NPC_LISTS_TABLE . " (id, owner_user_id, name, description, created_at, updated_at) VALUES (:id, :uid, :name, :description, :now, :now2)")
-        ->execute([":id" => $id, ":uid" => $user["id"], ":name" => $fields["name"], ":description" => $fields["description"], ":now" => $now, ":now2" => $now]);
+      $pdo->prepare("INSERT INTO " . NPC_LISTS_TABLE . " (id, owner_user_id, name, description, visibility, published_at, created_at, updated_at) VALUES (:id, :uid, :name, :description, :visibility, :published, :now, :now2)")
+        ->execute([":id" => $id, ":uid" => $user["id"], ":name" => $fields["name"], ":description" => $fields["description"], ":visibility" => $fields["visibility"], ":published" => $fields["visibility"] === "public" ? $now : null, ":now" => $now, ":now2" => $now]);
       npc_list_respond($pdo, 201, $user, $id);
     }
     respond_error(405, "method_not_allowed");
@@ -194,6 +209,10 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     if ($method === "GET") npc_list_respond($pdo, 200, $user, $list["id"]);
     if ($method === "PUT") {
       $fields = npc_list_fields(parse_body(), true);
+      if (($fields["visibility"] ?? null) === "public" && ($list["visibility"] ?? "private") !== "public") {
+        require_display_name($user);
+        if (empty($list["published_at"])) $fields["published_at"] = gmdate("c");
+      }
       if ($fields) {
         $sets = implode(", ", array_map(fn($k) => "{$k} = :{$k}", array_keys($fields)));
         $params = [":id" => $list["id"], ":now" => gmdate("c")];
@@ -204,6 +223,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     }
     if ($method === "DELETE") {
       $pdo->prepare("DELETE FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
+      npc_list_forget_follows($pdo, $list["id"]);
       $pdo->prepare("DELETE FROM " . NPC_LISTS_TABLE . " WHERE id = :id")->execute([":id" => $list["id"]]);
       respond(200, ["ok" => true]);
     }

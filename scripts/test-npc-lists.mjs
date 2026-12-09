@@ -20,6 +20,7 @@ async function run() {
   const anon = new Client();
   const gm = await signup("gm@example.com");
   const other = await signup("other@example.com");
+  await other.client.req("PUT", "/account/display-name", { json: { displayName: "Other Player" } }); // needed to share an NPC
   const admin = await signup("admin@example.com");
   makeAdmin(admin.id);
   const npc = async (who, name, visibility = "") =>

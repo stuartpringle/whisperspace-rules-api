@@ -36,6 +36,7 @@
     "test:npcs": "node scripts/test-npcs.mjs",
     "test:integrations": "node scripts/test-integrations.mjs",
     "test:npc-lists": "node scripts/test-npc-lists.mjs",
+    "test:community": "node scripts/test-community.mjs",
     "build": "vite build",
     "dev": "npm run generate:data && vite",
     "preview": "vite preview --host"
