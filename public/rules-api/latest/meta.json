@@ -1,6 +1,6 @@
 {
   "version": "0.2.0",
-  "generatedAt": "2026-12-04T08:00:20.162Z",
+  "generatedAt": "2026-12-09T05:00:38.928Z",
   "files": {
     "skills.json": {
       "sha256": "bfac1c04a8924cb564578fd830930191ffa9a4c674c19430f860a9e5dbf7c169",
@@ -11,28 +11,32 @@
       "bytes": 5471
     },
     "armour.json": {
-      "sha256": "a7f045b91f5a70de3cd3adc7af5a6bf71b9d74570c9bd86444a03d78f5338edd",
-      "bytes": 2544
+      "sha256": "fa66449a68ca34701c8d9ca6559608ea690daa44eafc878b64bc5b1721d99756",
+      "bytes": 3227
     },
     "weapon_keywords.json": {
       "sha256": "62f2a5b613e15f03754b122f701a9234827eed467cbda2fbbee8cff7a6e6736a",
       "bytes": 3741
     },
+    "armour_keywords.json": {
+      "sha256": "4fa20d5c8dc890763e411ab05e03b8adba87453f04e259beeba70e4638051675",
+      "bytes": 2166
+    },
     "items.json": {
-      "sha256": "29fb0e6896fcc6aa7a9d545efb0f318fa861536ce1791ec2efc975b5c12eba94",
-      "bytes": 4423
+      "sha256": "efdbc2e75de483278a781ad51125a17b97565511fb6d866af7650642bc3c52a1",
+      "bytes": 5120
     },
     "cyberware.json": {
-      "sha256": "747e425d5edf54fdf8d7bf997e743894548dfafa25af226ca7b37cf24adf97f8",
-      "bytes": 7265
+      "sha256": "625318dde60ac22ca25f6ea91d09fcc7622708c52b88398a13388492ed088812",
+      "bytes": 7887
     },
     "narcotics.json": {
-      "sha256": "d49b29b43297c8e0628f7bf4fd41ce544bddb1578a1e4b68dab9ebd278d37e40",
-      "bytes": 1113
+      "sha256": "fd29c95929a343d63e0c6df31c251db573bac6d97179a19c4d279ba0c2016998",
+      "bytes": 1222
     },
     "hacking_gear.json": {
-      "sha256": "6fb3b3f5faf24ae2cdadece5057432ccb3919f4869fb12d1fbb2be59dd0f53c7",
-      "bytes": 1086
+      "sha256": "03a9409881e158014fb58b8f7316fc1e850671ba1e8d9beeabd53267f9be2d60",
+      "bytes": 1270
     },
     "rules.json": {
       "sha256": "36d30693880b1f390e98a3059fb559e6abbcda88bcc5d9ca229cfa73ee5444c4",

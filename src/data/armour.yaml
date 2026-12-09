@@ -20,6 +20,8 @@ armor:
     bulk: 2
     cost: 500
     special: Flimsy
+    keywords:
+      - Flimsy
   - id: flak_jacket
     name: Flak Jacket
     protection: 1
@@ -33,6 +35,8 @@ armor:
     bulk: 1
     cost: 1500
     special: Incognito
+    keywords:
+      - Incognito
   - id: streetweave_jacket
     name: Streetweave Jacket
     protection: 1
@@ -40,6 +44,8 @@ armor:
     bulk: 2
     cost: 1750
     special: Vulnerable (Blade 1)
+    keywords:
+      - Vulnerable (Blade 1)
   - id: synthweave_armour
     name: Synthweave Armour
     protection: 2
@@ -47,6 +53,9 @@ armor:
     bulk: 2
     cost: 4500
     special: Vulnerable (Energy 2), Flimsy
+    keywords:
+      - Vulnerable (Energy 2)
+      - Flimsy
   - id: milsec_bodyplate
     name: MilSec Bodyplate
     protection: 2
@@ -60,6 +69,10 @@ armor:
     bulk: 3
     cost: 8500
     special: Frontal Shielding (1), Req. (PHYS 2), Resist (Ballistic 1)
+    keywords:
+      - Frontal Shielding (1)
+      - Req. (PHYS 2)
+      - Resist (Ballistic 1)
   - id: heavy_bodyplate
     name: Heavy Bodyplate
     protection: 3
@@ -67,6 +80,8 @@ armor:
     bulk: 4
     cost: 10000
     special: Req. (PHYS 3)
+    keywords:
+      - Req. (PHYS 3)
   - id: basic_power_armour
     name: Basic Power Armour
     protection: 4
@@ -74,6 +89,10 @@ armor:
     bulk: 10
     cost: 40000
     special: Req. (Power Armour 1), Powered (3), Vulnerable (Energy 1)
+    keywords:
+      - Req. (Power Armour 1)
+      - Powered (3)
+      - Vulnerable (Energy 1)
   - id: power_armour
     name: Power Armour
     protection: 6
@@ -82,3 +101,8 @@ armor:
     cost: 75000
     special: Req. (Power Armour 3), Powered (5), Resist (Ballistic 1, Blade 1),
       Vulnerable (Explosive 2)
+    keywords:
+      - Req. (Power Armour 3)
+      - Powered (5)
+      - Resist (Ballistic 1, Blade 1)
+      - Vulnerable (Explosive 2)

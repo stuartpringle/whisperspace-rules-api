@@ -1,6 +1,7 @@
 {
   "rigs": [
     {
+      "id": "monotap",
       "name": "MonoTap",
       "systemTierAccess": 1,
       "maxSoftwareTier": 1,
@@ -8,6 +9,7 @@
       "cost": 250
     },
     {
+      "id": "decklite",
       "name": "DeckLite",
       "systemTierAccess": 2,
       "maxSoftwareTier": 1,
@@ -15,6 +17,7 @@
       "cost": 400
     },
     {
+      "id": "raven_microdeck",
       "name": "Raven Microdeck",
       "systemTierAccess": 2,
       "maxSoftwareTier": 2,
@@ -24,24 +27,28 @@
   ],
   "software": [
     {
+      "id": "echoscan",
       "name": "EchoScan",
       "tier": 1,
       "notes": "Reveals the target system's Tier and any countermeasures currently active",
       "cost": 100
     },
     {
+      "id": "firewall_breach",
       "name": "Firewall.breach",
       "tier": 1,
       "notes": "Gain a Bonus die on Bypass checks against systems up to Tier 3.",
       "cost": 150
     },
     {
+      "id": "phantomsig",
       "name": "PhantomSig",
       "tier": 1,
       "notes": "Generates a temporary access identity using randomized system signatures",
       "cost": 175
     },
     {
+      "id": "nulltrace",
       "name": "NullTrace",
       "tier": 1,
       "notes": "If successful, delays any trace countermeasure by 2 rounds",

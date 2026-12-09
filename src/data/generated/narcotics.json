@@ -1,6 +1,7 @@
 {
   "narcotics": [
     {
+      "id": "space_dust",
       "name": "Space Dust",
       "effect": "Grants +1 bonus die to Observe and Piloting checks for 6 hours",
       "uses": 5,
@@ -10,6 +11,7 @@
       "cost": 500
     },
     {
+      "id": "tranquility",
       "name": "Tranquility",
       "effect": "Reduces stress by 1; penalty die to all REF checks for 6 hours.",
       "uses": 2,
@@ -19,6 +21,7 @@
       "cost": 5000
     },
     {
+      "id": "smoothe",
       "name": "Smoothe",
       "effect": "Reduces stress by 1d4; increases Cool Under Fire by 2 and grants +1 bonus die to all Mental skill checks for 1 hour",
       "uses": 1,
@@ -28,6 +31,7 @@
       "cost": 20000
     },
     {
+      "id": "chemical_strength",
       "name": "Chemical Strength",
       "effect": "+1 bonus die to all PHYS checks for 1 hour; +1 movement bonus for 1 hour. After 1 hour, gain +1 penalty die to all PHYS checks and gain +1 movement penalty until sleep.",
       "uses": 1,

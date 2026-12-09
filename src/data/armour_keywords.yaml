@@ -1,0 +1,44 @@
+keywords:
+  - name: Req. (X)
+    description: Wearing this armour requires at least the specified rank of the
+      specified attribute or skill. For example, Req. (PHYS 1) means you must
+      have at least 1 rank in your Physique attribute to wear the armour
+      effectively. Attempting to wear armour without meeting the requirements
+      for it imposes +1 penalty die to all attack rolls, Reflex, and Physique
+      skill checks.
+  - name: Powered (X)
+    description: >-
+      Requires 1 action and a Power Armour (DC = 6 + X) check to activate.
+      Extreme Failure: become Immobile for 1 round.
+
+
+      When successfully activated, Powered armour reduces its own bulk by X and
+      grants +1 bonus die to all PHYS based checks. Using Melee (unarmed) or
+      Melee (weapons) damage deals an additional X damage to the target.
+
+
+      Powered armour may remain powered for X * 4 rounds before deactivating and
+      requiring either a new Energy Core or at least 1 hour spent charging at a
+      power source (such as a ship’s power core or a colony’s generator) to be
+      powered again.
+
+
+      While inactive, Powered armour loses half its Protection value (rounded
+      up) and gains Vulnerable (Blade 2). In addition, the wearer gains +1
+      penalty die to all PHYS and REF based checks.
+  - name: Frontal Shielding (X)
+    description: Armour gains +X Protection against attacks that hit the front of
+      the armour.
+  - name: Resist (Type X)
+    description: Armour gains +X Protection against damage of listed Type. For
+      example, armour tagged with Resist (Blade 1) would gain +1 Protection
+      against Blade damage. See Damage Types.
+  - name: Vulnerable (Type X)
+    description: Armour reduces its Protection against damage of listed Type by -X
+      amount. For example, armour tagged with Vulnerable (Blade 1) would lose 1
+      Protection against Blade damage. Armour’s Protection rating cannot go
+      below 0. See Damage Types.
+  - name: Flimsy
+    description: This armour cannot be repaired.
+  - name: Incognito
+    description: Appears to be normal clothing.

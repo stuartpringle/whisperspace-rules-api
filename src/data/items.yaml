@@ -1,103 +1,123 @@
 items:
-  - name: Flashbang Grenade
+  - id: flashbang_grenade
+    name: Flashbang Grenade
     effect: Applies Stun (1) to everyone within Very Near range, Thrown
     uses: 1 use
     bulk: 1
     cost: 200
-  - name: Frag Grenade
+  - id: frag_grenade
+    name: Frag Grenade
     effect: Deals 2 area (Very Near range) Explosive damage (DC8 to Evade half), Thrown
     uses: 1 use
     bulk: 1
     cost: 250
-  - name: EMP Grenade
+  - id: emp_grenade
+    name: EMP Grenade
     effect: Applies EMP (2) to everything within Near range, Thrown
     uses: 1 use
     bulk: 1
     cost: 300
-  - name: Combat Stim Injector
+  - id: combat_stim_injector
+    name: Combat Stim Injector
     effect: Gain +1 action & -1 Stress; take 1 wound after effect ends
     uses: 1 use
     bulk: 1
     cost: 200
-  - name: Basic Medkit
+  - id: basic_medkit
+    name: Basic Medkit
     effect: "Right tool for the job: First Aid checks"
     uses: 3 uses
     bulk: 1
     cost: 350
-  - name: Multitool
+  - id: multitool
+    name: Multitool
     effect: Allows engineering checks to repair, bypass, scrap, etc.
     uses: Permanent
     bulk: 1
     cost: 750
-  - name: Repair Kit
+  - id: repair_kit
+    name: Repair Kit
     effect: Provides materials and tools for repairs
     uses: 10 uses
     bulk: 1
     cost: 500
-  - name: Tracker
+  - id: tracker
+    name: Tracker
     effect: While within 10km, always know location of this device
     uses: 1 use
     bulk: 1
     cost: 250
-  - name: Portable Scanner
+  - id: portable_scanner
+    name: Portable Scanner
     effect: "Right tool for the job: Observe (tech, lifeforms)"
     uses: Permanent
     bulk: 1
     cost: 400
-  - name: Energy Core
+  - id: energy_core
+    name: Energy Core
     effect: A mobile power source capable of powering Power Armour.
     uses: 5 uses
     bulk: 1
     cost: 2500
-  - name: Weapon Scope (mod)
+  - id: weapon_scope_mod
+    name: Weapon Scope (mod)
     effect: Simple Modification. Grants +1 bonus die to called shots at medium range
       and farther; inflicts +1 penalty die to attacks at Near range or nearer
     uses: Permanent
     bulk: 1
     cost: 750
-  - name: Weapon Silencer (mod)
+  - id: weapon_silencer_mod
+    name: Weapon Silencer (mod)
     effect: Simple Modification. Weapon makes reduced sound when fired; deals -1 damage
     uses: Permanent
     bulk: 1
     cost: 500
-  - name: Weapon SMART-link (mod)
+  - id: weapon_smart_link_mod
+    name: Weapon SMART-link (mod)
     effect: Grants weapon ability to use SMART ammo.
     uses: Permanent
     bulk: 2
     cost: 3000
-  - name: Armour Gel Pads (mod)
+  - id: armour_gel_pads_mod
+    name: Armour Gel Pads (mod)
     effect: Grants armour Resist (Explosive 1) trait.
     uses: Permanent
     bulk: 2
     cost: 2500
-  - name: Armour Kevlar Plating (mod)
+  - id: armour_kevlar_plating_mod
+    name: Armour Kevlar Plating (mod)
     effect: Expert Modification. Grants armour Resist (Ballistic 1) trait.
     uses: Permanent
     bulk: 2
     cost: 2000
-  - name: Quick Release Harness (mod)
+  - id: quick_release_harness_mod
+    name: Quick Release Harness (mod)
     effect: Reduces time to put on or take off armour by half (rounded down).
     uses: Permanent
     bulk: 1
     cost: 1000
-  - name: Reinforced Helmet (mod)
+  - id: reinforced_helmet_mod
+    name: Reinforced Helmet (mod)
     effect: "Expert Modification. Gain +2 Protection against attacks made with
       Called Shot: Head"
     uses: Permanent
     bulk: 1
     cost: 1500
-  - name: Compact Backpack
+  - id: compact_backpack
+    name: Compact Backpack
     effect: +5 Inventory Slots when worn.
     uses: Permanent
     bulk: 0
     cost: 150
     gameplayEffects: carrying_capacity+5
-  - name: Ammo (Flechette)
+  - id: ammo_flechette
+    name: Ammo (Flechette)
     effect: Deals +2 damage to unarmoured targets.
     uses: 10 ammo
     bulk: 1
     cost: 500
-  - name: Ammo (SMART)
+  - id: ammo_smart
+    name: Ammo (SMART)
     effect: Requires weapon fit with SMART-link. Negates one level of cover (Full
       Cover becomes Partial Cover; Partial Cover is negated entirely). Target
       must be visible and bullets must have a path to reach the target (not
@@ -105,13 +125,15 @@ items:
     uses: 1 reload
     bulk: 1
     cost: 1250
-  - name: Ammo (Armour Piercing)
+  - id: ammo_armour_piercing
+    name: Ammo (Armour Piercing)
     effect: Adds Piercing (1) to attacks.
     uses: 1 reload
     bulk: 1
     cost: 750
     gameplayEffects: piercing+1
-  - name: Ammo (Explosive)
+  - id: ammo_explosive
+    name: Ammo (Explosive)
     effect: Adds Shredding (1) to attacks. Attacks deal Explosive damage.
     uses: 1 reload
     bulk: 1

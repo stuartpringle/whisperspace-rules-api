@@ -1,12 +1,14 @@
 cyberware:
-  - name: Reflex Booster
+  - id: reflex_booster
+    name: Reflex Booster
     tier: 1
     effect: Once per round, gain +1 bonus die to an Evade check.
     installationDifficulty: 2
     requirements: REF 1
     physicalImpact: Minor; spine
     cost: 4000
-  - name: Targeting Link
+  - id: targeting_link
+    name: Targeting Link
     tier: 1
     effect: Once per round, ignore 1 level of cover when attacking an enemy you can
       see.
@@ -14,14 +16,16 @@ cyberware:
     requirements: "-"
     physicalImpact: Medium; eyes
     cost: 6000
-  - name: Low-Light Optics
+  - id: low_light_optics
+    name: Low-Light Optics
     tier: 1
     effect: Ignore penalty dice caused by darkness within medium range.
     installationDifficulty: 1
     requirements: "-"
     physicalImpact: Medium; eyes
     cost: 4000
-  - name: EMP Shielding
+  - id: emp_shielding
+    name: EMP Shielding
     tier: 1
     effect: >-
       Activate as a reaction before being affected by incoming EMP. The EMP has
@@ -33,14 +37,16 @@ cyberware:
     requirements: MENT 1
     physicalImpact: None; torso
     cost: 5500
-  - name: Metabolic Filter
+  - id: metabolic_filter
+    name: Metabolic Filter
     tier: 1
     effect: Gain +1 bonus die on checks to resist toxins or narcotics.
     installationDifficulty: 1
     requirements: PHYS 1
     physicalImpact: Minor; liver
     cost: 2000
-  - name: Internal Communicator
+  - id: internal_communicator
+    name: Internal Communicator
     tier: 1
     effect: Gain the ability to send and receive messages mentally just as if you
       were using a regular comms device.
@@ -48,7 +54,8 @@ cyberware:
     requirements: "-"
     physicalImpact: Medium; jaw, ear
     cost: 2500
-  - name: Skull Popper
+  - id: skull_popper
+    name: Skull Popper
     tier: 1
     effect: Highly illegal; when installed, is given a mandate such as “don’t go to
       the police”. If the host violates this mandate, the Skull Popper explodes,
@@ -61,7 +68,8 @@ cyberware:
     requirements: "-"
     physicalImpact: None; brain
     cost: 12000
-  - name: Databank
+  - id: databank
+    name: Databank
     tier: 2
     effect: You gain an internal information storage device. You may store
       information upon it (thinking you want to record what you see, for
@@ -72,7 +80,8 @@ cyberware:
     requirements: MENT 1
     physicalImpact: Medium; cranium
     cost: 7500
-  - name: Invisible Databank
+  - id: invisible_databank
+    name: Invisible Databank
     tier: 2
     effect: You gain an internal information storage device. You may store
       information upon it (thinking you want to record what you see, for
@@ -83,7 +92,8 @@ cyberware:
     requirements: "-"
     physicalImpact: None; cranium
     cost: 15000
-  - name: Neural Accelerator
+  - id: neural_accelerator
+    name: Neural Accelerator
     tier: 2
     effect: Once per day, activate to gain 3 additional actions on your turn. At the
       end of your turn, gain +2 stress.
@@ -91,14 +101,16 @@ cyberware:
     requirements: MENT 2
     physicalImpact: Obvious; spine
     cost: 10000
-  - name: Reaction Governor Matrix
+  - id: reaction_governor_matrix
+    name: Reaction Governor Matrix
     tier: 2
     effect: Gain +1 reaction per round.
     installationDifficulty: 2
     requirements: REF 2
     physicalImpact: None; brain
     cost: 8000
-  - name: Threat Awareness Suite
+  - id: threat_awareness_suite
+    name: Threat Awareness Suite
     tier: 2
     effect: Gain +1 bonus die to Observe or Instinct checks to detect ambushes or
       imminent danger. Additionally, you may not be Surprised.
@@ -106,7 +118,8 @@ cyberware:
     requirements: "-"
     physicalImpact: None; brain
     cost: 5500
-  - name: Synthetic Musculature
+  - id: synthetic_musculature
+    name: Synthetic Musculature
     tier: 2
     effect: Gain +1 bonus die on Powerlift or Athletics checks involving lifting,
       pushing, or breaking objects. Unarmed attacks gain +1 damage.
@@ -114,7 +127,8 @@ cyberware:
     requirements: PHYS 3
     physicalImpact: Obvious; arms, legs, torso
     cost: 10000
-  - name: Stability Gyros
+  - id: stability_gyros
+    name: Stability Gyros
     tier: 2
     effect: Ignore penalty dice from unstable environments (moving vehicles, zero-G,
       poor footing)
@@ -122,7 +136,8 @@ cyberware:
     requirements: REF 2
     physicalImpact: Minor; ear
     cost: 6000
-  - name: Adrenal Boost
+  - id: adrenal_boost
+    name: Adrenal Boost
     tier: 2
     effect: Activate to ignore stress penalties for 1 round. At the end of this
       round, take 1 damage.
@@ -130,7 +145,8 @@ cyberware:
     requirements: PHYS 1
     physicalImpact: None; adrenal glands
     cost: 5000
-  - name: Mantis Claws (retractable)
+  - id: mantis_claws_retractable
+    name: Mantis Claws (retractable)
     tier: 3
     effect: >-
       Activating the claws extends them from your arms. They then remain
@@ -154,7 +170,8 @@ cyberware:
     requirements: REF 2 or PHYS 2
     physicalImpact: Obvious; forearms and hands
     cost: 10000
-  - name: Neuro Regulator
+  - id: neuro_regulator
+    name: Neuro Regulator
     tier: 3
     effect: Ignore up to 3 stress per day from up to 3 sources of stress. Make all
       SOC based rolls with +1 penalty die.
@@ -162,7 +179,8 @@ cyberware:
     requirements: MENT 2
     physicalImpact: None; brain
     cost: 12000
-  - name: Synthetic Antibodies
+  - id: synthetic_antibodies
+    name: Synthetic Antibodies
     tier: 3
     effect: Become immune to nanites targeting your body (including positive
       effects). Does not stop things from being thrown at you with nanites.
@@ -170,7 +188,8 @@ cyberware:
     requirements: PHYS 1 and MENT 1
     physicalImpact: Minor; nervous system
     cost: 17500
-  - name: Bio-Stabilizer
+  - id: bio_stabilizer
+    name: Bio-Stabilizer
     tier: 3
     effect: |-
       When you would take a Moderate or Heavy wound, roll Cybernetics (DC8).
