@@ -486,7 +486,7 @@ Worker: `scripts/npc-image-worker.mjs`, run by `springle`'s crontab (the user wh
 * * * * * cd /hdd/sites/whisperspace/rules-api && PATH=$HOME/.asdf/shims:/usr/local/bin:/usr/bin:/bin flock -n /tmp/ws-npc-image-worker.lock node scripts/npc-image-worker.mjs >> storage/npc-image-worker.log 2>&1 # whisperspace npc image worker
 ```
 
-Regression tests: `node scripts/test-npcs.mjs` and `node scripts/test-integrations.mjs` (also run by the root `rules:publish` via `scripts/test-character-auth.sh`). Both use `scripts/lib/character-api-test.mjs`: SQLite by default; `WS_TEST_DB_DRIVER=mysql` with `DB_SOCKET`/`DB_DATABASE`/`DB_USERNAME`/`DB_PASSWORD` runs them against a throwaway MySQL (point `WS_ECOSYSTEM_ROOT` and `WS_LEGACY_ECOSYSTEM_ROOT` at a directory without `rules-api/.env`, with `sdk` linked in, so the production DB settings are never loaded).
+Regression tests: `node scripts/test-npcs.mjs` and `node scripts/test-integrations.mjs` (also run by the root `rules:publish` via `scripts/test-character-auth.sh`). Both use `scripts/lib/character-api-test.mjs`: SQLite by default; `WS_TEST_DB_DRIVER=mysql` with `DB_SOCKET`/`DB_DATABASE`/`DB_USERNAME`/`DB_PASSWORD` runs them against a throwaway MySQL (point `WS_ECOSYSTEM_ROOT` at a directory with `sdk` linked in). The harness sets `WS_IGNORE_ENV_FILES=1`, which stops `index.php` loading any `.env` (its own `rules-api/.env` holds the production `DB_*` settings and would otherwise win over the test's).
 
 #### NPC lists
 
@@ -517,7 +517,12 @@ Homebrew gear (`homebrew.php`, 2026-12-09; access rules shared with NPCs in `con
 - `kind`: `weapon` | `armour` | `item` | `cyberware` | `narcotic` | `rig` | `software` | `feat` (feat: name, category, requirement, description, gameplayEffects — the rules' feat table plus effects). `entry` fields per kind are the gear data's (e.g. weapon: name, skillId, useDC, damage, range, ammo, bulk, cost, req, damageType, keywords, gameplayEffects); unknown fields, wrong types, negatives, text > 2000 or names > 80 → `400 validation_failed` with every problem. Blank text is dropped.
 - `POST /character-api/homebrew[?visibility=]` `{ kind, entry, description? }` (session + CSRF, 120 writes/hour, 500 per user → `409 homebrew_limit`); `GET|PUT|DELETE /character-api/homebrew/:id` (owner, or admin; official only by admins); `POST /character-api/homebrew/:id/copy` → a private copy for the caller with `sourceId`. Public needs a display name (`409 display_name_required`); others' private entries are `404`.
 
-Tests: `npm run test:community`, `npm run test:homebrew` (both run by the publish checks).
+Moderation (`moderation.php`, 2026-12-09): sharing is immediate; anyone signed in reports a shared entry, admins act on it.
+- `POST /character-api/reports` `{ type: npc|homebrew|list, id, reason: offensive|spam|broken|stolen|other, note? }` (session + CSRF, 30/day) → `201` (`200` when it updates your open report on that entry). Only public entries (others → `404`), not your own (`400 own_content`).
+- `GET /character-api/admin/reports[?status=open|closed&limit=&offset=]` (admin) → `{ items: [{ type, id, target: { name, visibility, hidden, hiddenAt, author, updatedAt, kind? | tier?, npcType? | description? } | null, reports: [{ id, reason, note, reporter, createdAt, resolvedAt, resolution }] }], openCount }`; one item per entry, newest activity first; reporters by display name only.
+- `POST /character-api/admin/reports/resolve` (admin) `{ type, id, action }`: `hide` (private + `hidden_at`; the owner keeps it but sharing it again → `403 hidden_by_moderator`, see `content_require_shareable`), `restore` (public again), `promote` (official; not lists), `dismiss`. Closes every open report on the entry (`resolution` hidden | restored | promoted | dismissed); works on unreported entries too. NPCs, homebrew and your lists carry `hidden` for their owner.
+
+Tests: `npm run test:community`, `npm run test:homebrew`, `npm run test:moderation` (all run by the publish checks).
 
 #### Integrations (The Transcribinator)
 
