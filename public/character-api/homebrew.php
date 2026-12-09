@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-// Homebrew gear: weapons, armour, items, cyberware, narcotics and hacking gear players and GMs make.
-// Each entry is a template in the same shape as the rules API's gear data (weapons.json etc.), so
-// clients show and use it exactly like official gear; adding one to a character copies it in.
+// Homebrew gear and feats players and GMs make: weapons, armour, items, cyberware, narcotics,
+// hacking gear and feats. Each entry is a template in the same shape as the rules data (weapons.json
+// etc.; feats as the rules' feat table), so clients show and use it exactly like official content;
+// adding one to a character copies it in.
 // Access follows content.php (private / public / official); sharing needs a display name.
 //
 //   GET    /homebrew?scope=mine|public|official|default&kind=&q=&sort=new|name&limit=&offset=
@@ -44,6 +45,8 @@ const HOMEBREW_KINDS = [
   ],
   "rig" => ["systemTierAccess" => "number", "maxSoftwareTier" => "number", "bulk" => "number", "cost" => "number"],
   "software" => ["tier" => "number", "notes" => "string", "cost" => "number"],
+  // Feats: the rules' feat table (category, requirement, description) plus gameplay effects.
+  "feat" => ["category" => "string", "requirement" => "string", "description" => "string", "gameplayEffects" => "strings"],
 ];
 
 function ensure_homebrew_table(PDO $pdo): void {

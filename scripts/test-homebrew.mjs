@@ -94,6 +94,13 @@ async function run() {
   assert.deepEqual((await gm.client.req("GET", "/homebrew")).data.items.map((i) => i.name), ["Ghostkey", "Hidden Deck", "Ion Blaster", "Riot Shield Vest"], "default: official + mine");
   assert.equal((await gm.client.req("PUT", `/homebrew/${official.data.item.id}`, { json: { kind: "software", entry: { name: "Mine now" } } })).status, 403);
 
+  // Feats: the rules' feat table shape plus gameplay effects.
+  const feat = await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "feat", entry: { name: "Dock Rat", category: "Skill", requirement: "REF 2", description: "Advantage on Ceres docks.", gameplayEffects: ["athletics+1"] } } });
+  assert.equal(feat.status, 201, JSON.stringify(feat.data));
+  assert.deepEqual(feat.data.item.entry, { name: "Dock Rat", category: "Skill", requirement: "REF 2", description: "Advantage on Ceres docks.", gameplayEffects: ["athletics+1"] });
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "feat", entry: { name: "Bad", damage: 3 } } })).status, 400);
+  assert.deepEqual((await anon.req("GET", "/homebrew?scope=public&kind=feat")).data.items.map((i) => i.name), ["Dock Rat"]);
+
   // Going private again hides it; deleting removes it.
   await gm.client.req("PUT", `/homebrew/${item.id}`, { json: { ...blaster, visibility: "private" } });
   assert.equal((await anon.req("GET", `/homebrew/${item.id}`)).status, 404);
