@@ -2,7 +2,7 @@
 // DB + media dir with PHP's built-in server, plus a cookie/CSRF-aware client.
 // Runs on the Node version cron uses (18), so no getSetCookie().
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,22 +20,13 @@ export function startCharacterApi(name) {
   const mediaDir = join(work, "media");
   const port = 20000 + Math.floor(Math.random() * 20000);
   const base = `http://127.0.0.1:${port}/character-api`;
-  // index.php loads the ecosystem's rules-api/.env over the process env, so use its worker
-  // key when it has one.
-  const envFileKey = (() => {
-    for (const file of [join(ECOSYSTEM, "rules-api/.env"), join(ROOT, ".env")]) {
-      try {
-        const m = readFileSync(file, "utf8").match(/^WS_NPC_IMAGE_WORKER_KEY=["']?([^"'\n]+)/m);
-        if (m) return m[1].trim();
-      } catch {}
-    }
-    return "";
-  })();
-  const workerKey = envFileKey || "test-worker-key";
+  const workerKey = "test-worker-key";
 
   const server = spawn(PHP, ["-S", `127.0.0.1:${port}`, "-t", join(ROOT, "public")], {
     // WS_TEST_DB_DRIVER=mysql (with DB_* set) runs against a throwaway MySQL instead.
-    env: { ...process.env, WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_COOKIE_DOMAIN: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, TMPDIR: work },
+    // WS_IGNORE_ENV_FILES: index.php would otherwise load rules-api/.env over this env, and its DB_*
+    // settings are the production database's.
+    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_COOKIE_DOMAIN: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, TMPDIR: work },
     stdio: ["ignore", "ignore", "pipe"],
   });
   let serverLog = "";

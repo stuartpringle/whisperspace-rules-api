@@ -124,8 +124,12 @@ $envPaths = [
   $legacyRoot . "/whisperspace-rules-api/public/character-api/.env",
   $legacyRoot . "/whisperspace-rules-api/dist/character-api/.env",
 ];
-foreach ($envPaths as $envPath) {
-  load_env($envPath);
+// The regression tests (scripts/lib/character-api-test.mjs) set WS_IGNORE_ENV_FILES=1 so the .env
+// files can't point them at the real database.
+if (getenv("WS_IGNORE_ENV_FILES") !== "1") {
+  foreach ($envPaths as $envPath) {
+    load_env($envPath);
+  }
 }
 
 function respond(int $code, $payload): void {
