@@ -517,7 +517,7 @@ Homebrew gear (`homebrew.php`, 2026-12-09; access rules shared with NPCs in `con
 - `kind`: `weapon` | `armour` | `item` | `cyberware` | `narcotic` | `rig` | `software`. `entry` fields per kind are the gear data's (e.g. weapon: name, skillId, useDC, damage, range, ammo, bulk, cost, req, damageType, keywords, gameplayEffects); unknown fields, wrong types, negatives, text > 2000 or names > 80 → `400 validation_failed` with every problem. Blank text is dropped.
 - `POST /character-api/homebrew[?visibility=]` `{ kind, entry, description? }` (session + CSRF, 120 writes/hour, 500 per user → `409 homebrew_limit`); `GET|PUT|DELETE /character-api/homebrew/:id` (owner, or admin; official only by admins); `POST /character-api/homebrew/:id/copy` → a private copy for the caller with `sourceId`. Public needs a display name (`409 display_name_required`); others' private entries are `404`.
 
-Test: `npm run test:community` (also run by the publish checks).
+Tests: `npm run test:community`, `npm run test:homebrew` (both run by the publish checks).
 
 #### Integrations (The Transcribinator)
 
