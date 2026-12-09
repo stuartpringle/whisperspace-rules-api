@@ -29,6 +29,7 @@ const files = [
   { in: "weapons.yaml", out: "weapons.json" },
   { in: "armour.yaml", out: "armour.json" },
   { in: "weapon_keywords.yaml", out: "weapon_keywords.json" },
+  { in: "armour_keywords.yaml", out: "armour_keywords.json" },
   { in: "items.yaml", out: "items.json" },
   { in: "cyberware.yaml", out: "cyberware.json" },
   { in: "narcotics.yaml", out: "narcotics.json" },
@@ -284,18 +285,8 @@ function extractSkillTooltips(ruleDoc) {
 function writeRulesApiBundle() {
   const rulesVersion = readRulesVersion();
   const rulesApiDirs = Array.from(new Set([RULES_API_DIR, RULES_API_PUBLISH_DIR]));
-  const filesToCopy = [
-    "skills.json",
-    "weapons.json",
-    "armour.json",
-    "weapon_keywords.json",
-    "items.json",
-    "cyberware.json",
-    "narcotics.json",
-    "hacking_gear.json",
-    "rules.json",
-    "skill_tooltips.json",
-  ];
+  // Every generated data file (from the list at the top), plus the rulebook and skill tooltips.
+  const filesToCopy = [...files.map((f) => f.out), "rules.json", "skill_tooltips.json"];
 
   for (const dir of rulesApiDirs) {
     fs.mkdirSync(dir, { recursive: true });

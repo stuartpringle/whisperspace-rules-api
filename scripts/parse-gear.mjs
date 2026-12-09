@@ -16,6 +16,7 @@ const OUT_CYBERWARE = path.join(ROOT, "src", "data", "cyberware.yaml");
 const OUT_NARCOTICS = path.join(ROOT, "src", "data", "narcotics.yaml");
 const OUT_HACKING = path.join(ROOT, "src", "data", "hacking_gear.yaml");
 const OUT_WEAPON_KEYWORDS = path.join(ROOT, "src", "data", "weapon_keywords.yaml");
+const OUT_ARMOUR_KEYWORDS = path.join(ROOT, "src", "data", "armour_keywords.yaml");
 
 function slugify(name) {
   return String(name || "")
@@ -34,10 +35,30 @@ function parseTier(v) {
   return m ? Number(m[1]) : parseNumber(v, 0);
 }
 
+/** "A, B (1, 2), C" -> ["A", "B (1, 2)", "C"]: commas inside brackets don't split. */
 function splitKeywords(text) {
   const raw = String(text ?? "").trim();
-  if (!raw || raw === "-") return [];
-  return raw.split(",").map((s) => s.trim()).filter(Boolean);
+  if (!raw || raw === "-" || /^none$/i.test(raw)) return [];
+  const out = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of raw) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth = Math.max(0, depth - 1);
+    if (ch === "," && depth === 0) {
+      out.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  out.push(current);
+  return out.map((s) => s.trim()).filter(Boolean);
+}
+
+/** A keyword's name without its value: "Resist (Ballistic 1)" and "Resist (Type X)" -> "resist". */
+function keywordBase(text) {
+  return String(text ?? "").replace(/\s*\(.*$/, "").trim().toLowerCase();
 }
 
 function tableToTextRows(table) {
@@ -314,7 +335,7 @@ function parseSoftware(tableRows) {
   return out;
 }
 
-function parseWeaponKeywords(tableRows) {
+function parseKeywordTable(tableRows) {
   // Unlike the other gear tables, this one has no header row: row 0 is the
   // title bar, and every row after that is a name/description pair.
   const out = [];
@@ -349,6 +370,7 @@ function main() {
   let rigs = [];
   let software = [];
   let weaponKeywords = [];
+  let armourKeywords = [];
 
   for (const table of tables) {
     const rows = tableToTextRows(table);
@@ -361,8 +383,25 @@ function main() {
     else if (cat === "narcotics") narcotics = parseNarcotics(rows);
     else if (cat === "rigs") rigs = parseRigs(rows);
     else if (cat === "software") software = parseSoftware(rows);
-    else if (cat === "weapon keywords") weaponKeywords = parseWeaponKeywords(rows);
+    else if (cat === "weapon keywords") weaponKeywords = parseKeywordTable(rows);
+    else if (cat === "armour keywords" || cat === "armor keywords") armourKeywords = parseKeywordTable(rows);
   }
+
+  // Armour traits that are all armour keywords become `keywords` (like weapons); free text such
+  // as the EVA suits' rules stays only in `special`.
+  const armourKeywordBases = new Set(armourKeywords.map((k) => keywordBase(k.name)));
+  for (const piece of armor) {
+    const traits = splitKeywords(piece.special);
+    if (traits.length && traits.every((t) => armourKeywordBases.has(keywordBase(t)))) piece.keywords = traits;
+    if (/^none$/i.test(piece.special ?? "")) delete piece.special;
+  }
+  // Stable ids for every catalog entry (weapons and armour already have them).
+  const withIds = (list) => list.map((entry) => ({ id: slugify(entry.name), ...entry }));
+  items = withIds(items);
+  cyberware = withIds(cyberware);
+  narcotics = withIds(narcotics);
+  rigs = withIds(rigs);
+  software = withIds(software);
 
   writeYaml(OUT_WEAPONS, { weapons });
   writeYaml(OUT_ARMOUR, { armor });
@@ -371,8 +410,9 @@ function main() {
   writeYaml(OUT_NARCOTICS, { narcotics });
   writeYaml(OUT_HACKING, { rigs, software });
   writeYaml(OUT_WEAPON_KEYWORDS, { keywords: weaponKeywords });
+  writeYaml(OUT_ARMOUR_KEYWORDS, { keywords: armourKeywords });
 
-  console.log("[parse-gear] Wrote weapons, armour, items, cyberware, narcotics, hacking_gear, weapon_keywords.");
+  console.log("[parse-gear] Wrote weapons, armour, items, cyberware, narcotics, hacking_gear, weapon_keywords, armour_keywords.");
 }
 
 main();
