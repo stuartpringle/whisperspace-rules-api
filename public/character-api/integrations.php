@@ -17,8 +17,11 @@ declare(strict_types=1);
 //                       GET  /integrations/npcs[?list=<id>]      their NPCs, or one list's NPCs
 //                       POST /integrations/npcs/drafts    { name, source?, listId?, portrait? }
 //                       POST /integrations/npcs/generate  { name?, prompt?, tier?, type?, source?, listId?, portrait? }  (owner must be an admin)
+//                       POST /integrations/npcs/:id/portrait { portrait }  (one of the owner's NPCs
+//                            without a portrait: e.g. one the bot linked to; 409 has_portrait otherwise)
 //   portrait: the bot's picture of the NPC (base64). It becomes the portrait, with a token cropped
-//   from it; generate also has the AI draw a token from it, or, without one, a portrait and token.
+//   from it (when the NPC has no token); generate also has the AI draw a token from it, or, without
+//   one, a portrait and token.
 //                       GET  /integrations/npcs/generate/:jobId
 
 require_once __DIR__ . "/npc-generate-jobs.php";
@@ -296,6 +299,30 @@ function handle_integrations(PDO $pdo, array $tail): void {
       "id" => $row["id"],
       "url" => integration_builder_url("/bestiary/" . rawurlencode($row["id"]) . "/edit"),
     ]);
+  }
+
+  // The bot's picture for an NPC it linked to. Only fills a missing portrait, never replaces one.
+  if ($method === "POST" && preg_match('#^npcs/([A-Za-z0-9-]{1,64})/portrait$#', $path, $m)) {
+    integration_require_scope($actor, "npcs:draft");
+    $row = npc_fetch_row($pdo, $m[1]);
+    if (!$row || ($row["owner_user_id"] ?? null) !== $actor["id"]) respond_error(404, "not_found");
+    if ($row["visibility"] === "official" && !$actor["is_admin"]) respond_error(403, "forbidden");
+    $record = npc_decode($row);
+    if (!empty($record["images"]["portrait"])) {
+      respond_error(409, "has_portrait", ["message" => "That NPC already has a portrait.", "portraitUrl" => $record["images"]["portrait"]]);
+    }
+    $body = parse_body();
+    rate_limit(30, 3600, "integration-portrait:" . $actor["token_id"]);
+    $pictures = npc_store_base64_portrait($body["portrait"] ?? null);
+    if (!$pictures) respond_error(400, "portrait_required");
+    $images = is_array($record["images"] ?? null) ? $record["images"] : [];
+    $files = npc_images_from_files($pictures);
+    $images["portrait"] = $files["portrait"];
+    if (empty($images["token"])) $images["token"] = $files["token"];
+    $record["images"] = $images;
+    $record["updatedAt"] = gmdate("c");
+    $updated = npc_write($pdo, $record, ["visibility" => $row["visibility"]], false);
+    respond(200, integration_npc_summary($updated, $actor["id"]));
   }
 
   if ($method === "POST" && $path === "npcs/generate") {

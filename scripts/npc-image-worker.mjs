@@ -191,7 +191,21 @@ async function writeStats(job) {
   const input = sdk.sanitizeNpcGenerateInput(job.input);
   const gear = await sdk.loadNpcGearData(readRules);
   const tables = sdk.extractNpcRuleTables(await readRules(sdk.NPC_RULES_CHAPTER_ASSET));
-  const prompt = sdk.buildNpcGeneratePrompt(input, { tables, gear, setting: job.setting || undefined });
+  // Keywords, damage types and the setting chapter help the model reuse the game's own rules;
+  // a missing chapter only leaves that part out.
+  const optional = (file) => readRules(file).catch(() => null);
+  const [gearChapter, combatChapter, worldChapter] = await Promise.all([
+    optional(sdk.NPC_GEAR_CHAPTER_ASSET),
+    optional(sdk.NPC_COMBAT_CHAPTER_ASSET),
+    optional(sdk.NPC_WORLD_CHAPTER_ASSET),
+  ]);
+  const prompt = sdk.buildNpcGeneratePrompt(input, {
+    tables,
+    gear,
+    setting: job.setting || undefined,
+    gearRules: gearChapter && combatChapter ? sdk.extractNpcGearRules(gearChapter, combatChapter) : undefined,
+    world: worldChapter ? sdk.rulesChapterText(worldChapter) : undefined,
+  });
   const dir = mkdtempSync(join(tmpdir(), "ws-npc-gen-"));
   try {
     writeFileSync(join(dir, "schema.json"), JSON.stringify(sdk.NPC_GENERATE_REPLY_SCHEMA));
