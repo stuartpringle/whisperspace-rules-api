@@ -456,6 +456,7 @@ function npc_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): v
   $visibility = content_requested_visibility($body, $row["visibility"]);
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "NPCs");
   if ($visibility === "public" && $row["visibility"] !== "public") require_display_name($user);
+  content_require_shareable($row, $visibility, $user, $hasValidApiKey);
 
   $ifUnmod = get_if_unmodified_since();
   if ($ifUnmod && !isset($_GET["force"])) {

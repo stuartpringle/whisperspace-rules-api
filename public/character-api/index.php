@@ -431,6 +431,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_npc_list_tables($pdo);
   ensure_community_schema($pdo);
   ensure_homebrew_table($pdo);
+  ensure_moderation_schema($pdo);
 }
 
 function column_exists(PDO $pdo, string $table, string $column): bool {
@@ -1818,6 +1819,7 @@ function handle_characters(PDO $pdo, array $tail): void {
 }
 
 function handle_admin_routes(PDO $pdo, array $tail, bool $hasValidApiKey): void {
+  if (($tail[1] ?? null) === "reports") handle_admin_reports($pdo, $tail, $hasValidApiKey);
   if (!isset($tail[1]) || $tail[1] !== "characters") {
     respond_error(404, "not_found");
   }
@@ -2172,6 +2174,7 @@ require_once __DIR__ . "/npcs.php";
 require_once __DIR__ . "/npc-lists.php";
 require_once __DIR__ . "/community.php";
 require_once __DIR__ . "/homebrew.php";
+require_once __DIR__ . "/moderation.php";
 require_once __DIR__ . "/integrations.php";
 
 if ($tail[0] === "npc-media") {
@@ -2229,6 +2232,9 @@ if ($tail[0] === "community") {
 }
 if ($tail[0] === "homebrew") {
   handle_homebrew($pdo, $tail, $hasValidApiKey);
+}
+if ($tail[0] === "reports") {
+  handle_reports($pdo, $tail);
 }
 if ($tail[0] === "integration-tokens") {
   handle_integration_tokens($pdo, $tail);

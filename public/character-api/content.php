@@ -29,6 +29,16 @@ function require_content_visibility_allowed(string $visibility, ?array $user, bo
   }
 }
 
+/**
+ * An entry a moderator hid (moderation.php) stays private until an admin restores it: its owner
+ * can't share it again. $visibility is what the update asks for.
+ */
+function content_require_shareable(array $row, string $visibility, ?array $user, bool $hasValidApiKey): void {
+  if ($visibility === "public" && !empty($row["hidden_at"]) && !content_is_admin($user, $hasValidApiKey)) {
+    respond_error(403, "hidden_by_moderator", ["message" => "A moderator hid this from the community, so it can't be shared again."]);
+  }
+}
+
 function content_owned_by(array $row, ?array $user): bool {
   return $user !== null && isset($user["id"]) && ($row["owner_user_id"] ?? null) === $user["id"];
 }
@@ -62,6 +72,8 @@ function content_meta(array $row, ?array $user, bool $hasValidApiKey, array $aut
     "author" => ($row["visibility"] ?? "") === "public" ? ($authors[$row["owner_user_id"] ?? ""] ?? null) : null,
     "owned" => content_owned_by($row, $user),
     "editable" => content_can_edit($row, $user, $hasValidApiKey),
+    // Hidden by a moderator (moderation.php); only its owner and admins can see it then.
+    "hidden" => !empty($row["hidden_at"]),
   ];
 }
 

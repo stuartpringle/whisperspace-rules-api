@@ -94,6 +94,7 @@ function npc_lists_for_user(PDO $pdo, array $user, ?string $npcId = null): array
       "visibility" => $row["visibility"] ?? "private",
       "hiddenCount" => (int)$row["hidden_count"],
       "followers" => (int)$row["follower_count"],
+      "hidden" => !empty($row["hidden_at"]),
       "createdAt" => $row["created_at"],
       "updatedAt" => $row["updated_at"],
     ];
@@ -211,6 +212,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
       $fields = npc_list_fields(parse_body(), true);
       if (($fields["visibility"] ?? null) === "public" && ($list["visibility"] ?? "private") !== "public") {
         require_display_name($user);
+        content_require_shareable($list, "public", $user, false);
         if (empty($list["published_at"])) $fields["published_at"] = gmdate("c");
       }
       if ($fields) {

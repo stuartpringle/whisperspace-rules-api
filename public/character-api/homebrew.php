@@ -278,6 +278,7 @@ function homebrew_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKe
   $visibility = content_requested_visibility($body, $row["visibility"]);
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "gear");
   if ($visibility === "public" && $row["visibility"] !== "public") require_display_name($user);
+  content_require_shareable($row, $visibility, $user, $hasValidApiKey);
   $clean = homebrew_clean_body($body);
   rate_limit(120, 3600, "homebrew-write");
   homebrew_respond($pdo, 200, homebrew_write($pdo, $row["id"], $clean, $visibility, null, $row), $user, $hasValidApiKey);
