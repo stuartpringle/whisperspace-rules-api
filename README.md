@@ -498,7 +498,20 @@ A user's own groupings of NPCs, e.g. one per campaign (`public/character-api/npc
 - `GET /character-api/npcs?list=<id>` → the list's NPCs (same item shape as the other scopes).
 - AI stat blocks: `listId` in a `POST /npcs/generate` input puts the saved drafts in that list (checked when queued and again when saved; a full list just doesn't get them).
 
-Others' lists answer `404 list_not_found`. Test: `npm run test:npc-lists`.
+Others' private lists answer `404 list_not_found`. Lists also carry `visibility`, `hiddenCount` (the owner's private NPCs, hidden from others) and `followers`; `GET /npc-lists` adds `following` (see Community). Test: `npm run test:npc-lists`.
+
+#### Community (display names, public lists, following)
+
+`public/character-api/community.php`. Emails are never shown: shared things are credited to the owner's display name, and sharing needs one (`409 display_name_required`).
+
+- `PUT /character-api/account/display-name { displayName }` (session + CSRF, 20/day) → `{ displayName }`. 3–24 letters/numbers with `space . _ - '` between; unique ignoring case and those separators (`409 display_name_taken`); reserved words (admin, official, …, anything with "whisperspace") → `400 display_name_reserved`. `GET /auth/session` returns `user.displayName`.
+- NPCs: making one `public` (create, or update from another visibility) needs a display name. NPC meta and list items carry `author` (display name) for public NPCs.
+- Lists: `PUT /npc-lists/:id { visibility: "public" | "private" }` (public needs a display name; `published_at` set the first time). A public list can be read by anyone, logged in or not, via `GET /npcs?list=<id>`; others see only its public and official NPCs.
+- `GET /character-api/community/lists[?q=&sort=popular|new&limit=&offset=]` → `{ items: [{ id, name, description, visibility, author, owned, count, followers, following, publishedAt, updatedAt }] }`: public lists with at least one NPC others can see; `q` matches name, description or author; `limit` ≤ 100.
+- `GET /character-api/community/lists/:id` → `{ list }` (public, or your own).
+- `PUT|DELETE /character-api/community/lists/:id/follow` (session + CSRF) → `{ list }`. Not your own list (`400 own_list`). A list made private drops out of followers' `following` (the follow is kept and returns if it is shared again); deleting a list removes its follows.
+
+Test: `npm run test:community` (also run by the publish checks).
 
 #### Integrations (The Transcribinator)
 
