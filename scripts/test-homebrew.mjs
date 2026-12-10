@@ -123,6 +123,28 @@ async function run() {
   assert.match(badCharacter.data.details.join(" "), /entry\.character\.attributes\.ref is required/);
   assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "pregen", entry: { name: "Nobody" } } })).status, 400);
   assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "pregen", entry: { name: "Huge", character: { ...character, notes: "x".repeat(300000) } } } })).status, 400);
+  // Loot tables: weighted rows of official gear (ref), homebrew (carried whole) or credits.
+  const lootTable = { kind: "loottable", entry: { name: "Dock crate", rolls: 2, rows: [
+    { type: "item", item: { kind: "weapon", ref: "pistol", name: "Pistol" }, weight: 2, min: 1, max: 1 },
+    { type: "item", item: { kind: "gear", gearType: "item", name: "Ion Cell", homebrew: { id: "x1", kind: "item", entry: { name: "Ion Cell", cost: 40 } } }, weight: 1, min: 1, max: 3 },
+    { type: "credits", weight: 1, min: 50, max: 200 },
+  ] } };
+  const table = await gm.client.req("POST", "/homebrew", { json: lootTable });
+  assert.equal(table.status, 201, JSON.stringify(table.data));
+  assert.equal(table.data.item.entry.rows[1].item.homebrew.entry.cost, 40);
+  const badRows = [
+    [{ type: "item", item: { kind: "weapon", name: "No ref" }, weight: 1, min: 1, max: 1 }, /needs a ref/],
+    [{ type: "credits", weight: 1, min: 5, max: 1 }, /min must not be more than max/],
+    [{ type: "dice", weight: 1, min: 1, max: 1 }, /type must be item or credits/],
+    [{ type: "item", item: { kind: "gear", gearType: "snacks", ref: "x", name: "x" }, weight: 1, min: 1, max: 1 }, /gearType/],
+  ];
+  for (const [row, why] of badRows) {
+    const r = await gm.client.req("POST", "/homebrew", { json: { kind: "loottable", entry: { name: "Bad", rows: [row] } } });
+    assert.equal(r.status, 400, JSON.stringify(row));
+    assert.match(r.data.details.join(" "), why);
+  }
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "loottable", entry: { name: "Bad", rolls: 21, rows: [] } } })).status, 400);
+
   const pregenCopy = await fan.client.req("POST", `/homebrew/${pregen.data.item.id}/copy`);
   assert.equal(pregenCopy.status, 201, JSON.stringify(pregenCopy.data));
   assert.equal(pregenCopy.data.item.entry.character.name, "Vey Toran");

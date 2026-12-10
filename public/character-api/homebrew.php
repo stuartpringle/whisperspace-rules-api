@@ -64,6 +64,8 @@ const HOMEBREW_KINDS = [
   // Pregens: a snapshot of a character (sdk CharacterRecordV1, checked against the character schema)
   // that others copy into their own characters. role: a short tag ("Soldier", "Hacker").
   "pregen" => ["role" => "string", "summary" => "string", "character" => "character"],
+  // Loot tables (sdk lootTable.ts): weighted rows of gear or credits, rolled `rolls` times.
+  "loottable" => ["description" => "string", "rolls" => "number", "rows" => "lootrows"],
 ];
 
 /** Fields a kind can't do without, beyond the name. */
@@ -71,6 +73,7 @@ const HOMEBREW_REQUIRED = [
   "nanomancy" => ["field"],
   "empathy" => ["path"],
   "pregen" => ["character"],
+  "loottable" => ["rows"],
 ];
 const HOMEBREW_CHARACTER_MAX_BYTES = 262144;
 const NANOMANCY_FIELDS = ["burner", "physic", "kinetic"];
@@ -140,6 +143,9 @@ function homebrew_clean_body(array $body): array {
       validate_value($value, load_schema(), "entry.{$field}", $characterErrors);
       if ($characterErrors) array_push($errors, ...array_slice($characterErrors, 0, 10));
       else $clean[$field] = $value;
+    } elseif ($type === "lootrows") {
+      $rows = homebrew_clean_loot_rows($value, $errors);
+      if ($rows !== null) $clean[$field] = $rows;
     } elseif ($type === "number") {
       if (!is_int($value) && !is_float($value)) $errors[] = "entry.{$field} must be a number";
       elseif (!is_finite((float)$value) || $value < 0 || $value > HOMEBREW_NUMBER_MAX) $errors[] = "entry.{$field} must be between 0 and " . HOMEBREW_NUMBER_MAX;
@@ -163,6 +169,9 @@ function homebrew_clean_body(array $body): array {
   if ($kind === "nanomancy" && isset($clean["field"]) && !in_array($clean["field"], NANOMANCY_FIELDS, true)) {
     $errors[] = "entry.field must be one of " . implode(", ", NANOMANCY_FIELDS);
   }
+  if ($kind === "loottable" && isset($clean["rolls"]) && ($clean["rolls"] < 1 || $clean["rolls"] > 20 || floor($clean["rolls"]) != $clean["rolls"])) {
+    $errors[] = "entry.rolls must be a whole number from 1 to 20";
+  }
   if ($kind === "empathy" && isset($clean["path"])) {
     $clean["path"] = mb_strtolower($clean["path"]);
     if (mb_strlen($clean["path"]) > 40) $errors[] = "entry.path is too long (max 40)";
@@ -178,6 +187,64 @@ function homebrew_clean_body(array $body): array {
   if ($errors) respond_error(400, "validation_failed", $errors);
   $out = ["kind" => $kind, "entry" => $clean];
   if (is_string($description) && trim($description) !== "") $out["description"] = trim($description);
+  return $out;
+}
+
+/**
+ * A loot table's rows, or null (errors added): at most 100, each { type: "item", item, weight, min, max }
+ * or { type: "credits", weight, min, max }. Items name official gear (kind, gearType, ref, name) or
+ * carry a homebrew entry (homebrew: { id, kind, entry }, at most 20 KB).
+ */
+function homebrew_clean_loot_rows($value, array &$errors): ?array {
+  if (!is_array($value) || !array_is_list($value) || count($value) > 100) {
+    $errors[] = "entry.rows must be a list of at most 100 rows";
+    return null;
+  }
+  $out = [];
+  $bad = function (int $i, string $what) use (&$errors) { $errors[] = "entry.rows[{$i}] {$what}"; };
+  foreach ($value as $i => $row) {
+    if (!is_array($row) || array_is_list($row)) { $bad($i, "must be an object"); continue; }
+    $type = $row["type"] ?? null;
+    $clean = ["type" => $type];
+    foreach (["weight", "min", "max"] as $n) {
+      $v = $row[$n] ?? null;
+      if (!is_int($v) || $v < 0 || $v > 1000000) { $bad($i, "{$n} must be a whole number from 0 to 1000000"); continue 2; }
+      $clean[$n] = $v;
+    }
+    if ($clean["min"] > $clean["max"]) { $bad($i, "min must not be more than max"); continue; }
+    if ($type === "credits") { $out[] = $clean; continue; }
+    if ($type !== "item") { $bad($i, "type must be item or credits"); continue; }
+    $item = $row["item"] ?? null;
+    if (!is_array($item) || array_is_list($item)) { $bad($i, "item must be an object"); continue; }
+    $kind = $item["kind"] ?? null;
+    $name = $item["name"] ?? null;
+    if (!in_array($kind, ["weapon", "armour", "gear"], true)) { $bad($i, "item.kind must be weapon, armour or gear"); continue; }
+    if (!is_string($name) || trim($name) === "" || mb_strlen($name) > HOMEBREW_NAME_MAX) { $bad($i, "item.name must be text of 1 to " . HOMEBREW_NAME_MAX . " characters"); continue; }
+    $cleanItem = ["kind" => $kind, "name" => trim($name)];
+    $gearType = $item["gearType"] ?? null;
+    if ($gearType !== null) {
+      if (!in_array($gearType, ["item", "cyberware", "narcotics", "hacker_gear"], true)) { $bad($i, "item.gearType is not a gear type"); continue; }
+      $cleanItem["gearType"] = $gearType;
+    }
+    $ref = $item["ref"] ?? null;
+    if ($ref !== null) {
+      if (!is_string($ref) || mb_strlen($ref) > 200) { $bad($i, "item.ref must be text of at most 200 characters"); continue; }
+      $cleanItem["ref"] = $ref;
+    }
+    $homebrew = $item["homebrew"] ?? null;
+    if ($homebrew !== null) {
+      $ok = is_array($homebrew) && is_string($homebrew["id"] ?? null) && is_string($homebrew["kind"] ?? null)
+        && isset(HOMEBREW_KINDS[$homebrew["kind"]]) && is_array($homebrew["entry"] ?? null) && !array_is_list($homebrew["entry"])
+        && strlen((string)json_encode($homebrew)) <= 20480;
+      if (!$ok) { $bad($i, "item.homebrew must be { id, kind, entry } of at most 20 KB"); continue; }
+      $cleanItem["homebrew"] = ["id" => $homebrew["id"], "kind" => $homebrew["kind"], "entry" => $homebrew["entry"]];
+    } elseif (!isset($cleanItem["ref"])) {
+      $bad($i, "item needs a ref (official gear) or homebrew");
+      continue;
+    }
+    $clean["item"] = $cleanItem;
+    $out[] = $clean;
+  }
   return $out;
 }
 
