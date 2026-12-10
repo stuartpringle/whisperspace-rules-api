@@ -2,12 +2,12 @@
 // Homebrew gear API regression test: per-kind validation (catalog shape, unknown fields refused),
 // private by default, sharing needs a display name, community browsing with authors (never emails),
 // only owners edit, copies are private, official is admin-only.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { ECOSYSTEM, startCharacterApi } from "./lib/character-api-test.mjs";
 
-const { Client, signup, makeAdmin, finish } = startCharacterApi("homebrew");
+const { Client, signup, makeAdmin, finish, php, work, mediaDir } = startCharacterApi("homebrew");
 
 const blaster = {
   kind: "weapon",
@@ -173,6 +173,29 @@ async function run() {
     assert.equal(r.status, 400, JSON.stringify(entry).slice(0, 80));
     assert.match(r.data.details.join(" "), why);
   }
+
+  // Handouts: text and/or an uploaded picture (only our own media URLs); unused pictures are deleted.
+  const pngPath = join(work, "handout.png");
+  php('$i=imagecreatetruecolor(3000,1000); imagefill($i,0,0,imagecolorallocate($i,20,90,200)); imagepng($i,$argv[1]);', pngPath);
+  assert.ok([401, 403].includes((await anon.req("POST", "/homebrew/media", { body: readFileSync(pngPath), contentType: "image/png" })).status), "uploads need an account");
+  const upload = await gm.client.req("POST", "/homebrew/media", { body: readFileSync(pngPath), contentType: "image/png" });
+  assert.equal(upload.status, 201, JSON.stringify(upload.data));
+  assert.match(upload.data.url, /\/npc-media\/[a-f0-9]{32}\.webp$/);
+  const mediaFile = join(mediaDir, upload.data.url.split("/").pop());
+  assert.ok(existsSync(mediaFile));
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "handout", entry: { name: "Letter", image: "https://evil.example/x.png" } } })).status, 400, "only our media");
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "handout", entry: { name: "Empty" } } })).status, 400, "text or an image");
+  const handout = await gm.client.req("POST", "/homebrew", { json: { kind: "handout", entry: { name: "Letter", text: "Meet me at dock 9.\n\n— V", image: upload.data.url } } });
+  assert.equal(handout.status, 201, JSON.stringify(handout.data));
+  assert.equal(handout.data.item.entry.text, "Meet me at dock 9.\n\n— V");
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "handout", entry: { name: "Long", text: "x".repeat(8001) } } })).status, 400);
+  const handoutCopy = await gm.client.req("POST", `/homebrew/${handout.data.item.id}/copy`);
+  assert.equal(handoutCopy.status, 201);
+  // The copy shares the picture: deleting the original keeps the file; deleting the copy too removes it.
+  assert.equal((await gm.client.req("DELETE", `/homebrew/${handout.data.item.id}`)).status, 200);
+  assert.ok(existsSync(mediaFile), "still used by the copy");
+  await gm.client.req("PUT", `/homebrew/${handoutCopy.data.item.id}`, { json: { kind: "handout", entry: { name: "Letter", text: "No picture now." } } });
+  assert.ok(!existsSync(mediaFile), "dropped from the last entry that used it");
 
   const pregenCopy = await fan.client.req("POST", `/homebrew/${pregen.data.item.id}/copy`);
   assert.equal(pregenCopy.status, 201, JSON.stringify(pregenCopy.data));

@@ -25,6 +25,8 @@ const NPC_IMAGE_MAX_PIXELS = 16 * 1024 * 1024;
 const NPC_IMAGE_KINDS = [
   "portrait" => [800, false],
   "token" => [512, true],
+  // Homebrew handouts (homebrew.php): a page, a map, a photo. Not an NPC image kind.
+  "handout" => [2048, false],
 ];
 
 function ensure_npcs_table(PDO $pdo): void {
@@ -169,12 +171,16 @@ function npc_image_files(array $record): array {
   return $files;
 }
 
-/** Delete media files that no NPC references any more (copies share files). */
+/** Delete media files that no NPC or homebrew entry references any more (copies share files). */
 function npc_cleanup_media(PDO $pdo, array $files): void {
   foreach (array_unique($files) as $file) {
-    $stmt = $pdo->prepare("SELECT COUNT(*) AS count FROM npcs WHERE data LIKE :pattern");
-    $stmt->execute([":pattern" => "%/npc-media/{$file}%"]);
-    if ((int)($stmt->fetch(PDO::FETCH_ASSOC)["count"] ?? 0) === 0) {
+    $count = 0;
+    foreach (["npcs", "homebrew"] as $table) {
+      $stmt = $pdo->prepare("SELECT COUNT(*) AS count FROM {$table} WHERE data LIKE :pattern");
+      $stmt->execute([":pattern" => "%/npc-media/{$file}%"]);
+      $count += (int)($stmt->fetch(PDO::FETCH_ASSOC)["count"] ?? 0);
+    }
+    if ($count === 0) {
       @unlink(npc_media_dir() . "/" . $file);
     }
   }

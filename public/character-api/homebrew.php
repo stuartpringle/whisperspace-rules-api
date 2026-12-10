@@ -23,6 +23,7 @@ require_once __DIR__ . "/content.php";
 const HOMEBREW_TABLE = "homebrew";
 const HOMEBREW_MAX_PER_USER = 500;
 const HOMEBREW_TEXT_MAX = 2000;
+const HOMEBREW_LONGTEXT_MAX = 8000;
 const HOMEBREW_NAME_MAX = 80;
 const HOMEBREW_NUMBER_MAX = 10000000;
 
@@ -70,6 +71,10 @@ const HOMEBREW_KINDS = [
   // encounter works without access to the NPCs; the GM's live copy is used when they can see it),
   // an optional loot table (carried whole) and an optional ambush preset.
   "encounter" => ["description" => "string", "groups" => "encountergroups", "loot" => "loottable", "ambush" => "ambush"],
+  // Handouts: text to read aloud or hand over, and/or a picture (a letter, a map, a photo) uploaded
+  // through POST /homebrew/media (only our own media URLs: players' browsers load it). The GM
+  // reveals it to players in Owlbear.
+  "handout" => ["text" => "longtext", "image" => "media"],
 ];
 
 /** Fields a kind can't do without, beyond the name. */
@@ -134,7 +139,14 @@ function homebrew_clean_body(array $body): array {
       continue;
     }
     if ($value === null) continue;
-    if ($type === "string") {
+    if ($type === "longtext") {
+      if (!is_string($value)) $errors[] = "entry.{$field} must be text";
+      elseif (mb_strlen($value) > HOMEBREW_LONGTEXT_MAX) $errors[] = "entry.{$field} is too long (max " . HOMEBREW_LONGTEXT_MAX . ")";
+      elseif (trim($value) !== "") $clean[$field] = trim($value);
+    } elseif ($type === "media") {
+      if (!is_string($value) || npc_media_file_from_url($value) === null) $errors[] = "entry.{$field} must be an image uploaded to Whisperspace";
+      else $clean[$field] = $value;
+    } elseif ($type === "string") {
       if (!is_string($value)) $errors[] = "entry.{$field} must be text";
       elseif (mb_strlen($value) > HOMEBREW_TEXT_MAX) $errors[] = "entry.{$field} is too long (max " . HOMEBREW_TEXT_MAX . ")";
       elseif (trim($value) !== "") $clean[$field] = trim($value);
@@ -185,6 +197,9 @@ function homebrew_clean_body(array $body): array {
   }
   if ($kind === "nanomancy" && isset($clean["field"]) && !in_array($clean["field"], NANOMANCY_FIELDS, true)) {
     $errors[] = "entry.field must be one of " . implode(", ", NANOMANCY_FIELDS);
+  }
+  if ($kind === "handout" && !isset($clean["text"]) && !isset($clean["image"])) {
+    $errors[] = "a handout needs text or an image";
   }
   if ($kind === "loottable" && isset($clean["rolls"]) && ($clean["rolls"] < 1 || $clean["rolls"] > 20 || floor($clean["rolls"]) != $clean["rolls"])) {
     $errors[] = "entry.rolls must be a whole number from 1 to 20";
@@ -328,6 +343,12 @@ function homebrew_clean_ambush($value, array &$errors): ?array {
     $out["severity"] = $value["severity"];
   }
   return $out;
+}
+
+/** Media files an entry's row refers to (a handout's image). */
+function homebrew_media_files(array $row): array {
+  preg_match_all('#/npc-media/([a-f0-9]{32}\.webp)#', (string)($row["data"] ?? ""), $m);
+  return $m[1] ?? [];
 }
 
 // ---- storage -------------------------------------------------------------------------
@@ -548,7 +569,9 @@ function homebrew_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKe
   content_require_shareable($row, $visibility, $user, $hasValidApiKey);
   $clean = homebrew_clean_body($body);
   rate_limit(120, 3600, "homebrew-write");
-  homebrew_respond($pdo, 200, homebrew_write($pdo, $row["id"], $clean, $visibility, null, $row), $user, $hasValidApiKey);
+  $updated = homebrew_write($pdo, $row["id"], $clean, $visibility, null, $row);
+  npc_cleanup_media($pdo, array_diff(homebrew_media_files($row), homebrew_media_files($updated)));
+  homebrew_respond($pdo, 200, $updated, $user, $hasValidApiKey);
 }
 
 function homebrew_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
@@ -572,6 +595,17 @@ function handle_homebrew(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     respond_error(405, "method_not_allowed");
   }
 
+  // POST /homebrew/media (raw image body): a handout picture, stored like NPC images; returns its
+  // URL for an entry's "image" field. Unused uploads are swept by the media cleanup.
+  if (count($tail) === 2 && $tail[1] === "media") {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    require_csrf_unless_api_key($hasValidApiKey);
+    content_require_actor($pdo, $hasValidApiKey);
+    rate_limit(60, 3600, "homebrew-media");
+    $file = npc_store_image(npc_process_image(read_upload_body(), "handout"));
+    respond(201, ["url" => npc_media_base_url() . "/npc-media/" . $file]);
+  }
+
   $row = homebrew_fetch_row($pdo, (string)$tail[1]);
   // Someone else's private entries are indistinguishable from missing ones.
   if (!$row || !content_can_view($row, $user, $hasValidApiKey)) respond_error(404, "not_found");
@@ -584,6 +618,7 @@ function handle_homebrew(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     if ($method === "PUT") homebrew_update($pdo, $row, $user, $hasValidApiKey);
     $pdo->prepare("DELETE FROM homebrew WHERE id = :id")->execute([":id" => $row["id"]]);
     npc_lists_forget_homebrew($pdo, $row["id"]);
+    npc_cleanup_media($pdo, homebrew_media_files($row));
     respond(200, ["ok" => true]);
   }
 
