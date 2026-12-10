@@ -50,7 +50,25 @@ const HOMEBREW_KINDS = [
   "software" => ["tier" => "number", "notes" => "string", "cost" => "number"],
   // Feats: the rules' feat table (category, requirement, description) plus gameplay effects.
   "feat" => ["category" => "string", "requirement" => "string", "description" => "string", "gameplayEffects" => "strings"],
+  // Nanomantic effects (sdk NanomancyEffect; dc as text: "8", "9-nd" or "counter").
+  "nanomancy" => [
+    "field" => "string", "dc" => "string", "range" => "string", "stressBase" => "number", "stressPerAction" => "number",
+    "actionMin" => "number", "actionMax" => "number", "actionLabel" => "string", "summary" => "string",
+  ],
+  // Empathic abilities (sdk EmpathicAbility). path: an official path ("reader") or a homebrew path's
+  // name (its feat is "Empath: <Path>").
+  "empathy" => [
+    "path" => "string", "dc" => "string", "range" => "string", "actionMin" => "number", "actionMax" => "number",
+    "actionLabel" => "string", "text" => "string",
+  ],
 ];
+
+/** Fields a kind can't do without, beyond the name. */
+const HOMEBREW_REQUIRED = [
+  "nanomancy" => ["field"],
+  "empathy" => ["path"],
+];
+const NANOMANCY_FIELDS = ["burner", "physic", "kinetic"];
 
 function ensure_homebrew_table(PDO $pdo): void {
   $mysql = is_mysql_driver(db_driver());
@@ -120,6 +138,16 @@ function homebrew_clean_body(array $body): array {
       }
       if ($list) $clean[$field] = $list;
     }
+  }
+  foreach (HOMEBREW_REQUIRED[$kind] ?? [] as $field) {
+    if (!isset($clean[$field])) $errors[] = "entry.{$field} is required";
+  }
+  if ($kind === "nanomancy" && isset($clean["field"]) && !in_array($clean["field"], NANOMANCY_FIELDS, true)) {
+    $errors[] = "entry.field must be one of " . implode(", ", NANOMANCY_FIELDS);
+  }
+  if ($kind === "empathy" && isset($clean["path"])) {
+    $clean["path"] = mb_strtolower($clean["path"]);
+    if (mb_strlen($clean["path"]) > 40) $errors[] = "entry.path is too long (max 40)";
   }
   $name = $clean["name"] ?? "";
   if ($name === "") $errors[] = "entry.name must not be empty";

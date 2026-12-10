@@ -101,6 +101,17 @@ async function run() {
   assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "feat", entry: { name: "Bad", damage: 3 } } })).status, 400);
   assert.deepEqual((await anon.req("GET", "/homebrew?scope=public&kind=feat")).data.items.map((i) => i.name), ["Dock Rat"]);
 
+  // Nanomantic effects (field required, one of the three) and empathic abilities (path required, lowercased).
+  const nano = await gm.client.req("POST", "/homebrew", { json: { kind: "nanomancy", entry: { name: "Ember Lattice", field: "burner", dc: "9-nd", range: "Near", stressBase: 1, stressPerAction: 1, actionMin: 1, actionMax: 2, actionLabel: "1 to 2", summary: "Sparks." } } });
+  assert.equal(nano.status, 201, JSON.stringify(nano.data));
+  assert.equal(nano.data.item.entry.dc, "9-nd");
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "nanomancy", entry: { name: "No field" } } })).status, 400);
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "nanomancy", entry: { name: "Odd", field: "psychic" } } })).status, 400);
+  const empathy = await gm.client.req("POST", "/homebrew", { json: { kind: "empathy", entry: { name: "Shadow Step", path: "Shade", dc: "10", range: "Near", actionMin: 1, actionMax: 1, actionLabel: "1", text: "Slip from notice." } } });
+  assert.equal(empathy.status, 201, JSON.stringify(empathy.data));
+  assert.equal(empathy.data.item.entry.path, "shade");
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "empathy", entry: { name: "Pathless" } } })).status, 400);
+
   // Going private again hides it; deleting removes it.
   await gm.client.req("PUT", `/homebrew/${item.id}`, { json: { ...blaster, visibility: "private" } });
   assert.equal((await anon.req("GET", `/homebrew/${item.id}`)).status, 404);
