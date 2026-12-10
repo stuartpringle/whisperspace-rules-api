@@ -112,6 +112,21 @@ async function run() {
   assert.equal(empathy.data.item.entry.path, "shade");
   assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "empathy", entry: { name: "Pathless" } } })).status, 400);
 
+  // Pregens: a character snapshot, checked against the character schema; others copy it.
+  const now = new Date().toISOString();
+  const character = { id: "c-1", name: "Vey Toran", attributes: { phys: 1, ref: 2, soc: 0, ment: 1 }, skills: { firearms: 2 }, nanomancy: { knownEffects: [], customEffects: [{ id: "hb-x", name: "Ember", field: "burner", dc: "9-nd" }] }, createdAt: now, updatedAt: now, version: 1 };
+  const pregen = await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "pregen", entry: { name: "Vey Toran", role: "Scout", summary: "Fast and quiet.", character } } });
+  assert.equal(pregen.status, 201, JSON.stringify(pregen.data));
+  assert.equal(pregen.data.item.entry.character.attributes.ref, 2);
+  const badCharacter = await gm.client.req("POST", "/homebrew", { json: { kind: "pregen", entry: { name: "Broken", character: { ...character, attributes: { phys: 1 } } } } });
+  assert.equal(badCharacter.status, 400);
+  assert.match(badCharacter.data.details.join(" "), /entry\.character\.attributes\.ref is required/);
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "pregen", entry: { name: "Nobody" } } })).status, 400);
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "pregen", entry: { name: "Huge", character: { ...character, notes: "x".repeat(300000) } } } })).status, 400);
+  const pregenCopy = await fan.client.req("POST", `/homebrew/${pregen.data.item.id}/copy`);
+  assert.equal(pregenCopy.status, 201, JSON.stringify(pregenCopy.data));
+  assert.equal(pregenCopy.data.item.entry.character.name, "Vey Toran");
+
   // Going private again hides it; deleting removes it.
   await gm.client.req("PUT", `/homebrew/${item.id}`, { json: { ...blaster, visibility: "private" } });
   assert.equal((await anon.req("GET", `/homebrew/${item.id}`)).status, 404);

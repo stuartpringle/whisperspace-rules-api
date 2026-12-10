@@ -61,13 +61,18 @@ const HOMEBREW_KINDS = [
     "path" => "string", "dc" => "string", "range" => "string", "actionMin" => "number", "actionMax" => "number",
     "actionLabel" => "string", "text" => "string",
   ],
+  // Pregens: a snapshot of a character (sdk CharacterRecordV1, checked against the character schema)
+  // that others copy into their own characters. role: a short tag ("Soldier", "Hacker").
+  "pregen" => ["role" => "string", "summary" => "string", "character" => "character"],
 ];
 
 /** Fields a kind can't do without, beyond the name. */
 const HOMEBREW_REQUIRED = [
   "nanomancy" => ["field"],
   "empathy" => ["path"],
+  "pregen" => ["character"],
 ];
+const HOMEBREW_CHARACTER_MAX_BYTES = 262144;
 const NANOMANCY_FIELDS = ["burner", "physic", "kinetic"];
 
 function ensure_homebrew_table(PDO $pdo): void {
@@ -122,6 +127,19 @@ function homebrew_clean_body(array $body): array {
       if (!is_string($value)) $errors[] = "entry.{$field} must be text";
       elseif (mb_strlen($value) > HOMEBREW_TEXT_MAX) $errors[] = "entry.{$field} is too long (max " . HOMEBREW_TEXT_MAX . ")";
       elseif (trim($value) !== "") $clean[$field] = trim($value);
+    } elseif ($type === "character") {
+      if (!is_array($value) || array_is_list($value)) {
+        $errors[] = "entry.{$field} must be a character";
+        continue;
+      }
+      if (strlen((string)json_encode($value)) > HOMEBREW_CHARACTER_MAX_BYTES) {
+        $errors[] = "entry.{$field} is too large";
+        continue;
+      }
+      $characterErrors = [];
+      validate_value($value, load_schema(), "entry.{$field}", $characterErrors);
+      if ($characterErrors) array_push($errors, ...array_slice($characterErrors, 0, 10));
+      else $clean[$field] = $value;
     } elseif ($type === "number") {
       if (!is_int($value) && !is_float($value)) $errors[] = "entry.{$field} must be a number";
       elseif (!is_finite((float)$value) || $value < 0 || $value > HOMEBREW_NUMBER_MAX) $errors[] = "entry.{$field} must be between 0 and " . HOMEBREW_NUMBER_MAX;
