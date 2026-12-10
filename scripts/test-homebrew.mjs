@@ -2,8 +2,10 @@
 // Homebrew gear API regression test: per-kind validation (catalog shape, unknown fields refused),
 // private by default, sharing needs a display name, community browsing with authors (never emails),
 // only owners edit, copies are private, official is admin-only.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import assert from "node:assert/strict";
-import { startCharacterApi } from "./lib/character-api-test.mjs";
+import { ECOSYSTEM, startCharacterApi } from "./lib/character-api-test.mjs";
 
 const { Client, signup, makeAdmin, finish } = startCharacterApi("homebrew");
 
@@ -144,6 +146,33 @@ async function run() {
     assert.match(r.data.details.join(" "), why);
   }
   assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "loottable", entry: { name: "Bad", rolls: 21, rows: [] } } })).status, 400);
+  // Encounters: NPC groups (record snapshots, checked), an embedded loot table, an ambush preset.
+  const guardRecord = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
+  const encounter = { kind: "encounter", entry: {
+    name: "Dock ambush", description: "Smugglers wait in the crates.",
+    groups: [{ npc: { id: guardRecord.id, record: guardRecord }, count: 3, hidden: true }, { npc: { id: "npc-2", record: { ...guardRecord, id: "npc-2", name: "Boss" } }, count: 1 }],
+    loot: { name: "Dock crate", rolls: 2, rows: lootTable.entry.rows },
+    ambush: { ambushers: "npc", severity: 3 },
+  } };
+  const enc = await gm.client.req("POST", "/homebrew", { json: encounter });
+  assert.equal(enc.status, 201, JSON.stringify(enc.data));
+  assert.equal(enc.data.item.entry.groups[0].count, 3);
+  assert.equal(enc.data.item.entry.groups[0].hidden, true);
+  assert.equal(enc.data.item.entry.groups[1].hidden, undefined);
+  assert.equal(enc.data.item.entry.loot.rows.length, 3);
+  assert.deepEqual(enc.data.item.entry.ambush, { ambushers: "npc", severity: 3 });
+  const badEncounters = [
+    [{ groups: [] }, /1 to 12 groups/],
+    [{ groups: [{ npc: { id: "x", record: { ...guardRecord, tier: 9 } }, count: 1 }] }, /npc\.record/],
+    [{ groups: [{ npc: { id: "x", record: guardRecord }, count: 17 }] }, /count/],
+    [{ groups: encounter.entry.groups, ambush: { ambushers: "gm" } }, /ambush/],
+    [{ groups: encounter.entry.groups, loot: { name: "Empty", rolls: 1, rows: [] } }, /loot/],
+  ];
+  for (const [entry, why] of badEncounters) {
+    const r = await gm.client.req("POST", "/homebrew", { json: { kind: "encounter", entry: { name: "Bad", ...entry } } });
+    assert.equal(r.status, 400, JSON.stringify(entry).slice(0, 80));
+    assert.match(r.data.details.join(" "), why);
+  }
 
   const pregenCopy = await fan.client.req("POST", `/homebrew/${pregen.data.item.id}/copy`);
   assert.equal(pregenCopy.status, 201, JSON.stringify(pregenCopy.data));

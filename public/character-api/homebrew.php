@@ -66,6 +66,10 @@ const HOMEBREW_KINDS = [
   "pregen" => ["role" => "string", "summary" => "string", "character" => "character"],
   // Loot tables (sdk lootTable.ts): weighted rows of gear or credits, rolled `rolls` times.
   "loottable" => ["description" => "string", "rolls" => "number", "rows" => "lootrows"],
+  // Encounters (sdk encounter.ts): groups of NPCs (each a snapshot of the record, so a shared
+  // encounter works without access to the NPCs; the GM's live copy is used when they can see it),
+  // an optional loot table (carried whole) and an optional ambush preset.
+  "encounter" => ["description" => "string", "groups" => "encountergroups", "loot" => "loottable", "ambush" => "ambush"],
 ];
 
 /** Fields a kind can't do without, beyond the name. */
@@ -74,7 +78,11 @@ const HOMEBREW_REQUIRED = [
   "empathy" => ["path"],
   "pregen" => ["character"],
   "loottable" => ["rows"],
+  "encounter" => ["groups"],
 ];
+const HOMEBREW_ENCOUNTER_MAX_GROUPS = 12;
+const HOMEBREW_ENCOUNTER_MAX_COUNT = 16;
+const HOMEBREW_NPC_SNAPSHOT_MAX_BYTES = 65536;
 const HOMEBREW_CHARACTER_MAX_BYTES = 262144;
 const NANOMANCY_FIELDS = ["burner", "physic", "kinetic"];
 
@@ -146,6 +154,15 @@ function homebrew_clean_body(array $body): array {
     } elseif ($type === "lootrows") {
       $rows = homebrew_clean_loot_rows($value, $errors);
       if ($rows !== null) $clean[$field] = $rows;
+    } elseif ($type === "encountergroups") {
+      $groups = homebrew_clean_encounter_groups($value, $errors);
+      if ($groups !== null) $clean[$field] = $groups;
+    } elseif ($type === "loottable") {
+      $table = homebrew_clean_embedded_loot($value, $errors);
+      if ($table !== null) $clean[$field] = $table;
+    } elseif ($type === "ambush") {
+      $ambush = homebrew_clean_ambush($value, $errors);
+      if ($ambush !== null) $clean[$field] = $ambush;
     } elseif ($type === "number") {
       if (!is_int($value) && !is_float($value)) $errors[] = "entry.{$field} must be a number";
       elseif (!is_finite((float)$value) || $value < 0 || $value > HOMEBREW_NUMBER_MAX) $errors[] = "entry.{$field} must be between 0 and " . HOMEBREW_NUMBER_MAX;
@@ -244,6 +261,71 @@ function homebrew_clean_loot_rows($value, array &$errors): ?array {
     }
     $clean["item"] = $cleanItem;
     $out[] = $clean;
+  }
+  return $out;
+}
+
+/**
+ * An encounter's NPC groups, or null (errors added): 1 to 12 of { npc: { id, record }, count 1-16,
+ * hidden? }. record is a snapshot of the NPC (sdk NpcRecordV1, checked, at most 64 KB).
+ */
+function homebrew_clean_encounter_groups($value, array &$errors): ?array {
+  if (!is_array($value) || !array_is_list($value) || count($value) < 1 || count($value) > HOMEBREW_ENCOUNTER_MAX_GROUPS) {
+    $errors[] = "entry.groups must be a list of 1 to " . HOMEBREW_ENCOUNTER_MAX_GROUPS . " groups";
+    return null;
+  }
+  $out = [];
+  foreach ($value as $i => $group) {
+    $at = "entry.groups[{$i}]";
+    if (!is_array($group) || array_is_list($group)) { $errors[] = "{$at} must be an object"; continue; }
+    $count = $group["count"] ?? 1;
+    if (!is_int($count) || $count < 1 || $count > HOMEBREW_ENCOUNTER_MAX_COUNT) { $errors[] = "{$at}.count must be a whole number from 1 to " . HOMEBREW_ENCOUNTER_MAX_COUNT; continue; }
+    $hidden = $group["hidden"] ?? false;
+    if (!is_bool($hidden)) { $errors[] = "{$at}.hidden must be true or false"; continue; }
+    $npc = $group["npc"] ?? null;
+    $id = is_array($npc) ? ($npc["id"] ?? null) : null;
+    $record = is_array($npc) ? ($npc["record"] ?? null) : null;
+    if (!is_string($id) || $id === "" || mb_strlen($id) > 100 || !is_array($record) || array_is_list($record)) {
+      $errors[] = "{$at}.npc must be { id, record }";
+      continue;
+    }
+    if (strlen((string)json_encode($record)) > HOMEBREW_NPC_SNAPSHOT_MAX_BYTES) { $errors[] = "{$at}.npc.record is too large"; continue; }
+    $recordErrors = validate_npc_record($record);
+    if ($recordErrors) {
+      foreach (array_slice($recordErrors, 0, 5) as $e) $errors[] = "{$at}.npc.record {$e}";
+      continue;
+    }
+    $out[] = ["npc" => ["id" => $id, "record" => $record], "count" => $count] + ($hidden ? ["hidden" => true] : []);
+  }
+  return $out;
+}
+
+/** A loot table carried whole (an encounter's loot): { name, rolls 1-20, rows }. */
+function homebrew_clean_embedded_loot($value, array &$errors): ?array {
+  if (!is_array($value) || array_is_list($value)) { $errors[] = "entry.loot must be a loot table"; return null; }
+  $name = $value["name"] ?? null;
+  $rolls = $value["rolls"] ?? 1;
+  if (!is_string($name) || trim($name) === "" || mb_strlen($name) > HOMEBREW_NAME_MAX) { $errors[] = "entry.loot.name must be text of 1 to " . HOMEBREW_NAME_MAX . " characters"; return null; }
+  if (!is_int($rolls) || $rolls < 1 || $rolls > 20) { $errors[] = "entry.loot.rolls must be a whole number from 1 to 20"; return null; }
+  $rowErrors = [];
+  $rows = homebrew_clean_loot_rows($value["rows"] ?? null, $rowErrors);
+  if ($rowErrors || !$rows) {
+    $errors[] = "entry.loot.rows: " . ($rowErrors[0] ?? "at least one row");
+    return null;
+  }
+  return ["name" => trim($name), "rolls" => $rolls, "rows" => $rows];
+}
+
+/** An encounter's ambush preset: { ambushers: "npc" | "pc", severity?: 1-5 }. */
+function homebrew_clean_ambush($value, array &$errors): ?array {
+  if (!is_array($value) || array_is_list($value) || !in_array($value["ambushers"] ?? null, ["npc", "pc"], true)) {
+    $errors[] = "entry.ambush must be { ambushers: npc or pc, severity? }";
+    return null;
+  }
+  $out = ["ambushers" => $value["ambushers"]];
+  if (array_key_exists("severity", $value) && $value["severity"] !== null) {
+    if (!is_int($value["severity"]) || $value["severity"] < 1 || $value["severity"] > 5) { $errors[] = "entry.ambush.severity must be 1 to 5"; return null; }
+    $out["severity"] = $value["severity"];
   }
   return $out;
 }
