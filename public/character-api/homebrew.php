@@ -450,8 +450,11 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
     return "(visibility IN ('public', 'official') OR owner_user_id = :viewer)";
   };
   $listsOf = null; // scope=lists: the caller's own and followed list ids
+  $snapshotRows = null; // ?list= of a module with versions: the viewer's version (modules.php)
+  $versioned = []; // scope=lists: such modules, list id => their rows
   if (isset($_GET["list"])) {
     $list = npc_list_fetch_viewable($pdo, (string)$_GET["list"], $user);
+    $snapshotRows = module_rows_for($pdo, $list, $user, "homebrew");
     $where[] = "id IN (SELECT homebrew_id FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :list)";
     $params[":list"] = $list["id"];
     $where[] = $visibleInList();
@@ -475,10 +478,17 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
         if (!$listsOf) respond(200, ["items" => []]);
         $marks = [];
         foreach (array_keys($listsOf) as $i => $id) {
+          $listRow = $pdo->prepare("SELECT * FROM " . NPC_LISTS_TABLE . " WHERE id = :id");
+          $listRow->execute([":id" => $id]);
+          $rowsOf = module_rows_for($pdo, $listRow->fetch(PDO::FETCH_ASSOC) ?: ["id" => $id, "owner_user_id" => $user["id"]], $user, "homebrew");
+          if ($rowsOf !== null) {
+            $versioned[$id] = $rowsOf;
+            continue;
+          }
           $marks[] = ":l{$i}";
           $params[":l{$i}"] = $id;
         }
-        $where[] = "id IN (SELECT homebrew_id FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id IN (" . implode(", ", $marks) . "))";
+        $where[] = $marks ? "id IN (SELECT homebrew_id FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id IN (" . implode(", ", $marks) . "))" : "1 = 0";
         $where[] = $visibleInList();
         break;
       case "default":
@@ -506,16 +516,38 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
   $offset = max(0, (int)($_GET["offset"] ?? 0));
   // Most used is counted, not stored: sort every match, then take the page.
   $page = $sort === "popular" ? "" : " LIMIT {$limit} OFFSET {$offset}";
-  $stmt = $pdo->prepare("SELECT * FROM homebrew WHERE " . implode(" AND ", $where) . " ORDER BY {$order}{$page}");
-  $stmt->execute($params);
-  $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  // Rows from a module version, filtered like the query would.
+  $matches = fn(array $row) => ($kind === null || $row["kind"] === $kind) && ($q === "" || str_contains(mb_strtolower((string)$row["name"]), mb_strtolower(mb_substr($q, 0, 80))));
+  if ($snapshotRows !== null) {
+    $rows = array_values(array_filter($snapshotRows, $matches));
+    usort($rows, fn($a, $b) => strcmp((string)$a["name"], (string)$b["name"]));
+  } else {
+    $stmt = $pdo->prepare("SELECT * FROM homebrew WHERE " . implode(" AND ", $where) . " ORDER BY {$order}{$page}");
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  }
   $uses = content_uses($pdo, "homebrew", $rows);
   if ($sort === "popular") {
     usort($rows, fn($a, $b) => ($uses[$b["id"]] <=> $uses[$a["id"]]) ?: strcmp((string)$b["published_at"], (string)$a["published_at"]));
     $rows = array_slice($rows, $offset, $limit);
   }
   $authors = content_authors($pdo, $rows);
-  $inLists = $listsOf === null ? [] : homebrew_lists_holding($pdo, $listsOf, array_column($rows, "id"));
+  $inLists = $listsOf === null ? [] : homebrew_lists_holding($pdo, array_diff_key($listsOf, $versioned), array_column($rows, "id"));
+  // Versioned modules' entries join the rest (an entry already there just gains the list).
+  $have = array_flip(array_column($rows, "id"));
+  foreach ($versioned as $listId => $listRows) {
+    foreach (array_filter($listRows, $matches) as $row) {
+      if (!isset($have[$row["id"]])) {
+        $rows[] = $row;
+        $have[$row["id"]] = true;
+      }
+      $inLists[$row["id"]][] = ["id" => $listId, "name" => $listsOf[$listId]];
+    }
+  }
+  if ($versioned) {
+    $authors = content_authors($pdo, $rows);
+    $uses = content_uses($pdo, "homebrew", $rows);
+  }
   respond(200, ["items" => array_map(function ($row) use ($user, $hasValidApiKey, $authors, $uses, $listsOf, $inLists) {
     $view = homebrew_view($row, $user, $hasValidApiKey, $authors) + ["uses" => $uses[$row["id"]] ?? 0];
     if ($listsOf !== null) $view["lists"] = $inLists[$row["id"]] ?? [];
@@ -608,6 +640,13 @@ function handle_homebrew(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     rate_limit(60, 3600, "homebrew-media");
     $file = npc_store_image(npc_process_image(read_upload_body(), "handout"));
     respond(201, ["url" => npc_media_base_url() . "/npc-media/" . $file]);
+  }
+
+  // Copying from a module version (?list=): the entry as that version has it, even if the author
+  // has since changed or deleted it.
+  if (count($tail) === 3 && $tail[2] === "copy" && $method === "POST" && isset($_GET["list"])) {
+    $versionRow = module_row_from($pdo, (string)$_GET["list"], $user, "homebrew", (string)$tail[1]);
+    if ($versionRow !== null) homebrew_copy($pdo, $versionRow, $hasValidApiKey);
   }
 
   $row = homebrew_fetch_row($pdo, (string)$tail[1]);

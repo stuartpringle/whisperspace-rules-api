@@ -171,12 +171,15 @@ function npc_image_files(array $record): array {
   return $files;
 }
 
-/** Delete media files that no NPC or homebrew entry references any more (copies share files). */
+/** Where media files are referred to (table => column): NPCs, homebrew, module covers, module versions. */
+const NPC_MEDIA_REFERENCES = ["npcs" => "data", "homebrew" => "data", "npc_lists" => "module", "npc_list_versions" => "snapshot"];
+
+/** Delete media files that nothing references any more (copies and versions share files). */
 function npc_cleanup_media(PDO $pdo, array $files): void {
   foreach (array_unique($files) as $file) {
     $count = 0;
-    foreach (["npcs", "homebrew"] as $table) {
-      $stmt = $pdo->prepare("SELECT COUNT(*) AS count FROM {$table} WHERE data LIKE :pattern");
+    foreach (NPC_MEDIA_REFERENCES as $table => $column) {
+      $stmt = $pdo->prepare("SELECT COUNT(*) AS count FROM {$table} WHERE {$column} LIKE :pattern");
       $stmt->execute([":pattern" => "%/npc-media/{$file}%"]);
       $count += (int)($stmt->fetch(PDO::FETCH_ASSOC)["count"] ?? 0);
     }
@@ -379,7 +382,9 @@ function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
   // the scope; only the members the viewer can see.
   if (isset($_GET["list"])) {
     $list = npc_list_fetch_viewable($pdo, (string)$_GET["list"], $user);
-    npc_list_respond_rows($pdo, npc_list_member_rows($pdo, $list["id"], $user), $user, $hasValidApiKey);
+    // A module with versions: the viewer's version (modules.php).
+    $versionRows = module_rows_for($pdo, $list, $user, "npcs");
+    npc_list_respond_rows($pdo, $versionRows ?? npc_list_member_rows($pdo, $list["id"], $user), $user, $hasValidApiKey);
   }
   $scope = strtolower((string)($_GET["scope"] ?? "default"));
   $where = [];
@@ -540,6 +545,15 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
   // POST /npcs/generate (admin): queue an AI stat-block request (npc-generate-jobs.php).
   if (count($tail) === 2 && $tail[1] === "generate" && $method === "POST") {
     npc_generate_queue($pdo);
+  }
+
+  // Copying from a module version (?list=): the NPC as that version has it.
+  if (count($tail) === 3 && ($tail[2] ?? null) === "copy" && $method === "POST" && isset($_GET["list"])) {
+    $versionRow = module_row_from($pdo, (string)$_GET["list"], $user, "npcs", (string)$tail[1]);
+    if ($versionRow !== null) {
+      require_csrf();
+      npc_copy($pdo, $versionRow, $hasValidApiKey);
+    }
   }
 
   $row = npc_fetch_row($pdo, (string)$tail[1]);

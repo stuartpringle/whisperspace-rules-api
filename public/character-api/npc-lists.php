@@ -111,7 +111,7 @@ function npc_lists_for_user(PDO $pdo, array $user, ?array $contains = null): arr
   $sql .= " FROM " . NPC_LISTS_TABLE . " l WHERE l.owner_user_id = :owner ORDER BY l.name ASC";
   $stmt = $pdo->prepare($sql);
   $stmt->execute($params);
-  return array_map(function (array $row) use ($contains) {
+  return array_map(function (array $row) use ($contains, $pdo, $user) {
     $item = [
       "id" => $row["id"],
       "name" => $row["name"],
@@ -124,7 +124,7 @@ function npc_lists_for_user(PDO $pdo, array $user, ?array $contains = null): arr
       "hidden" => !empty($row["hidden_at"]),
       "createdAt" => $row["created_at"],
       "updatedAt" => $row["updated_at"],
-    ];
+    ] + module_list_fields($pdo, $row, $user);
     if ($contains !== null) $item["contains"] = (int)$row["has_item"] > 0;
     return $item;
   }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
@@ -266,14 +266,24 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }
     if ($method === "DELETE") {
+      // Media its module and versions referred to (covers, version copies of pictures).
+      $media = homebrew_media_files(["data" => (string)($list["module"] ?? "")]);
+      $snaps = $pdo->prepare("SELECT snapshot FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE list_id = :id");
+      $snaps->execute([":id" => $list["id"]]);
+      foreach ($snaps->fetchAll(PDO::FETCH_COLUMN) ?: [] as $snapshot) $media = array_merge($media, homebrew_media_files(["data" => (string)$snapshot]));
+      $pdo->prepare("DELETE FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
       $pdo->prepare("DELETE FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
       $pdo->prepare("DELETE FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
       npc_list_forget_follows($pdo, $list["id"]);
       $pdo->prepare("DELETE FROM " . NPC_LISTS_TABLE . " WHERE id = :id")->execute([":id" => $list["id"]]);
+      npc_cleanup_media($pdo, $media);
       respond(200, ["ok" => true]);
     }
     respond_error(405, "method_not_allowed");
   }
+
+  // Modules (modules.php): the module object and its versions.
+  if (count($tail) === 3 && in_array($tail[2], ["module", "versions"], true)) handle_module_owner($pdo, $list, $user, $tail);
 
   // Bulk: { add: [ids], remove: [ids] }. NPCs the user can't see are skipped.
   if (count($tail) === 3 && $tail[2] === "npcs") {

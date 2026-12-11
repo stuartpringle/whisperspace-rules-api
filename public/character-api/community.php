@@ -141,7 +141,7 @@ function npc_list_fetch_viewable(PDO $pdo, string $listId, ?array $user): array 
  * Public lists as anyone sees them: NPC count (public and official NPCs only), followers, author,
  * and whether the viewer follows each. $where/$params narrow it further.
  */
-function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $params, string $order, int $limit, int $offset): array {
+function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $params, string $order, int $limit, int $offset, bool $withModule = true): array {
   $items = NPC_LIST_ITEMS_TABLE;
   $follows = NPC_LIST_FOLLOWS_TABLE;
   $sql = "SELECT l.*, u.display_name AS author,"
@@ -155,7 +155,12 @@ function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $par
   $sql .= " FROM " . NPC_LISTS_TABLE . " l JOIN users u ON u.id = l.owner_user_id WHERE {$where} ORDER BY {$order} LIMIT {$limit} OFFSET {$offset}";
   $stmt = $pdo->prepare($sql);
   $stmt->execute($params);
-  return array_map(fn(array $row) => community_list_item($row, $viewer), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+  return array_map(function (array $row) use ($viewer, $pdo, $withModule) {
+    $item = community_list_item($row, $viewer);
+    // Modules (modules.php): the viewer's version of the module; browsing gets only whether it is one.
+    if ($withModule) return $item + module_list_fields($pdo, $row, $viewer);
+    return $item + ["isModule" => !empty($row["module"]), "latestVersion" => module_latest_version($pdo, $row["id"])];
+  }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 }
 
 function community_list_item(array $row, ?array $viewer): array {
@@ -220,7 +225,7 @@ function handle_community(PDO $pdo, array $tail): void {
     $order = ($_GET["sort"] ?? "popular") === "new" ? "l.published_at DESC, l.name ASC" : "follower_count DESC, l.updated_at DESC";
     $limit = max(1, min(COMMUNITY_PAGE_MAX, (int)($_GET["limit"] ?? 50)));
     $offset = max(0, (int)($_GET["offset"] ?? 0));
-    respond(200, ["items" => community_list_rows($pdo, $user, $where, $params, $order, $limit, $offset)]);
+    respond(200, ["items" => community_list_rows($pdo, $user, $where, $params, $order, $limit, $offset, false)]);
   }
 
   $list = npc_list_fetch_viewable($pdo, (string)$tail[2], $user);
@@ -230,6 +235,8 @@ function handle_community(PDO $pdo, array $tail): void {
     respond(200, ["list" => $rows[0]]);
   }
 
+  if (count($tail) === 4 && in_array($tail[3], ["versions", "changes"], true)) handle_module_public($pdo, $list, $user, $tail);
+
   if (count($tail) === 4 && $tail[3] === "follow") {
     $user = require_auth($pdo);
     require_csrf();
@@ -237,11 +244,16 @@ function handle_community(PDO $pdo, array $tail): void {
       if (($list["visibility"] ?? "private") !== "public") respond_error(404, "list_not_found");
       if ($list["owner_user_id"] === $user["id"]) respond_error(400, "own_list", ["message" => "That's your own list."]);
       rate_limit(300, 3600, "list-follow");
+      // A module with versions: the version picked ({ versionId }), else the latest.
+      $versionId = module_follow_version($pdo, $list, parse_body()["versionId"] ?? null);
       $exists = $pdo->prepare("SELECT 1 FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :uid AND list_id = :list");
       $exists->execute([":uid" => $user["id"], ":list" => $list["id"]]);
       if (!$exists->fetchColumn()) {
-        $pdo->prepare("INSERT INTO " . NPC_LIST_FOLLOWS_TABLE . " (user_id, list_id, followed_at) VALUES (:uid, :list, :now)")
-          ->execute([":uid" => $user["id"], ":list" => $list["id"], ":now" => gmdate("c")]);
+        $pdo->prepare("INSERT INTO " . NPC_LIST_FOLLOWS_TABLE . " (user_id, list_id, followed_at, version_id) VALUES (:uid, :list, :now, :version)")
+          ->execute([":uid" => $user["id"], ":list" => $list["id"], ":now" => gmdate("c"), ":version" => $versionId]);
+      } else {
+        $pdo->prepare("UPDATE " . NPC_LIST_FOLLOWS_TABLE . " SET version_id = :version WHERE user_id = :uid AND list_id = :list")
+          ->execute([":version" => $versionId, ":uid" => $user["id"], ":list" => $list["id"]]);
       }
     } elseif ($method === "DELETE") {
       $pdo->prepare("DELETE FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :uid AND list_id = :list")

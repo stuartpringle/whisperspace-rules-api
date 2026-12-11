@@ -430,6 +430,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_integration_tokens_table($pdo);
   ensure_npc_list_tables($pdo);
   ensure_community_schema($pdo);
+  ensure_module_schema($pdo);
   ensure_homebrew_table($pdo);
   ensure_moderation_schema($pdo);
 }
@@ -2173,6 +2174,7 @@ if (count($tail) === 0) {
 require_once __DIR__ . "/npcs.php";
 require_once __DIR__ . "/npc-lists.php";
 require_once __DIR__ . "/community.php";
+require_once __DIR__ . "/modules.php";
 require_once __DIR__ . "/homebrew.php";
 require_once __DIR__ . "/moderation.php";
 require_once __DIR__ . "/integrations.php";

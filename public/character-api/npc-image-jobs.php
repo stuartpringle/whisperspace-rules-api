@@ -341,12 +341,11 @@ function npc_media_sweep(PDO $pdo, int $minAgeSeconds = NPC_MEDIA_SWEEP_MIN_AGE_
   $dir = npc_media_dir();
   if (!is_dir($dir)) return 0;
   $keep = [];
-  foreach ($pdo->query("SELECT data FROM npcs")->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
-    foreach (npc_image_files(npc_decode($row)) as $file) $keep[$file] = true;
-  }
-  // Homebrew uses media too (handout pictures).
-  foreach ($pdo->query("SELECT data FROM homebrew WHERE data LIKE '%/npc-media/%'")->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
-    foreach (homebrew_media_files($row) as $file) $keep[$file] = true;
+  // Everything that refers to media: NPCs, homebrew (handouts), module covers and versions.
+  foreach (NPC_MEDIA_REFERENCES as $table => $column) {
+    foreach ($pdo->query("SELECT {$column} AS data FROM {$table} WHERE {$column} LIKE '%/npc-media/%'")->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
+      foreach (homebrew_media_files($row) as $file) $keep[$file] = true;
+    }
   }
   foreach ($pdo->query("SELECT reference FROM npc_image_jobs WHERE status IN ('queued', 'running')")->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
     if (is_string($row["reference"] ?? null)) $keep[$row["reference"]] = true;
