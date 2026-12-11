@@ -74,7 +74,7 @@ const HOMEBREW_KINDS = [
   // Handouts: text to read aloud or hand over, and/or a picture (a letter, a map, a photo) uploaded
   // through POST /homebrew/media (only our own media URLs: players' browsers load it). The GM
   // reveals it to players in Owlbear.
-  "handout" => ["text" => "longtext", "image" => "media"],
+  "handout" => ["text" => "longtext", "image" => "media", "font" => "string"],
 ];
 
 /** Fields a kind can't do without, beyond the name. */
@@ -200,6 +200,10 @@ function homebrew_clean_body(array $body): array {
   }
   if ($kind === "handout" && !isset($clean["text"]) && !isset($clean["image"])) {
     $errors[] = "a handout needs text or an image";
+  }
+  // Handout fonts: the sdk's HANDOUT_FONTS.
+  if ($kind === "handout" && isset($clean["font"]) && !in_array($clean["font"], ["plain", "typewriter", "handwritten", "print", "terminal", "display"], true)) {
+    $errors[] = "entry.font is not a handout font";
   }
   if ($kind === "loottable" && isset($clean["rolls"]) && ($clean["rolls"] < 1 || $clean["rolls"] > 20 || floor($clean["rolls"]) != $clean["rolls"])) {
     $errors[] = "entry.rolls must be a whole number from 1 to 20";

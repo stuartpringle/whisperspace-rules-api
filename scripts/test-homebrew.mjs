@@ -189,6 +189,9 @@ async function run() {
   assert.equal(handout.status, 201, JSON.stringify(handout.data));
   assert.equal(handout.data.item.entry.text, "Meet me at dock 9.\n\n— V");
   assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "handout", entry: { name: "Long", text: "x".repeat(8001) } } })).status, 400);
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "handout", entry: { name: "Font", text: "x", font: "comic" } } })).status, 400, "unknown font");
+  const typed = await gm.client.req("POST", "/homebrew", { json: { kind: "handout", entry: { name: "Dossier", text: "# Subject\n**Wanted**", font: "typewriter" } } });
+  assert.equal(typed.data.item.entry.font, "typewriter");
   const handoutCopy = await gm.client.req("POST", `/homebrew/${handout.data.item.id}/copy`);
   assert.equal(handoutCopy.status, 201);
   // The copy shares the picture: deleting the original keeps the file; deleting the copy too removes it.
