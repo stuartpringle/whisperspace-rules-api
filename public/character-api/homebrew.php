@@ -319,7 +319,7 @@ function homebrew_clean_encounter_groups($value, array &$errors): ?array {
   return $out;
 }
 
-/** A loot table carried whole (an encounter's loot): { name, rolls 1-20, rows }. */
+/** A loot table carried whole (an encounter's loot): { name, rolls 1-20, rows, sourceId? (the homebrew table it came from) }. */
 function homebrew_clean_embedded_loot($value, array &$errors): ?array {
   if (!is_array($value) || array_is_list($value)) { $errors[] = "entry.loot must be a loot table"; return null; }
   $name = $value["name"] ?? null;
@@ -332,7 +332,9 @@ function homebrew_clean_embedded_loot($value, array &$errors): ?array {
     $errors[] = "entry.loot.rows: " . ($rowErrors[0] ?? "at least one row");
     return null;
   }
-  return ["name" => trim($name), "rolls" => $rolls, "rows" => $rows];
+  $sourceId = $value["sourceId"] ?? null;
+  $source = is_string($sourceId) && $sourceId !== "" && mb_strlen($sourceId) <= 100 ? ["sourceId" => $sourceId] : [];
+  return ["name" => trim($name), "rolls" => $rolls, "rows" => $rows] + $source;
 }
 
 /** An encounter's ambush preset: { ambushers: "npc" | "pc", severity?: 1-5 }. */

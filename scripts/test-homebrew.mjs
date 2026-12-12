@@ -151,7 +151,7 @@ async function run() {
   const encounter = { kind: "encounter", entry: {
     name: "Dock ambush", description: "Smugglers wait in the crates.",
     groups: [{ npc: { id: guardRecord.id, record: guardRecord }, count: 3, hidden: true }, { npc: { id: "npc-2", record: { ...guardRecord, id: "npc-2", name: "Boss" } }, count: 1 }],
-    loot: { name: "Dock crate", rolls: 2, rows: lootTable.entry.rows },
+    loot: { name: "Dock crate", rolls: 2, rows: lootTable.entry.rows, sourceId: "hb-table-1" },
     ambush: { ambushers: "npc", severity: 3 },
   } };
   const enc = await gm.client.req("POST", "/homebrew", { json: encounter });
@@ -160,6 +160,7 @@ async function run() {
   assert.equal(enc.data.item.entry.groups[0].hidden, true);
   assert.equal(enc.data.item.entry.groups[1].hidden, undefined);
   assert.equal(enc.data.item.entry.loot.rows.length, 3);
+  assert.equal(enc.data.item.entry.loot.sourceId, "hb-table-1"); // the table it came from, kept
   assert.deepEqual(enc.data.item.entry.ambush, { ambushers: "npc", severity: 3 });
   const badEncounters = [
     [{ groups: [] }, /1 to 12 groups/],
