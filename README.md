@@ -327,6 +327,7 @@ Auth endpoints:
 - `POST /character-api/auth/password/request`
 - `POST /character-api/auth/password/reset`
 - `GET /character-api/auth/oauth/google`
+- `POST /character-api/auth/link/start`, `/auth/link/approve`, `/auth/link/poll` (session link, below)
 
 Auth contract:
 - **Request/response shapes:**
@@ -338,6 +339,7 @@ Auth contract:
   - `POST /character-api/auth/obr-room-capability`: body `{ "roomId": "<obrRoomId>" }`; requires authenticated session plus `X-CSRF-Token` and returns `200` with `{ "ok": true, "roomId": "...", "expiresAt": "...", "capability": "<token>" }`. The returned capability is the intended short-lived auth primitive for canonical OBR room sync.
   - `POST /character-api/auth/password/request`: body `{ "email": "..." }`; responds `200` with `{ "ok": true }` even if the email is not known (to avoid leaking accounts). Errors (e.g., `invalid_email`, `email_failure`) return `{ "error": "<code>" }`.
   - `POST /character-api/auth/password/reset`: body `{ "token": "...", "newPassword": "..." }`; on success responds `{ "ok": true }` and revokes existing sessions; errors include `missing_fields`, `invalid_token`, or `validation_failed`.
+  - Session link (`session-link.php`, test `npm run test:session-link`): signing in where the cookie can't reach (Owlbear's third-party iframe). `POST /auth/link/start` → `201 { code, pollToken, expiresAt }` (code `ABCD-EFGH`, 10 minutes, rate-limited); `POST /auth/link/approve { code }` (cookie session + CSRF; `404 link_not_found` when expired or used); `POST /auth/link/poll { pollToken }` → `{ status: "pending" }`, `410 link_expired`, or once `{ status: "approved", token, user }` (a new `user_sessions` row, claimed once). Clients send the token as `X-WS-Session`: when present it is the only credential read (a bad one never falls back to the cookie) and CSRF is skipped for a valid one; `POST /auth/logout` with it revokes that session only.
   - `GET /character-api/auth/oauth/google`: without query params, redirects to Google OAuth when configured; if OAuth env keys are missing it returns `500` with `{ "error": "oauth_unconfigured" }`. With `?code=...` (callback) it exchanges tokens, finds/creates the linked user, issues a session (sets cookies), and then redirects back to the `state` URL if it matches `WS_BUILDER_URL`, otherwise falls back to `WS_BUILDER_URL`.
   - Legacy DB compatibility: if `users` is still a Laravel-style table (`id` bigint auto-increment, `password` column), signup/login/OAuth fallback paths now use that schema instead of requiring `password_hash` + UUID `id`.
 - **Cookies / CSRF:** the API sets two cookies when a session exists: a **`ws_session`** http-only cookie containing a random 32-byte session token, and a non-HttpOnly **`ws_csrf`** cookie that mirrors the CSRF token. State-changing requests (`POST /auth/logout`, character `POST/PUT/DELETE`, etc.) require the `X-CSRF-Token` header to match the `ws_csrf` cookie. Cookies use `SameSite=Lax` and `Secure` when the request is over HTTPS, and `WS_COOKIE_DOMAIN` controls the domain scope.

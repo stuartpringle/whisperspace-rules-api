@@ -32,6 +32,7 @@ function get_allowed_cors_headers_value(): string {
     "If-Unmodified-Since",
     "X-WS-OBR-Write-Key",
     "X-WS-OBR-Room-Capability",
+    "X-WS-Session",
   ];
   $requestedRaw = $_SERVER["HTTP_ACCESS_CONTROL_REQUEST_HEADERS"] ?? "";
   if (is_string($requestedRaw) && trim($requestedRaw) !== "") {
@@ -433,6 +434,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_module_schema($pdo);
   ensure_homebrew_table($pdo);
   ensure_moderation_schema($pdo);
+  ensure_session_links_table($pdo);
 }
 
 function column_exists(PDO $pdo, string $table, string $column): bool {
@@ -977,6 +979,9 @@ function get_csrf_header_value(): string {
 }
 
 function require_csrf(): void {
+  // A request signed in by the X-WS-Session header (session-link.php) carries no cookie authority:
+  // browsers never add that header themselves, so there is nothing to forge.
+  if (session_header_token() !== "" && ($GLOBALS["pdo"] ?? null) instanceof PDO && current_user($GLOBALS["pdo"]) !== null) return;
   $cookie = $_COOKIE[CSRF_COOKIE] ?? "";
   $header = get_csrf_header_value();
   if ($cookie === "" || $header === "" || !hash_equals($cookie, $header)) {
@@ -991,7 +996,9 @@ function current_csrf_token(): string {
 function current_user(PDO $pdo): ?array {
   static $cached = null;
   if ($cached !== null) return $cached;
-  $token = $_COOKIE[SESSION_COOKIE] ?? "";
+  // The X-WS-Session header (session-link.php), when sent, is the only credential considered.
+  $headerToken = session_header_token();
+  $token = $headerToken !== "" ? $headerToken : ($_COOKIE[SESSION_COOKIE] ?? "");
   if ($token === "") return $cached = null;
   $hash = hash_token($token);
   $stmt = $pdo->prepare(<<<'SQL'
@@ -1491,6 +1498,7 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
   if (!isset($tail[1])) {
     respond_error(404, "not_found");
   }
+  if ($tail[1] === "link") handle_session_link($pdo, $tail);
   switch ($tail[1]) {
     case "signup":
       if ($method !== "POST") respond_error(405, "method_not_allowed");
@@ -1527,8 +1535,8 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
 
     case "logout":
       if ($method !== "POST") respond_error(405, "method_not_allowed");
-      require_csrf();
       $user = current_user($pdo);
+      require_csrf();
       if ($user) {
         revoke_session($pdo, $user["session_id"]);
       }
@@ -2178,6 +2186,7 @@ require_once __DIR__ . "/modules.php";
 require_once __DIR__ . "/homebrew.php";
 require_once __DIR__ . "/moderation.php";
 require_once __DIR__ . "/integrations.php";
+require_once __DIR__ . "/session-link.php";
 
 if ($tail[0] === "npc-media") {
   handle_npc_media($tail);

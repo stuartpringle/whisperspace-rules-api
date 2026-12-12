@@ -41,6 +41,7 @@
     "test:modules": "node scripts/test-modules.mjs",
     "test:moderation": "node scripts/test-moderation.mjs",
     "test:list-homebrew": "node scripts/test-list-homebrew.mjs",
+    "test:session-link": "node scripts/test-session-link.mjs",
     "build": "vite build",
     "dev": "npm run generate:data && vite",
     "preview": "vite preview --host"
