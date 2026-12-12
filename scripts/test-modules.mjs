@@ -83,6 +83,23 @@ async function run() {
   // The owner sees the live list.
   assert.deepEqual((await v1Items(A)).map((i) => i.name).sort(), ["Dock map", "Letter"]);
 
+  // Unpublished changes (owner only): the live module against v1; the private NPC counts as skipped.
+  assert.equal((await G.req("GET", `/npc-lists/${list.id}/changes`)).status, 404, "owner only");
+  const pending = (await A.req("GET", `/npc-lists/${list.id}/changes`)).data;
+  assert.deepEqual(pending.added.map((i) => i.name), ["Dock map"]);
+  assert.deepEqual(pending.removed.map((i) => i.name), ["Crate"]);
+  assert.deepEqual(pending.changed.map((i) => i.name), ["Letter"]);
+  assert.equal(pending.skipped, 1);
+  assert.equal(pending.any, true);
+  assert.equal(pending.since.label, "1.0");
+
+  // Reading an NPC through the list: the follower gets v1's copy; the author edits it live.
+  await A.req("PUT", `/npcs/${boss}`, { json: { ...(await A.req("GET", `/npcs/${boss}`)).data.record, name: "Dock Boss (revised)" } });
+  assert.equal((await G.req("GET", `/npcs/${boss}?list=${list.id}`)).data.record.name, "Dock Boss", "the follower's version");
+  assert.equal((await G.req("GET", `/npcs/${boss}`)).data.record.name, "Dock Boss (revised)", "without ?list: live");
+  assert.equal((await A.req("GET", `/npcs/${boss}?list=${list.id}`)).data.record.name, "Dock Boss (revised)", "the owner reads live");
+  assert.ok((await A.req("GET", `/npcs?scope=mine`)).data.items[0].createdAt, "summaries carry createdAt");
+
   // Copy from the version: the crate (deleted live) and the letter as v1 has it.
   const crateCopy = await G.req("POST", `/homebrew/${crate.id}/copy?list=${list.id}`);
   assert.equal(crateCopy.status, 201, JSON.stringify(crateCopy.data));
@@ -93,10 +110,16 @@ async function run() {
   const bossCopy = await G.req("POST", `/npcs/${boss}/copy?list=${list.id}`);
   assert.equal(bossCopy.status, 201);
   assert.equal(bossCopy.data.record.name, "Dock Boss");
+  assert.equal(bossCopy.data.meta.sourceNpcId, boss);
 
   // Publish v2; others who don't follow see the latest; the follower stays on v1 until they switch.
   const v2 = await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { changelog: "New map, fixed letter." } });
   assert.equal(v2.data.version.label, "2", "default label: the number");
+  const none = (await A.req("GET", `/npc-lists/${list.id}/changes`)).data;
+  assert.equal(none.any, false, JSON.stringify(none));
+  // Re-saving without changing anything isn't a change.
+  await A.req("PUT", `/homebrew/${letter.id}`, { json: { kind: "handout", visibility: "public", entry: { name: "Letter", text: "Meet me at dock 12." } } });
+  assert.equal((await A.req("GET", `/npc-lists/${list.id}/changes`)).data.any, false, "a re-save isn't a change");
   assert.deepEqual((await v1Items(anon)).map((i) => i.name).sort(), ["Dock map", "Letter"]);
   assert.deepEqual((await v1Items(G)).map((i) => i.name).sort(), ["Crate", "Letter"]);
   const versions = await G.req("GET", `/community/lists/${list.id}/versions`);
@@ -106,7 +129,7 @@ async function run() {
   assert.equal(changes.status, 200, JSON.stringify(changes.data));
   assert.deepEqual(changes.data.added.map((i) => i.name), ["Dock map"]);
   assert.deepEqual(changes.data.removed.map((i) => i.name), ["Crate"]);
-  assert.deepEqual(changes.data.changed.map((i) => i.name), ["Letter"]);
+  assert.deepEqual(changes.data.changed.map((i) => i.name), ["Dock Boss (revised)", "Letter"]);
   assert.equal(changes.data.sectionsChanged, true);
   assert.equal((await G.req("GET", `/community/lists/${list.id}/changes?from=nope`)).status, 404);
   const switched = await G.req("PUT", `/community/lists/${list.id}/follow`, { json: { versionId: v2.data.version.id } });
@@ -131,9 +154,25 @@ async function run() {
   await A.req("DELETE", `/homebrew/${poster.id}`);
   assert.ok(existsSync(join(mediaDir, picUrl.split("/").pop())), "a version still shows the poster");
 
-  // Back to a plain list: the module goes, versions stay listed.
+  // Back to a plain list: the module goes, versions stay listed, and the follower sees the live list.
   const plain = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { module: null } });
   assert.equal(plain.data.list.module, null);
+  assert.deepEqual((await v1Items(G)).map((i) => i.name).sort(), ["Letter"], "live members (the poster was deleted, the map hidden)");
+  assert.equal((await G.req("GET", `/npcs/${boss}?list=${list.id}`)).data.record.name, "Dock Boss (revised)");
+  assert.equal((await G.req("GET", `/community/lists/${list.id}`)).data.list.version, null);
+
+  // Encounters: a private NPC's notes stay with the encounter's owner.
+  const secretRecord = (await A.req("GET", `/npcs/${draft}`)).data.record;
+  await A.req("PUT", `/npcs/${draft}`, { json: { ...secretRecord, notes: "Secretly the mayor." } });
+  const bossRecord = (await A.req("GET", `/npcs/${boss}`)).data.record;
+  await A.req("PUT", `/npcs/${boss}`, { json: { ...bossRecord, notes: "Loud." } });
+  const withNotes = async (id) => (await A.req("GET", `/npcs/${id}`)).data.record;
+  const enc = await brew({ name: "Ambush", groups: [{ npc: { id: draft, record: await withNotes(draft) }, count: 1 }, { npc: { id: boss, record: await withNotes(boss) }, count: 2 }] }, "public", "encounter");
+  const notesOf = (item) => item.entry.groups.map((g) => g.npc.record.notes ?? null);
+  assert.deepEqual(notesOf(enc), ["Secretly the mayor.", "Loud."], "the owner sees every note");
+  assert.deepEqual(notesOf((await G.req("GET", `/homebrew/${enc.id}`)).data.item), [null, "Loud."], "others: not the private NPC's notes");
+  assert.deepEqual(notesOf((await anon.req("GET", `/homebrew?scope=public&kind=encounter`)).data.items.find((i) => i.id === enc.id)), [null, "Loud."]);
+  assert.deepEqual(notesOf((await G.req("POST", `/homebrew/${enc.id}/copy`)).data.item), [null, "Loud."], "nor in a copy");
   // Deleting the list removes its versions and the cover.
   assert.equal((await A.req("DELETE", `/npc-lists/${list.id}`)).status, 200);
   assert.ok(!existsSync(coverFile), "the cover went with the module");

@@ -10,12 +10,13 @@ declare(strict_types=1);
 // followers the one they picked (npc_list_follows.version_id; following picks the latest), anyone
 // else the latest. Only members others can see (public, official) go into a snapshot. Members later
 // hidden by moderation drop out of every snapshot; members the author deletes stay (a GM's table
-// keeps working).
+// keeps working). A list that stops being a module serves its live members again (versions kept).
 //
 //   PUT  /npc-lists/:id/module        { cover?, blurb?, tierMin?, tierMax?, playersMin?, playersMax?, sections }
 //                                     (null: back to a plain list)                     owner
 //   GET  /npc-lists/:id/versions      the versions (no snapshots)                       owner
 //   POST /npc-lists/:id/versions      { label?, changelog } publish a version          owner
+//   GET  /npc-lists/:id/changes       unpublished changes (live vs latest version), skipped count  owner
 //   GET  /community/lists/:id/versions                     versions (anyone who can see the list)
 //   GET  /community/lists/:id/changes?from=<vid>&to=<vid>  what changed between two versions
 //   PUT  /community/lists/:id/follow  { versionId? }        follow / switch version (community.php)
@@ -195,20 +196,11 @@ function module_publish(PDO $pdo, array $list, array $user): void {
   $number = (int)$stats["n"] + 1;
   $label = module_text($body["label"] ?? null, 40) ?? (string)$number;
 
-  $shared = "visibility IN ('public', 'official')";
-  $npcs = $pdo->prepare("SELECT n.* FROM npcs n JOIN " . NPC_LIST_ITEMS_TABLE . " i ON i.npc_id = n.id WHERE i.list_id = :id AND n.{$shared}");
-  $npcs->execute([":id" => $list["id"]]);
-  $homebrew = $pdo->prepare("SELECT h.* FROM homebrew h JOIN " . NPC_LIST_HOMEBREW_TABLE . " i ON i.homebrew_id = h.id WHERE i.list_id = :id AND h.{$shared}");
-  $homebrew->execute([":id" => $list["id"]]);
-  $npcRows = $npcs->fetchAll(PDO::FETCH_ASSOC) ?: [];
-  $homebrewRows = $homebrew->fetchAll(PDO::FETCH_ASSOC) ?: [];
-  $members = module_member_ids($pdo, $list["id"]);
-  $skipped = count($members["npc"]) + count($members["homebrew"]) - count($npcRows) - count($homebrewRows);
+  $publishable = module_publishable($pdo, $list);
+  ["npcs" => $npcRows, "homebrew" => $homebrewRows, "module" => $module, "skipped" => $skipped] = $publishable;
   if (!$npcRows && !$homebrewRows) {
     respond_error(400, "module_empty", ["message" => "Nothing in it others can see yet: make its NPCs and homebrew public first.", "skipped" => $skipped]);
   }
-  $included = ["npc" => array_flip(array_column($npcRows, "id")), "homebrew" => array_flip(array_column($homebrewRows, "id"))];
-  $module = module_prune(module_decode($list["module"] ?? null) ?? ["sections" => []], $included);
   $snapshot = json_encode([
     "list" => ["name" => $list["name"], "description" => $list["description"]],
     "module" => $module,
@@ -230,6 +222,9 @@ function module_version_for(PDO $pdo, array $list, ?array $user): ?string {
   $key = $list["id"] . "|" . ($user["id"] ?? "");
   if (array_key_exists($key, $cache)) return $cache[$key];
   if ($user && $list["owner_user_id"] === $user["id"]) return $cache[$key] = null;
+  // Turned back into a plain list: everyone sees the list as it is (its versions are kept, and
+  // come back if it becomes a module again).
+  if (empty($list["module"])) return $cache[$key] = null;
   $latest = module_latest_version($pdo, $list["id"]);
   if (!$latest) return $cache[$key] = null;
   if ($user) {
@@ -277,12 +272,16 @@ function module_list_fields(PDO $pdo, array $listRow, ?array $user): array {
   return ["module" => $module, "version" => null, "latestVersion" => module_latest_version($pdo, $listRow["id"])];
 }
 
-/** What changed between two versions of a list: added, removed and changed members. */
-function module_changes(PDO $pdo, array $list, string $fromId, string $toId): array {
-  $from = module_snapshot($pdo, $fromId);
-  $to = module_snapshot($pdo, $toId);
-  $belongs = fn($id) => ($v = module_snapshot($pdo, $id)) !== null && in_array($id, array_column(module_versions($pdo, $list["id"]), "id"), true);
-  if ($from === null || $to === null || !$belongs($fromId) || !$belongs($toId)) respond_error(404, "version_not_found");
+/** A member row's content for comparing versions: its data without timestamps (a re-save isn't a change). */
+function module_row_content(array $row): string {
+  $data = json_decode((string)($row["data"] ?? ""), true);
+  if (!is_array($data)) return (string)($row["data"] ?? "");
+  unset($data["createdAt"], $data["updatedAt"]);
+  return json_encode($data);
+}
+
+/** Added, removed and changed members (and whether the sections changed) from one snapshot to another. */
+function module_diff(array $from, array $to): array {
   $out = ["added" => [], "removed" => [], "changed" => []];
   foreach (["npcs" => "npc", "homebrew" => "homebrew"] as $field => $type) {
     $old = array_column($from[$field] ?? [], null, "id");
@@ -294,7 +293,7 @@ function module_changes(PDO $pdo, array $list, string $fromId, string $toId): ar
     };
     foreach ($new as $id => $row) {
       if (!isset($old[$id])) $out["added"][] = $describe($row);
-      elseif (($old[$id]["data"] ?? null) !== ($row["data"] ?? null)) $out["changed"][] = $describe($row);
+      elseif (module_row_content($old[$id]) !== module_row_content($row)) $out["changed"][] = $describe($row);
     }
     foreach ($old as $id => $row) {
       if (!isset($new[$id])) $out["removed"][] = $describe($row);
@@ -302,6 +301,46 @@ function module_changes(PDO $pdo, array $list, string $fromId, string $toId): ar
   }
   $out["sectionsChanged"] = json_encode($from["module"]["sections"] ?? []) !== json_encode($to["module"]["sections"] ?? []);
   return $out;
+}
+
+/** What changed between two versions of a list: added, removed and changed members. */
+function module_changes(PDO $pdo, array $list, string $fromId, string $toId): array {
+  $from = module_snapshot($pdo, $fromId);
+  $to = module_snapshot($pdo, $toId);
+  $belongs = fn($id) => ($v = module_snapshot($pdo, $id)) !== null && in_array($id, array_column(module_versions($pdo, $list["id"]), "id"), true);
+  if ($from === null || $to === null || !$belongs($fromId) || !$belongs($toId)) respond_error(404, "version_not_found");
+  return module_diff($from, $to);
+}
+
+/** The members a version published now would carry (others can see them) and how many it would skip. */
+function module_publishable(PDO $pdo, array $list): array {
+  $shared = "visibility IN ('public', 'official')";
+  $npcs = $pdo->prepare("SELECT n.* FROM npcs n JOIN " . NPC_LIST_ITEMS_TABLE . " i ON i.npc_id = n.id WHERE i.list_id = :id AND n.{$shared}");
+  $npcs->execute([":id" => $list["id"]]);
+  $homebrew = $pdo->prepare("SELECT h.* FROM homebrew h JOIN " . NPC_LIST_HOMEBREW_TABLE . " i ON i.homebrew_id = h.id WHERE i.list_id = :id AND h.{$shared}");
+  $homebrew->execute([":id" => $list["id"]]);
+  $npcRows = $npcs->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  $homebrewRows = $homebrew->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  $members = module_member_ids($pdo, $list["id"]);
+  $included = ["npc" => array_flip(array_column($npcRows, "id")), "homebrew" => array_flip(array_column($homebrewRows, "id"))];
+  return [
+    "npcs" => $npcRows,
+    "homebrew" => $homebrewRows,
+    "module" => module_prune(module_decode($list["module"] ?? null) ?? ["sections" => []], $included),
+    "skipped" => count($members["npc"]) + count($members["homebrew"]) - count($npcRows) - count($homebrewRows),
+  ];
+}
+
+/** The owner's unpublished changes: the module as a version published now would have it, against the latest version. */
+function module_unpublished_changes(PDO $pdo, array $list): array {
+  $latest = module_latest_version($pdo, $list["id"]);
+  $now = module_publishable($pdo, $list);
+  $from = $latest ? module_snapshot($pdo, $latest["id"]) : ["npcs" => [], "homebrew" => [], "module" => ["sections" => []]];
+  $diff = module_diff($from ?? [], $now);
+  $diff["since"] = $latest;
+  $diff["skipped"] = $now["skipped"];
+  $diff["any"] = (bool)($diff["added"] || $diff["removed"] || $diff["changed"] || $diff["sectionsChanged"]);
+  return $diff;
 }
 
 // ---- routes -----------------------------------------------------------------------
@@ -321,6 +360,10 @@ function handle_module_owner(PDO $pdo, array $list, array $user, array $tail): v
       if ($file !== null) npc_cleanup_media($pdo, [$file]);
     }
     npc_list_respond($pdo, 200, $user, $list["id"]);
+  }
+  if ($tail[2] === "changes" && count($tail) === 3) {
+    if ($method !== "GET") respond_error(405, "method_not_allowed");
+    respond(200, module_unpublished_changes($pdo, $list));
   }
   if ($tail[2] === "versions" && count($tail) === 3) {
     if ($method === "GET") respond(200, ["items" => module_versions($pdo, $list["id"])]);

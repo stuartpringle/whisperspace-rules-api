@@ -283,7 +283,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
   }
 
   // Modules (modules.php): the module object and its versions.
-  if (count($tail) === 3 && in_array($tail[2], ["module", "versions"], true)) handle_module_owner($pdo, $list, $user, $tail);
+  if (count($tail) === 3 && in_array($tail[2], ["module", "versions", "changes"], true)) handle_module_owner($pdo, $list, $user, $tail);
 
   // Bulk: { add: [ids], remove: [ids] }. NPCs the user can't see are skipped.
   if (count($tail) === 3 && $tail[2] === "npcs") {

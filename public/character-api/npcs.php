@@ -434,6 +434,7 @@ function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasVal
       "images" => $record["images"] ?? (object)[],
       "tags" => array_values(array_filter($record["tags"] ?? [], "is_string")),
       "updatedAt" => $row["updated_at"],
+      "createdAt" => $row["created_at"],
       "uses" => $uses[$row["id"]] ?? 0,
     ] + npc_meta($row, $user, $hasValidApiKey, $authors);
   }
@@ -547,7 +548,12 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     npc_generate_queue($pdo);
   }
 
-  // Copying from a module version (?list=): the NPC as that version has it.
+  // Reading or copying through a module (?list=): the NPC as the viewer's version of it has it
+  // (the live NPC when the list has no versions, or it isn't in the version).
+  if (count($tail) === 2 && $method === "GET" && isset($_GET["list"])) {
+    $versionRow = module_row_from($pdo, (string)$_GET["list"], $user, "npcs", (string)$tail[1]);
+    if ($versionRow !== null) npc_respond($pdo, 200, $versionRow, $user, $hasValidApiKey);
+  }
   if (count($tail) === 3 && ($tail[2] ?? null) === "copy" && $method === "POST" && isset($_GET["list"])) {
     $versionRow = module_row_from($pdo, (string)$_GET["list"], $user, "npcs", (string)$tail[1]);
     if ($versionRow !== null) {

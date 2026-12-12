@@ -364,11 +364,40 @@ function homebrew_fetch_row(PDO $pdo, string $id): ?array {
   return $row ?: null;
 }
 
+/**
+ * An entry as someone other than its owner may see it. Encounters carry a snapshot of each NPC
+ * record; the notes of an NPC that isn't public (or official) stay with its owner.
+ */
+function homebrew_entry_for_viewer(PDO $pdo, array $row, array $entry, ?array $user): array {
+  if (($row["kind"] ?? "") !== "encounter" || !is_array($entry["groups"] ?? null)) return $entry;
+  if ($user && ($row["owner_user_id"] ?? null) === $user["id"]) return $entry;
+  $ids = [];
+  foreach ($entry["groups"] as $g) {
+    $id = $g["npc"]["id"] ?? null;
+    if (is_string($id) && $id !== "" && isset($g["npc"]["record"]["notes"])) $ids[$id] = true;
+  }
+  if (!$ids) return $entry;
+  $shared = [];
+  try {
+    $marks = implode(", ", array_fill(0, count($ids), "?"));
+    $stmt = $pdo->prepare("SELECT id FROM npcs WHERE visibility IN ('public', 'official') AND id IN ({$marks})");
+    $stmt->execute(array_keys($ids));
+    $shared = array_flip($stmt->fetchAll(PDO::FETCH_COLUMN) ?: []);
+  } catch (Throwable $e) {
+    $shared = [];
+  }
+  foreach ($entry["groups"] as $i => $g) {
+    $id = $g["npc"]["id"] ?? null;
+    if (is_array($g["npc"]["record"] ?? null) && !isset($shared[$id])) unset($entry["groups"][$i]["npc"]["record"]["notes"]);
+  }
+  return $entry;
+}
+
 /** A row as the API shows it: the record plus what the viewer may do with it. */
-function homebrew_view(array $row, ?array $user, bool $hasValidApiKey, array $authors): array {
+function homebrew_view(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey, array $authors): array {
   $data = json_decode($row["data"] ?? "", true);
   $data = is_array($data) ? $data : [];
-  $entry = is_array($data["entry"] ?? null) ? $data["entry"] : [];
+  $entry = homebrew_entry_for_viewer($pdo, $row, is_array($data["entry"] ?? null) ? $data["entry"] : [], $user);
   return [
     "id" => $row["id"],
     "kind" => $row["kind"],
@@ -384,7 +413,7 @@ function homebrew_view(array $row, ?array $user, bool $hasValidApiKey, array $au
 
 function homebrew_respond(PDO $pdo, int $code, array $row, ?array $user, bool $hasValidApiKey): void {
   $uses = content_uses($pdo, "homebrew", [$row]);
-  respond($code, ["item" => homebrew_view($row, $user, $hasValidApiKey, content_authors($pdo, [$row])) + ["uses" => $uses[$row["id"]] ?? 0]]);
+  respond($code, ["item" => homebrew_view($pdo, $row, $user, $hasValidApiKey, content_authors($pdo, [$row])) + ["uses" => $uses[$row["id"]] ?? 0]]);
 }
 
 /** Inserts (with owner/source) or updates a row from a cleaned body; returns the stored row. */
@@ -548,8 +577,8 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
     $authors = content_authors($pdo, $rows);
     $uses = content_uses($pdo, "homebrew", $rows);
   }
-  respond(200, ["items" => array_map(function ($row) use ($user, $hasValidApiKey, $authors, $uses, $listsOf, $inLists) {
-    $view = homebrew_view($row, $user, $hasValidApiKey, $authors) + ["uses" => $uses[$row["id"]] ?? 0];
+  respond(200, ["items" => array_map(function ($row) use ($pdo, $user, $hasValidApiKey, $authors, $uses, $listsOf, $inLists) {
+    $view = homebrew_view($pdo, $row, $user, $hasValidApiKey, $authors) + ["uses" => $uses[$row["id"]] ?? 0];
     if ($listsOf !== null) $view["lists"] = $inLists[$row["id"]] ?? [];
     return $view;
   }, $rows)]);
@@ -615,7 +644,7 @@ function homebrew_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
   $user = require_auth($pdo);
   homebrew_require_room($pdo, $user);
   $data = json_decode($source["data"] ?? "", true);
-  $clean = ["kind" => $source["kind"], "entry" => is_array($data["entry"] ?? null) ? $data["entry"] : ["name" => $source["name"]]];
+  $clean = ["kind" => $source["kind"], "entry" => is_array($data["entry"] ?? null) ? homebrew_entry_for_viewer($pdo, $source, $data["entry"], $user) : ["name" => $source["name"]]];
   if (isset($data["description"])) $clean["description"] = $data["description"];
   $row = homebrew_write($pdo, uuid4(), $clean, "private", ["owner_user_id" => $user["id"], "source_id" => $source["id"]]);
   homebrew_respond($pdo, 201, $row, $user, $hasValidApiKey);
