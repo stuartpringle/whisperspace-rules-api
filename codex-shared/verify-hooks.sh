@@ -17,8 +17,10 @@ for repo in "${WS_REPOS[@]}"; do
     continue
   fi
 
-  pre_hook_path="$(git -C "${repo}" rev-parse --git-path hooks)/pre-commit"
-  post_hook_path="$(git -C "${repo}" rev-parse --git-path hooks)/post-commit"
+  # --git-path is relative to the repo, not to this script's cwd: ask for an absolute path.
+  hooks_dir="$(git -C "${repo}" rev-parse --path-format=absolute --git-path hooks)"
+  pre_hook_path="${hooks_dir}/pre-commit"
+  post_hook_path="${hooks_dir}/post-commit"
   if [[ ! -f "${pre_hook_path}" ]]; then
     echo "FAIL: missing pre-commit hook: ${repo}"
     fail=1
