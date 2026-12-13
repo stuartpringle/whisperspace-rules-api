@@ -19,6 +19,11 @@ for repo in "${WS_REPOS[@]}"; do
     echo "INFO: canonical AGENTS kept in place: ${repo}/AGENTS.md"
     continue
   fi
+  # Repos curate their AGENTS.md (repo-specific notes, newer wording); only write a stub where none exists.
+  if [[ -f "${repo}/AGENTS.md" ]]; then
+    echo "INFO: AGENTS.md exists, left as is: ${repo}/AGENTS.md"
+    continue
+  fi
 
   tmp_stub="$(mktemp)"
   cat > "${tmp_stub}" <<'EOF'
