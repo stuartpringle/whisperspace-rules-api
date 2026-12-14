@@ -173,6 +173,8 @@ Integration note:
 import { buildAttackOutcome, deriveAttributesFromSkills } from "https://rules-api.whisperspace.com/rules-api/latest/core/index.js";
 ```
 
+Works in browsers and Node with no bundler: `npm run core:build` type-checks `packages/core`, then `scripts/core-bundle.mjs` (esbuild) writes one self-contained ES module per source file (zod bundled in), with shared code in `core/chunks/` (content-hashed names, imported by full relative paths, so the hook bus exists once). Entry files are cached 5 minutes at the origin (`public/.htaccess`; Cloudflare's browser TTL can still hold them up to 4 hours), chunks for a year. `contract:smoke` follows every import from `index.js` and fails on one a browser can't resolve.
+
 ### Calc Endpoints (PHP)
 
 All endpoints are `POST` and accept JSON bodies. No auth required.

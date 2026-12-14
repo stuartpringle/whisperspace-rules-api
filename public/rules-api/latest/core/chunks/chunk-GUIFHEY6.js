@@ -1,0 +1,1 @@
+var n="__whisperspace_hooks";function d(){let a=globalThis;if(a[n])return a[n];let s=new Map,r={on(e,t){let o=s.get(e)??new Set;return o.add(t),s.set(e,o),()=>{o.delete(t)}},emit(e,t){let o=s.get(e);if(o)for(let l of Array.from(o))try{l(t)}catch(i){console.warn(`[hooks] handler failed for ${e}`,i)}}};return a[n]=r,r}export{d as a};

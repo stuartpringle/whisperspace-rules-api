@@ -1,6 +1,6 @@
 {
   "version": "0.2.0",
-  "generatedAt": "2026-12-09T05:00:38.928Z",
+  "generatedAt": "2026-12-14T07:18:00.295Z",
   "files": {
     "skills.json": {
       "sha256": "bfac1c04a8924cb564578fd830930191ffa9a4c674c19430f860a9e5dbf7c169",
@@ -47,40 +47,40 @@
       "bytes": 16817
     },
     "core/combat.js": {
-      "sha256": "4b8d4c01b283fc119fd1b71a32f7f5ab06f948a541af1f44074a00a0e81c1dd7",
-      "bytes": 3758
+      "sha256": "6557186feb6cccc5dc540f5cece9d99456a15ec3f51fcd3578d472f51f7b3973",
+      "bytes": 168
     },
     "core/deriveAttributes.js": {
-      "sha256": "dbb2f25d463a8b581810c165edcdb5547da324545a96ffcc9f4706cfb47bd42b",
-      "bytes": 1044
+      "sha256": "8567d8be7db55b0956426f1a429a00605ef2f13ecd18086c3d7de7afa2628ee5",
+      "bytes": 145
     },
     "core/hooks.js": {
-      "sha256": "0b426dba665708a66d87bc3a6a9a555e6567a9a77f4586ee80ae3d99649ceebd",
-      "bytes": 882
+      "sha256": "70edc44e65e4a45b7722f049834f0ad81599e049b9146edd77eb21ce249edb0d",
+      "bytes": 102
     },
     "core/index.js": {
-      "sha256": "a9b3d7629a6eabaabaa3412976bffb6df77d5898d669919b9a2862bfff1cac49",
-      "bytes": 223
+      "sha256": "dd8af807479819278cc80ff8559489103a9304fbb1e6ac939c3a34657a75639d",
+      "bytes": 865
     },
     "core/roll.js": {
-      "sha256": "2ea02259be13e848cb7708b46c0da4c733f3a3e17118e2625dd3e67bb25b7a15",
-      "bytes": 501
+      "sha256": "9c7599bc7abc45e0ee615ce7e08a9ffa247375ec5a2ee0c2b39a25f4a07a1ad3",
+      "bytes": 122
     },
     "core/schema.js": {
-      "sha256": "fe0ebfe1b41f78e3314e2236484d8e69da88c98430b0e4d155828a73c7637cdc",
-      "bytes": 1551
+      "sha256": "661700a64fdb12b920b6a03264df9ca9ae67d0cca4d9beb8b84d47e61c09dcc5",
+      "bytes": 142
     },
     "core/skills.js": {
-      "sha256": "c2700f18702c89029c21ab2fababd716e8413ff950132e303882e1d94be9e8af",
-      "bytes": 681
+      "sha256": "9bf624d6c07ebec57f5f6f1868561e699b2f262a03c3e42e427d34e15ed2c83c",
+      "bytes": 136
     },
     "core/statusEffects.js": {
-      "sha256": "8bec8a42865fe0fede10dac50708c0ef61e3020f447c8a0653bd19b839ffd801",
-      "bytes": 2080
+      "sha256": "e018464e803d2f20723735ccf9b6a0f0c20bffb11d90a2eeab9ece95a57be34a",
+      "bytes": 191
     },
     "core/weapons.js": {
-      "sha256": "4cb647d45b44de5418357f2bac25f700122bfc5fe4595609fbdcdda09dc52000",
-      "bytes": 256
+      "sha256": "fa76d07f421431402c09b93488fc9fe59c17dfe716e4a38a91d3a196c01c8a0d",
+      "bytes": 102
     }
   }
 }

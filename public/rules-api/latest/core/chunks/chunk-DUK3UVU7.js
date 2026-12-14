@@ -1,0 +1,1 @@
+function d(n){let r=new Map;return Object.keys(n??{}).forEach(e=>{(n[e]??[]).forEach(s=>r.set(s.id,{focus:e}))}),r}function a(n){let r=String(n.skillId??""),e=n.ranks?.[r]??0,s=n.skillMods?.[r]??0;if(e>0)return e+s;let t=n.learningFocus??"combat",o=n.learnedInfoById.get(r);return(o&&o.focus===t?0:-1)+s}export{d as a,a as b};

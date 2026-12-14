@@ -14,8 +14,12 @@ if [[ ! -d "packages/core/node_modules" ]]; then
   (cd packages/core && npm install)
 fi
 
+echo "[core:build] Type-checking the core module"
+./node_modules/.bin/tsc -p packages/core/tsconfig.json --noEmit
+# Browsers can't resolve extensionless imports ("./combat") or package names ("zod"), so each
+# published file is bundled into a self-contained ES module (scripts/core-bundle.mjs).
 echo "[core:build] Building core module to ${REPO_OUT}"
-./node_modules/.bin/tsc -p packages/core/tsconfig.json --outDir "$REPO_OUT"
+node scripts/core-bundle.mjs "$REPO_OUT"
 
 if [[ "$REPO_OUT_ABS" == "$PUBLISH_OUT_ABS" ]]; then
   echo "[core:build] Publish dir matches build output; skipping copy."

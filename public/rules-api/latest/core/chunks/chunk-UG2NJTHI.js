@@ -1,0 +1,1 @@
+function c(i){let t=Math.max(-2,Math.min(2,Math.trunc(i.netDice))),r=1+Math.abs(t),n="1d12";t>0&&(n=`${r}d12kh1`),t<0&&(n=`${r}d12kl1`);let e=Number.isFinite(i.modifier)?Math.trunc(i.modifier):0,a=e===0?"":e>0?` +${e}`:` ${e}`;return`${n} # ${i.label}${a}`}export{c as a};

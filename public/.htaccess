@@ -1,3 +1,15 @@
 # Override inherited global Basic Auth from /hdd/sites/.htaccess
 AuthType None
 Require all granted
+
+# The core module (rules-api/latest/core/): pages import it straight from here, so its entry files
+# (fixed names, rebuilt on each publish) are kept briefly by Cloudflare and browsers; chunks/ files
+# carry a content hash in their names and never change.
+<IfModule mod_headers.c>
+  <If "%{REQUEST_URI} =~ m#^/rules-api/latest/core/chunks/#">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+  <ElseIf "%{REQUEST_URI} =~ m#^/rules-api/latest/core/#">
+    Header set Cache-Control "public, max-age=300"
+  </ElseIf>
+</IfModule>

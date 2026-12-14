@@ -1,7 +1,1 @@
-export function getAmmoMax(w) {
-    if (!w)
-        return 0;
-    const raw = w.keywordParams?.ammoMax;
-    const max = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : undefined;
-    return Number.isFinite(max) ? Number(max) : 0;
-}
+import{a}from"./chunks/chunk-6MUMUB4P.js";import"./chunks/chunk-VC46IEJQ.js";export{a as getAmmoMax};
