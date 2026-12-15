@@ -4,12 +4,17 @@ Require all granted
 
 # The core module (rules-api/latest/core/): pages import it straight from here, so its entry files
 # (fixed names, rebuilt on each publish) are kept briefly by Cloudflare and browsers; chunks/ files
-# carry a content hash in their names and never change.
+# carry a content hash in their names and never change. The rules data (rules.json, gear tables,
+# meta.json) is always revalidated: unchanged files keep their ETag across publishes
+# (scripts/keep-mtimes.mjs), so a repeat visit gets a 304.
 <IfModule mod_headers.c>
   <If "%{REQUEST_URI} =~ m#^/rules-api/latest/core/chunks/#">
     Header set Cache-Control "public, max-age=31536000, immutable"
   </If>
   <ElseIf "%{REQUEST_URI} =~ m#^/rules-api/latest/core/#">
     Header set Cache-Control "public, max-age=300"
+  </ElseIf>
+  <ElseIf "%{REQUEST_URI} =~ m#^/rules-api/latest/.*\.json$#">
+    Header set Cache-Control "no-cache"
   </ElseIf>
 </IfModule>

@@ -16,7 +16,13 @@ fi
 
 if [[ -f "index.html" ]]; then
   echo "[publish:runtime] Building Vite dist..."
+  # Unchanged files keep their mtime (so their ETag) across the rebuild: browsers revalidate
+  # with a 304 instead of re-downloading them.
+  MTIME_STATE="$(mktemp)"
+  node scripts/keep-mtimes.mjs snapshot dist "${MTIME_STATE}"
   npm run build
+  node scripts/keep-mtimes.mjs restore dist "${MTIME_STATE}"
+  rm -f "${MTIME_STATE}"
   if [[ -f "public/.htaccess" ]]; then
     cp "public/.htaccess" "dist/.htaccess"
     echo "[publish:runtime] Copied public/.htaccess to dist/.htaccess"
