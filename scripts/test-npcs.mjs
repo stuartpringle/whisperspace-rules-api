@@ -163,6 +163,10 @@ async function run() {
   assert.equal(queued.status, 202, JSON.stringify(queued.data));
   assert.equal(queued.data.job.status, "queued");
   assert.equal((await admin.client.req("POST", `/npcs/${mineId}/images/portrait/generate`, { json: { prompt: "again" } })).status, 409, "one pending job per kind");
+  const pendingIn = async (who, scope) =>
+    (await who.client.req("GET", `/npcs?scope=${scope}`)).data.items.find((i) => i.id === mineId)?.imagesPending;
+  assert.equal(await pendingIn(owner, "mine"), true, "the owner's list shows the image is on its way");
+  assert.equal(await pendingIn(admin, "all"), true, "so does an admin's");
 
   assert.equal((await anon.req("POST", "/npc-image-jobs/claim")).status, 401, "worker key required");
   assert.equal((await new Client({ Authorization: "Bearer wrong" }).req("POST", "/npc-image-jobs/claim")).status, 401);
@@ -189,6 +193,7 @@ async function run() {
   const result = await worker.req("POST", `/npc-image-jobs/${again.data.job.id}/result`, { body: makePng(join(work, "ai.png"), 1024, 1536), contentType: "image/png" });
   assert.equal(result.status, 200, JSON.stringify(result.data));
   assert.equal(result.data.status, "done");
+  assert.equal(await pendingIn(owner, "mine"), undefined, "nothing pending once it's drawn");
   assert.equal((await worker.req("POST", `/npc-image-jobs/${again.data.job.id}/result`, { body: png, contentType: "image/png" })).status, 409, "finished jobs take no more results");
   jobs = await admin.client.req("GET", `/npcs/${mineId}/image-jobs`);
   assert.equal(jobs.data.jobs.portrait.status, "done");

@@ -421,6 +421,7 @@ function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
 function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasValidApiKey): void {
   $authors = content_authors($pdo, $rows);
   $uses = content_uses($pdo, "npc", $rows);
+  $drawing = npc_images_pending($pdo, $rows, $user);
   $items = [];
   foreach ($rows as $row) {
     $record = npc_decode($row);
@@ -436,9 +437,23 @@ function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasVal
       "updatedAt" => $row["updated_at"],
       "createdAt" => $row["created_at"],
       "uses" => $uses[$row["id"]] ?? 0,
-    ] + npc_meta($row, $user, $hasValidApiKey, $authors);
+    ] + (isset($drawing[$row["id"]]) ? ["imagesPending" => true] : []) + npc_meta($row, $user, $hasValidApiKey, $authors);
   }
   respond(200, ["items" => $items]);
+}
+
+/** Ids (as keys) among $rows with an AI image still queued or being drawn: your NPCs, or any for an admin. */
+function npc_images_pending(PDO $pdo, array $rows, ?array $user): array {
+  if (!$user) return [];
+  $ids = [];
+  foreach ($rows as $row) {
+    if (content_is_admin($user, false) || content_owned_by($row, $user)) $ids[] = $row["id"];
+  }
+  if (!$ids) return [];
+  $marks = implode(",", array_fill(0, count($ids), "?"));
+  $stmt = $pdo->prepare("SELECT DISTINCT npc_id FROM npc_image_jobs WHERE status IN ('queued', 'running') AND npc_id IN ($marks)");
+  $stmt->execute($ids);
+  return array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [], true);
 }
 
 function npc_create(PDO $pdo, bool $hasValidApiKey): void {
