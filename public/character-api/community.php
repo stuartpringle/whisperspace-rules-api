@@ -9,7 +9,8 @@ declare(strict_types=1);
 // NPCs; the owner's private ones stay hidden.
 //
 //   PUT    /account/display-name                { displayName }   unique (ignoring case and . _ - ' and spaces)
-//   GET    /community/lists[?q=&sort=popular|new&limit=&offset=]  public lists with at least one visible NPC
+//   GET    /community/lists[?q=&sort=popular|new&limit=&offset=&type=module|list]  public lists with at least one visible NPC
+//          (type: only modules, or only plain lists)
 //   GET    /community/lists/:id                 one public list (or your own)
 //   PUT    /community/lists/:id/follow          follow a public list (not your own)
 //   DELETE /community/lists/:id/follow
@@ -219,6 +220,10 @@ function handle_community(PDO $pdo, array $tail): void {
       $where .= " AND (l.name LIKE :q1 ESCAPE '!' OR l.description LIKE :q2 ESCAPE '!' OR u.display_name LIKE :q3 ESCAPE '!')";
       $params += [":q1" => $like, ":q2" => $like, ":q3" => $like];
     }
+    $type = (string)($_GET["type"] ?? "");
+    if ($type === "module") $where .= " AND l.module IS NOT NULL AND l.module <> ''";
+    elseif ($type === "list") $where .= " AND (l.module IS NULL OR l.module = '')";
+    elseif ($type !== "") respond_error(400, "invalid_type", ["allowed" => ["module", "list"]]);
     // Empty lists (nothing others can see) aren't worth browsing.
     $where .= " AND (EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND vn.visibility IN ('public', 'official'))"
       . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_HOMEBREW_TABLE . " vh JOIN homebrew vhb ON vhb.id = vh.homebrew_id WHERE vh.list_id = l.id AND vhb.visibility IN ('public', 'official')))";

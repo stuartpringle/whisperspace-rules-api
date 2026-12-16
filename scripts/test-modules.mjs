@@ -170,9 +170,16 @@ async function run() {
   const last = await A.req("DELETE", vpath(v1));
   assert.deepEqual([last.status, last.data.error], [409, "last_version"]);
 
+  // Browsing: type=module finds it, type=list doesn't.
+  const ids = async (type) => (await anon.req("GET", `/community/lists?type=${type}`)).data.items.map((l) => l.id);
+  assert.ok((await ids("module")).includes(list.id), "found among modules");
+  assert.ok(!(await ids("list")).includes(list.id), "not among plain lists");
+  assert.equal((await anon.req("GET", "/community/lists?type=other")).status, 400);
+
   // Back to a plain list: the module goes, versions stay listed, and the follower sees the live list.
   const plain = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { module: null } });
   assert.equal(plain.data.list.module, null);
+  assert.ok((await ids("list")).includes(list.id), "a plain list again");
   assert.deepEqual((await v1Items(G)).map((i) => i.name).sort(), ["Letter"], "live members (the poster was deleted, the map hidden)");
   assert.equal((await G.req("GET", `/npcs/${boss}?list=${list.id}`)).data.record.name, "Dock Boss (revised)");
   assert.equal((await G.req("GET", `/community/lists/${list.id}`)).data.list.version, null);
