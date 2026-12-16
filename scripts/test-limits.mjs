@@ -99,9 +99,9 @@ async function run() {
     ["https://evil.example/pic.png", 400],
     [`${cdnOrigin}@evil.example/pic.png`, 400],
     [`${cdnOrigin}\\@evil.example/pic.png`, 400],
-    [`${cdnOrigin}/moved`, 502],
+    [`${cdnOrigin}/moved`, 422],
     [`${cdnOrigin}/big`, 413],
-    [`${cdnOrigin}/missing`, 502],
+    [`${cdnOrigin}/missing`, 422],
   ]) assert.equal((await a.client.req("POST", "/homebrew/media/import", { json: { url } })).status, status, url);
   assert.equal((await new Client().req("POST", "/homebrew/media/import", { json: { url: `${cdnOrigin}/pic.png` } })).status, 403, "signed in only (refused at the CSRF check)");
   cdn.close();

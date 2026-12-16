@@ -410,7 +410,7 @@ function fetch_import_image(string $url): string {
   $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
   curl_close($ch);
   if ($tooLarge) respond_error(413, "image_too_large", ["maxBytes" => NPC_IMAGE_MAX_BYTES]);
-  if ($code !== 200 || $bytes === "") respond_error(502, "image_fetch_failed", ["message" => "Couldn't download that picture."]);
+  if ($code !== 200 || $bytes === "") respond_error(422, "image_fetch_failed", ["message" => "Couldn't download that picture."]);
   return $bytes;
 }
 
