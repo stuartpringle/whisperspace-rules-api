@@ -1321,6 +1321,8 @@ function send_account_email(string $to, string $subject, string $html, string $t
   if (!$from) return false;
   $payload = ["From" => $from, "To" => $to, "Subject" => $subject, "HtmlBody" => $html, "TextBody" => $text];
   if ($reply) $payload["ReplyTo"] = $reply;
+  $stream = getenv("POSTMARK_MESSAGE_STREAM");
+  if ($stream) $payload["MessageStream"] = $stream;
   return send_postmark_email($payload);
 }
 
