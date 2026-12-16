@@ -372,6 +372,48 @@ function read_upload_body(): string {
   return $bytes;
 }
 
+/**
+ * Origins the API will fetch a picture from on a user's behalf (POST /homebrew/media/import):
+ * Owlbear Rodeo's image CDN, so a handout picked from someone's Owlbear library can be kept.
+ * Only these exact origins, and no redirects, so the API can't be pointed at anything else.
+ */
+function image_import_origins(): array {
+  $raw = getenv("WS_IMAGE_IMPORT_ORIGINS") ?: "https://images.owlbear.rodeo";
+  return array_values(array_filter(array_map(fn($o) => rtrim(trim($o), "/"), explode(",", $raw))));
+}
+
+/** The picture at $url (one of image_import_origins()), as raw bytes; responds with an error otherwise. */
+function fetch_import_image(string $url): string {
+  $parts = parse_url($url);
+  $scheme = strtolower((string)($parts["scheme"] ?? ""));
+  $host = strtolower((string)($parts["host"] ?? ""));
+  $origin = "$scheme://$host" . (isset($parts["port"]) ? ":" . $parts["port"] : "");
+  if (!$parts || isset($parts["user"]) || isset($parts["pass"]) || preg_match('/[\\\\\s]/', $url)
+      || !in_array($origin, image_import_origins(), true)) {
+    respond_error(400, "unsupported_image_source", ["message" => "Only pictures from your Owlbear Rodeo library can be copied."]);
+  }
+  $bytes = "";
+  $tooLarge = false;
+  $ch = curl_init($url);
+  curl_setopt_array($ch, [
+    CURLOPT_FOLLOWLOCATION => false,
+    CURLOPT_PROTOCOLS => CURLPROTO_HTTPS | CURLPROTO_HTTP,
+    CURLOPT_CONNECTTIMEOUT => 5,
+    CURLOPT_TIMEOUT => 15,
+    CURLOPT_WRITEFUNCTION => function ($ch, string $chunk) use (&$bytes, &$tooLarge): int {
+      $bytes .= $chunk;
+      if (strlen($bytes) > NPC_IMAGE_MAX_BYTES) { $tooLarge = true; return 0; }
+      return strlen($chunk);
+    },
+  ]);
+  curl_exec($ch);
+  $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+  curl_close($ch);
+  if ($tooLarge) respond_error(413, "image_too_large", ["maxBytes" => NPC_IMAGE_MAX_BYTES]);
+  if ($code !== 200 || $bytes === "") respond_error(502, "image_fetch_failed", ["message" => "Couldn't download that picture."]);
+  return $bytes;
+}
+
 function handle_npc_media(array $tail): void {
   $file = $tail[1] ?? "";
   if (!preg_match('/^[a-f0-9]{32}\.webp$/', $file)) respond_error(404, "not_found");

@@ -675,6 +675,19 @@ function handle_homebrew(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     respond(201, ["url" => npc_media_base_url() . "/npc-media/" . $file]);
   }
 
+  // POST /homebrew/media/import { url }: the same, for a picture the API downloads itself (from
+  // Owlbear Rodeo's image CDN only; see image_import_origins), when the browser can't read it.
+  if (count($tail) === 3 && $tail[1] === "media" && $tail[2] === "import") {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    require_csrf_unless_api_key($hasValidApiKey);
+    content_require_actor($pdo, $hasValidApiKey);
+    $url = parse_body()["url"] ?? null;
+    if (!is_string($url) || $url === "" || strlen($url) > 2000) respond_error(400, "missing_fields");
+    rate_limit(60, 3600, "homebrew-media");
+    $file = npc_store_image(npc_process_image(fetch_import_image($url), "handout"));
+    respond(201, ["url" => npc_media_base_url() . "/npc-media/" . $file]);
+  }
+
   // Copying from a module version (?list=): the entry as that version has it, even if the author
   // has since changed or deleted it.
   if (count($tail) === 3 && $tail[2] === "copy" && $method === "POST" && isset($_GET["list"])) {

@@ -2,11 +2,23 @@
 // Limits and trust regression test: record size caps, Owlbear room backups kept per user, the
 // admin delete-all needing CSRF, owlbear.rodeo not a trusted origin, and pictures only from here.
 import assert from "node:assert/strict";
+import http from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { startCharacterApi, ECOSYSTEM } from "./lib/character-api-test.mjs";
 
-const { base, Client, signup, makeAdmin, finish } = startCharacterApi("limits");
+// Stand-in for Owlbear Rodeo's image CDN: /pic.png is a picture, /moved redirects, /big is too large.
+let png = Buffer.alloc(0);
+const cdn = http.createServer((req, res) => {
+  if (req.url === "/pic.png") return res.writeHead(200, { "Content-Type": "image/png" }).end(png);
+  if (req.url === "/moved") return res.writeHead(302, { Location: "/pic.png" }).end();
+  if (req.url === "/big") return res.writeHead(200).end(Buffer.alloc(8 * 1024 * 1024));
+  res.writeHead(404).end();
+});
+await new Promise((r) => cdn.listen(0, "127.0.0.1", r));
+const cdnOrigin = `http://127.0.0.1:${cdn.address().port}`;
+
+const { base, Client, signup, makeAdmin, php, work, finish } = startCharacterApi("limits", { WS_IMAGE_IMPORT_ORIGINS: cdnOrigin });
 const guard = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
 const now = new Date().toISOString();
 const character = (extra = {}) => ({ id: `c-${Math.random().toString(36).slice(2)}`, name: "Vey", attributes: { phys: 1, ref: 1, soc: 1, ment: 1 }, skills: {}, createdAt: now, updatedAt: now, version: 1, ...extra });
@@ -75,6 +87,24 @@ async function run() {
   const groups = enc.data.item.entry.groups;
   assert.deepEqual(groups[0].npc.record.images, { token: ours }, "only our picture kept");
   assert.equal(groups[1].npc.record.images, undefined, "no pictures left");
+
+  // Copying an Owlbear library picture for a handout: only from the allowed image origin.
+  php('$i=imagecreatetruecolor(40,30); imagepng($i,$argv[1]);', `${work}/pic.png`);
+  png = readFileSync(`${work}/pic.png`);
+  const imported = await a.client.req("POST", "/homebrew/media/import", { json: { url: `${cdnOrigin}/pic.png` } });
+  assert.equal(imported.status, 201, JSON.stringify(imported.data));
+  assert.ok(imported.data.url.startsWith(`${base}/npc-media/`));
+  assert.equal((await a.client.req("POST", "/homebrew", { json: { kind: "handout", entry: { name: "Map", image: imported.data.url } } })).status, 201, "imported picture is ours");
+  for (const [url, status] of [
+    ["https://evil.example/pic.png", 400],
+    [`${cdnOrigin}@evil.example/pic.png`, 400],
+    [`${cdnOrigin}\\@evil.example/pic.png`, 400],
+    [`${cdnOrigin}/moved`, 502],
+    [`${cdnOrigin}/big`, 413],
+    [`${cdnOrigin}/missing`, 502],
+  ]) assert.equal((await a.client.req("POST", "/homebrew/media/import", { json: { url } })).status, status, url);
+  assert.equal((await new Client().req("POST", "/homebrew/media/import", { json: { url: `${cdnOrigin}/pic.png` } })).status, 403, "signed in only (refused at the CSRF check)");
+  cdn.close();
 }
 
 finish(run, "limits API regression test passed");
