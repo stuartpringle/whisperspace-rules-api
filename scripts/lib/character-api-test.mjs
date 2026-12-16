@@ -13,8 +13,8 @@ export const ECOSYSTEM = process.env.WS_ECOSYSTEM_ROOT || join(ROOT, "..");
 export const PHP = process.env.WS_PHP_BIN || "php8.4";
 const MYSQL = process.env.WS_TEST_DB_DRIVER === "mysql";
 
-/** Starts the API. `name` labels the temp dir; returns helpers and `finish(run)`. */
-export function startCharacterApi(name) {
+/** Starts the API. `name` labels the temp dir; `extraEnv` adds to the server's env. Returns helpers and `finish(run)`. */
+export function startCharacterApi(name, extraEnv = {}) {
   const work = mkdtempSync(join(tmpdir(), `ws-${name}-test-`));
   const dbPath = join(work, "test.sqlite");
   const mediaDir = join(work, "media");
@@ -26,7 +26,7 @@ export function startCharacterApi(name) {
     // WS_TEST_DB_DRIVER=mysql (with DB_* set) runs against a throwaway MySQL instead.
     // WS_IGNORE_ENV_FILES: index.php would otherwise load rules-api/.env over this env, and its DB_*
     // settings are the production database's.
-    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_COOKIE_DOMAIN: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, TMPDIR: work },
+    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_COOKIE_DOMAIN: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, TMPDIR: work, ...extraEnv },
     stdio: ["ignore", "ignore", "pipe"],
   });
   let serverLog = "";
@@ -43,17 +43,19 @@ export function startCharacterApi(name) {
         this.cookies.set(pair.slice(0, eq), pair.slice(eq + 1));
       }
     }
-    async req(method, path, { json, body, contentType, headers = {} } = {}) {
+    async req(method, path, { json, body, contentType, headers = {}, redirect = "follow" } = {}) {
       const h = { ...this.headers, ...headers };
       if (this.cookies.size) h.Cookie = [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
       const csrf = this.cookies.get("ws_csrf");
       if (csrf && method !== "GET") h["X-CSRF-Token"] = decodeURIComponent(csrf);
       if (json !== undefined) { h["Content-Type"] = "application/json"; body = JSON.stringify(json); }
       else if (contentType) h["Content-Type"] = contentType;
-      const res = await fetch(base + path, { method, headers: h, body });
+      const res = await fetch(base + path, { method, headers: h, body, redirect });
       this.absorb(res);
       const type = res.headers.get("content-type") || "";
-      const data = type.includes("json") ? await res.json() : Buffer.from(await res.arrayBuffer());
+      const raw = Buffer.from(await res.arrayBuffer());
+      // A redirect may say JSON and carry no body.
+      const data = type.includes("json") ? (raw.length ? JSON.parse(raw.toString("utf8")) : null) : raw;
       return { status: res.status, data, headers: res.headers };
     }
   }

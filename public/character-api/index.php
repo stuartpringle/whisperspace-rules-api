@@ -204,12 +204,13 @@ function client_ip(): string {
   return (string)$ip;
 }
 
-function rate_limit(int $limit, int $windowSeconds, string $bucket = ""): void {
+/** $subject: what is counted (default the client IP), e.g. a hash of the email being logged in to. */
+function rate_limit(int $limit, int $windowSeconds, string $bucket = "", ?string $subject = null): void {
   $dir = sys_get_temp_dir() . "/whisperspace_character_rate";
   if (!is_dir($dir)) {
     @mkdir($dir, 0755, true);
   }
-  $ip = client_ip();
+  $ip = $subject ?? client_ip();
   // An optional bucket gives an endpoint its own counter on top of the global one.
   $key = preg_replace("/[^a-zA-Z0-9_.-]/", "_", ($bucket !== "" ? "{$bucket}-" : "") . $ip);
   $file = $dir . "/" . $key . ".json";
@@ -425,6 +426,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_obr_room_backups_table($pdo);
   ensure_password_resets_table($pdo);
   ensure_oauth_accounts_table($pdo);
+  ensure_users_email_verified($pdo);
   ensure_npcs_table($pdo);
   ensure_npc_image_tables($pdo);
   ensure_npc_generate_tables($pdo);
@@ -694,6 +696,7 @@ CREATE TABLE IF NOT EXISTS `password_resets` (
 SQL
 );
     create_index_if_missing($pdo, "password_resets", "idx_password_resets_token", "token_hash");
+    ensure_password_resets_kind($pdo);
     return;
   }
   $pdo->exec(<<<'SQL'
@@ -709,6 +712,31 @@ CREATE TABLE IF NOT EXISTS password_resets (
 SQL
 );
   create_index_if_missing($pdo, "password_resets", "idx_password_resets_token", "token_hash");
+  ensure_password_resets_kind($pdo);
+}
+
+/** password_resets also holds email confirmation links: kind 'reset' or 'verify'. */
+function ensure_password_resets_kind(PDO $pdo): void {
+  if (column_exists($pdo, "password_resets", "kind")) return;
+  $type = is_mysql_driver(db_driver()) ? "VARCHAR(16)" : "TEXT";
+  $pdo->exec("ALTER TABLE password_resets ADD COLUMN kind {$type} NOT NULL DEFAULT 'reset'");
+}
+
+/**
+ * users.email_verified_at: set once the address is proven (the confirmation link, a finished password
+ * reset, or Google). Added once; accounts that already proved theirs one of those ways start confirmed.
+ */
+function ensure_users_email_verified(PDO $pdo): void {
+  if (column_exists($pdo, "users", "email_verified_at")) return;
+  $type = is_mysql_driver(db_driver()) ? "VARCHAR(40)" : "TEXT";
+  $pdo->exec("ALTER TABLE users ADD COLUMN email_verified_at {$type} NULL");
+  $stmt = $pdo->prepare(<<<'SQL'
+UPDATE users SET email_verified_at = :now
+WHERE id IN (SELECT owner_user_id FROM oauth_accounts WHERE provider = 'google')
+   OR id IN (SELECT user_id FROM password_resets WHERE used_at IS NOT NULL)
+SQL
+  );
+  $stmt->execute([":now" => gmdate("c")]);
 }
 
 function ensure_oauth_accounts_table(PDO $pdo): void {
@@ -1002,7 +1030,7 @@ function current_user(PDO $pdo): ?array {
   if ($token === "") return $cached = null;
   $hash = hash_token($token);
   $stmt = $pdo->prepare(<<<'SQL'
-SELECT us.id AS session_id, us.user_id, us.revoked_at, us.expires_at, u.email, u.is_admin, u.display_name
+SELECT us.id AS session_id, us.user_id, us.revoked_at, us.expires_at, u.email, u.is_admin, u.display_name, u.email_verified_at
 FROM user_sessions us
 JOIN users u ON u.id = us.user_id
 WHERE us.token_hash = :hash
@@ -1020,6 +1048,7 @@ SQL
     "email" => $row["email"],
     "is_admin" => (bool)$row["is_admin"],
     "display_name" => $row["display_name"] ?? null,
+    "email_verified" => !empty($row["email_verified_at"]),
   ];
   return $cached;
 }
@@ -1285,58 +1314,110 @@ function send_postmark_email(array $payload): bool {
   return false;
 }
 
-function send_password_reset_email(string $email, string $token): bool {
+/** Sends an account email (password reset, confirmation) through Postmark; false if it couldn't. */
+function send_account_email(string $to, string $subject, string $html, string $text): bool {
   $from = getenv("MAIL_FROM");
-  $app = getenv("MAIL_APP_NAME") ?: "Whisperspace";
   $reply = getenv("MAIL_REPLY_TO");
-  $builderUrl = rtrim(getenv("WS_BUILDER_URL") ?: "https://builder.whisperspace.com", "/");
   if (!$from) return false;
-  $resetUrl = $builderUrl . "/reset?token=" . urlencode($token);
-  $payload = [
-    "From" => $from,
-    "To" => $email,
-    "Subject" => "$app password reset",
-    "HtmlBody" => "<p>We received a request to reset your $app password. <a href=\"$resetUrl\">Click here</a> to reset it.</p>",
-    "TextBody" => "Reset your password: $resetUrl",
-  ];
+  $payload = ["From" => $from, "To" => $to, "Subject" => $subject, "HtmlBody" => $html, "TextBody" => $text];
   if ($reply) $payload["ReplyTo"] = $reply;
   return send_postmark_email($payload);
 }
 
-function create_password_reset(PDO $pdo, string $userId, string $token): void {
+function builder_url(): string {
+  return rtrim(getenv("WS_BUILDER_URL") ?: "https://builder.whisperspace.com", "/");
+}
+
+function mail_app_name(): string {
+  return getenv("MAIL_APP_NAME") ?: "Whisperspace";
+}
+
+function send_password_reset_email(string $email, string $token): bool {
+  $app = mail_app_name();
+  $resetUrl = builder_url() . "/reset?token=" . urlencode($token);
+  return send_account_email(
+    $email,
+    "$app password reset",
+    "<p>We received a request to reset your $app password. <a href=\"$resetUrl\">Click here</a> to reset it.</p>",
+    "Reset your password: $resetUrl"
+  );
+}
+
+function send_email_confirmation(string $email, string $token): bool {
+  $app = mail_app_name();
+  $url = builder_url() . "/?verify=" . urlencode($token);
+  return send_account_email(
+    $email,
+    "Confirm your $app email",
+    "<p>Welcome to $app! <a href=\"$url\">Confirm your email address</a> so the account stays yours.</p><p>If you didn't sign up, ignore this email.</p>",
+    "Confirm your email address: $url\n\nIf you didn't sign up, ignore this email."
+  );
+}
+
+const PASSWORD_RESET_TTL = 3600;
+const EMAIL_CONFIRM_TTL = 7 * 86400;
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_MAX_LENGTH = 200;
+
+/** An error code when a new password won't do, else null. */
+function password_problem(string $password): ?string {
+  $length = mb_strlen($password);
+  if ($length < PASSWORD_MIN_LENGTH) return "password_too_short";
+  if ($length > PASSWORD_MAX_LENGTH) return "password_too_long";
+  return null;
+}
+
+function require_good_password(string $password): void {
+  $problem = password_problem($password);
+  if ($problem) respond_error(400, $problem, ["minLength" => PASSWORD_MIN_LENGTH, "maxLength" => PASSWORD_MAX_LENGTH]);
+}
+
+/** Stores a one-use emailed token: kind 'reset' (password reset) or 'verify' (email confirmation). */
+function create_user_token(PDO $pdo, string $userId, string $token, string $kind, int $ttl): void {
   $stmt = $pdo->prepare(<<<'SQL'
-INSERT INTO password_resets (id, user_id, token_hash, created_at, expires_at)
-VALUES (:id, :user_id, :token_hash, :created_at, :expires_at)
+INSERT INTO password_resets (id, user_id, token_hash, kind, created_at, expires_at)
+VALUES (:id, :user_id, :token_hash, :kind, :created_at, :expires_at)
 SQL
   );
-  $now = gmdate("c");
-  $expiresAt = gmdate("c", time() + 3600);
   $stmt->execute([
     ":id" => uuid4(),
     ":user_id" => $userId,
     ":token_hash" => hash_token($token),
-    ":created_at" => $now,
-    ":expires_at" => $expiresAt,
+    ":kind" => $kind,
+    ":created_at" => gmdate("c"),
+    ":expires_at" => gmdate("c", time() + $ttl),
   ]);
 }
 
-function consume_password_reset(PDO $pdo, string $token): ?array {
-  $hash = hash_token($token);
-  $stmt = $pdo->prepare("SELECT * FROM password_resets WHERE token_hash = :hash LIMIT 1");
-  $stmt->execute([
-    ":hash" => $hash,
-  ]);
+/** Uses up an emailed token of that kind; its row, or null if unknown, used, expired or the wrong kind. */
+function consume_user_token(PDO $pdo, string $token, string $kind): ?array {
+  $stmt = $pdo->prepare("SELECT * FROM password_resets WHERE token_hash = :hash AND kind = :kind LIMIT 1");
+  $stmt->execute([":hash" => hash_token($token), ":kind" => $kind]);
   $row = $stmt->fetch(PDO::FETCH_ASSOC);
-  if (!$row) return null;
-  if ($row["used_at"] !== null) return null;
+  if (!$row || $row["used_at"] !== null) return null;
   $expires = strtotime($row["expires_at"] ?? "");
   if ($expires && $expires < time()) return null;
-  $stmt = $pdo->prepare("UPDATE password_resets SET used_at = :used WHERE id = :id");
-  $stmt->execute([
-    ":used" => gmdate("c"),
-    ":id" => $row["id"],
-  ]);
-  return $row;
+  // Only one request gets to use it.
+  $stmt = $pdo->prepare("UPDATE password_resets SET used_at = :used WHERE id = :id AND used_at IS NULL");
+  $stmt->execute([":used" => gmdate("c"), ":id" => $row["id"]]);
+  return $stmt->rowCount() === 1 ? $row : null;
+}
+
+function mark_email_verified(PDO $pdo, string $userId): void {
+  $stmt = $pdo->prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, :now) WHERE id = :id");
+  $stmt->execute([":now" => gmdate("c"), ":id" => $userId]);
+}
+
+/** Emails a confirmation link; false if the email couldn't be sent. */
+function start_email_confirmation(PDO $pdo, string $userId, string $email): bool {
+  $token = create_token(32);
+  create_user_token($pdo, $userId, $token, "verify", EMAIL_CONFIRM_TTL);
+  return send_email_confirmation($email, $token);
+}
+
+/** The user as the auth endpoints return it. */
+function auth_user_payload(array $user, bool $verified): array {
+  return ["id" => $user["id"], "email" => $user["email"], "emailVerified" => $verified];
 }
 
 function google_oauth_discovery_url(string $state): string {
@@ -1375,7 +1456,7 @@ function fetch_google_tokens(string $code): ?array {
       "timeout" => 5,
     ],
   ]);
-  $response = @file_get_contents("https://oauth2.googleapis.com/token", false, $context);
+  $response = @file_get_contents(getenv("WS_OAUTH_GOOGLE_TOKEN_URL") ?: "https://oauth2.googleapis.com/token", false, $context);
   if ($response === false) return null;
   $decoded = json_decode($response, true);
   return is_array($decoded) ? $decoded : null;
@@ -1389,21 +1470,43 @@ function fetch_google_profile(string $accessToken): ?array {
       "timeout" => 5,
     ],
   ]);
-  $response = @file_get_contents("https://openidconnect.googleapis.com/v1/userinfo", false, $context);
+  $response = @file_get_contents(getenv("WS_OAUTH_GOOGLE_USERINFO_URL") ?: "https://openidconnect.googleapis.com/v1/userinfo", false, $context);
   if ($response === false) return null;
   $decoded = json_decode($response, true);
   return is_array($decoded) ? $decoded : null;
 }
 
+/**
+ * Where to send someone after Google sign-in: an address on the builder's own origin, else the builder.
+ * Backslashes, whitespace and control characters are refused: browsers read "https://evil.example\@builder…"
+ * as evil.example.
+ */
 function normalize_return_url(string $value): string {
-  $fallback = rtrim(getenv("WS_BUILDER_URL") ?: "https://builder.whisperspace.com", "/");
-  if ($value === "") return $fallback;
-  $parsed = parse_url($value);
-  if (!$parsed) return $fallback;
-  $host = $parsed["host"] ?? "";
-  $builderHost = parse_url($fallback, PHP_URL_HOST);
-  if ($host === $builderHost) return $value;
+  $fallback = builder_url();
+  if ($value === "" || preg_match('/[\\\\\s\x00-\x1f\x7f]/', $value)) return $fallback;
+  $parts = parse_url($fallback);
+  $origin = ($parts["scheme"] ?? "https") . "://" . ($parts["host"] ?? "") . (isset($parts["port"]) ? ":" . $parts["port"] : "");
+  if ($value === $origin) return $value;
+  foreach (["/", "?", "#"] as $next) {
+    if (str_starts_with($value, $origin . $next)) return $value;
+  }
   return $fallback;
+}
+
+const OAUTH_NONCE_COOKIE = "ws_oauth_nonce";
+
+function set_oauth_nonce_cookie(string $value, int $expires): void {
+  $opts = ["expires" => $expires, "path" => "/", "httponly" => true, "samesite" => "Lax"];
+  if (is_secure_request()) $opts["secure"] = true;
+  setcookie(OAUTH_NONCE_COOKIE, $value, $opts);
+}
+
+function base64url_encode(string $value): string {
+  return rtrim(strtr(base64_encode($value), "+/", "-_"), "=");
+}
+
+function base64url_decode(string $value): string {
+  return (string)base64_decode(strtr($value, "-_", "+/"), true);
 }
 
 function find_or_create_user_for_google(PDO $pdo, array $profile): ?array {
@@ -1424,18 +1527,28 @@ function find_or_create_user_for_google(PDO $pdo, array $profile): ?array {
       ":id" => $link["owner_user_id"],
     ]);
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
-    if ($user) return $user;
+    if ($user) {
+      mark_email_verified($pdo, (string)$user["id"]);
+      return $user;
+    }
   }
   $user = find_user_by_email($pdo, $email);
+  if ($user && empty($user["email_verified_at"])) {
+    // An account nobody has proven owns this address, e.g. one someone else signed up with first.
+    // Google has just proven it: the password and every way in go, so only the owner is left in.
+    // (They can set a password again with a reset.)
+    disown_unverified_account($pdo, (string)$user["id"]);
+  }
   if (!$user) {
     $emailLower = strtolower($email);
     try {
       $now = gmdate("c");
       $id = uuid4();
-      $stmt = $pdo->prepare("INSERT INTO users (id, email, created_at, updated_at) VALUES (:id, :email, :created_at, :updated_at)");
+      $stmt = $pdo->prepare("INSERT INTO users (id, email, email_verified_at, created_at, updated_at) VALUES (:id, :email, :verified, :created_at, :updated_at)");
       $stmt->execute([
         ":id" => $id,
         ":email" => $emailLower,
+        ":verified" => $now,
         ":created_at" => $now,
         ":updated_at" => $now,
       ]);
@@ -1461,6 +1574,7 @@ function find_or_create_user_for_google(PDO $pdo, array $profile): ?array {
       ];
     }
   }
+  mark_email_verified($pdo, (string)$user["id"]);
   $now = gmdate("c");
   if (is_mysql_driver($driver)) {
     $stmt = $pdo->prepare(<<<'SQL'
@@ -1485,6 +1599,18 @@ SQL
   return $user;
 }
 
+/** Ends every way into an account whose email was never proven: password, sessions, integration tokens. */
+function disown_unverified_account(PDO $pdo, string $userId): void {
+  $now = gmdate("c");
+  $pdo->prepare("UPDATE users SET password_hash = NULL, updated_at = :now WHERE id = :id")->execute([":now" => $now, ":id" => $userId]);
+  if (column_exists($pdo, "users", "password")) {
+    $pdo->prepare("UPDATE users SET password = NULL WHERE id = :id")->execute([":id" => $userId]);
+  }
+  revoke_all_user_sessions($pdo, $userId);
+  $pdo->prepare("UPDATE " . INTEGRATION_TOKENS_TABLE . " SET revoked_at = :now WHERE user_id = :id AND revoked_at IS NULL")
+    ->execute([":now" => $now, ":id" => $userId]);
+}
+
 function get_visibility_param(): ?string {
   $value = $_GET["visibility"] ?? null;
   if (!is_string($value)) return null;
@@ -1505,15 +1631,19 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       $body = parse_body();
       $email = trim($body["email"] ?? "");
       $password = $body["password"] ?? "";
-      if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === "") {
+      if (!filter_var($email, FILTER_VALIDATE_EMAIL) || !is_string($password) || $password === "") {
         respond_error(400, "invalid_credentials");
       }
+      require_good_password($password);
+      rate_limit(10, 3600, "signup");
       $existing = find_user_by_email($pdo, $email);
       if ($existing) respond_error(409, "user_exists");
       $hash = password_hash($password, PASSWORD_BCRYPT);
       $user = create_user($pdo, $email, $hash);
       issue_session($pdo, $user["id"]);
-      respond(201, ["user" => ["id" => $user["id"], "email" => $user["email"]]]);
+      // The account works at once; the link proves the address (until then Google sign-in with it wins).
+      start_email_confirmation($pdo, (string)$user["id"], $user["email"]);
+      respond(201, ["user" => auth_user_payload($user, false)]);
       break;
 
     case "login":
@@ -1521,16 +1651,18 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       $body = parse_body();
       $email = trim($body["email"] ?? "");
       $password = $body["password"] ?? "";
-      if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === "") {
+      if (!filter_var($email, FILTER_VALIDATE_EMAIL) || !is_string($password) || $password === "") {
         respond_error(400, "invalid_credentials");
       }
+      // Per account as well as per address: guessing one account's password from many IPs is slow too.
+      rate_limit(10, 900, "login-account", hash("sha256", strtolower($email)));
       $user = find_user_by_email($pdo, $email);
       $storedHash = (string)($user["password_hash"] ?? $user["password"] ?? "");
       if (!$user || $storedHash === "" || !password_verify($password, $storedHash)) {
         respond_error(401, "invalid_credentials");
       }
       issue_session($pdo, $user["id"]);
-      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"]]]);
+      respond(200, ["user" => auth_user_payload($user, !empty($user["email_verified_at"]))]);
       break;
 
     case "logout":
@@ -1551,7 +1683,7 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       if (!$user) {
         respond(200, ["user" => null, "csrfToken" => $csrf]);
       }
-      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null], "csrfToken" => $csrf]);
+      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "emailVerified" => $user["email_verified"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null], "csrfToken" => $csrf]);
       break;
 
     case "csrf":
@@ -1612,10 +1744,12 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
           respond_error(400, "invalid_email");
         }
+        rate_limit(5, 3600, "password-request");
+        rate_limit(5, 3600, "password-request-account", hash("sha256", strtolower($email)));
         $user = find_user_by_email($pdo, $email);
         if ($user) {
           $token = create_token(32);
-          create_password_reset($pdo, $user["id"], $token);
+          create_user_token($pdo, (string)$user["id"], $token, "reset", PASSWORD_RESET_TTL);
           if (!send_password_reset_email($email, $token)) {
             respond_error(500, "email_failure");
           }
@@ -1627,10 +1761,12 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
         $body = parse_body();
         $token = $body["token"] ?? "";
         $newPassword = $body["newPassword"] ?? "";
-        if ($token === "" || $newPassword === "") {
+        if (!is_string($token) || !is_string($newPassword) || $token === "" || $newPassword === "") {
           respond_error(400, "missing_fields");
         }
-        $reset = consume_password_reset($pdo, $token);
+        require_good_password($newPassword);
+        rate_limit(20, 3600, "password-reset");
+        $reset = consume_user_token($pdo, $token, "reset");
         if (!$reset) {
           respond_error(400, "invalid_token");
         }
@@ -1642,6 +1778,31 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
           ":id" => $reset["user_id"],
         ]);
         revoke_all_user_sessions($pdo, $reset["user_id"]);
+        // The link reached the inbox, so the address is proven.
+        mark_email_verified($pdo, (string)$reset["user_id"]);
+        respond(200, ["ok" => true]);
+      }
+      respond_error(404, "not_found");
+      break;
+
+    case "email":
+      if ($method !== "POST") respond_error(405, "method_not_allowed");
+      if (($tail[2] ?? "") === "verify") {
+        // From the emailed link; works in any browser, signed in or not.
+        rate_limit(20, 3600, "email-verify");
+        $token = parse_body()["token"] ?? "";
+        if (!is_string($token) || $token === "") respond_error(400, "missing_fields");
+        $row = consume_user_token($pdo, $token, "verify");
+        if (!$row) respond_error(400, "invalid_token");
+        mark_email_verified($pdo, (string)$row["user_id"]);
+        respond(200, ["ok" => true]);
+      }
+      if (($tail[2] ?? "") === "resend") {
+        require_csrf();
+        $user = require_auth($pdo);
+        if ($user["email_verified"]) respond_error(409, "already_verified");
+        rate_limit(3, 3600, "email-resend", (string)$user["id"]);
+        if (!start_email_confirmation($pdo, (string)$user["id"], $user["email"])) respond_error(500, "email_failure");
         respond(200, ["ok" => true]);
       }
       respond_error(404, "not_found");
@@ -1654,11 +1815,22 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       if ($method !== "GET") respond_error(405, "method_not_allowed");
       $code = $_GET["code"] ?? "";
       $state = $_GET["state"] ?? "";
+      if (!is_string($code) || !is_string($state)) respond_error(400, "invalid_request");
       if ($code === "") {
-        $redirect = google_oauth_discovery_url($state);
+        // Out: the state carries a one-time nonce (also in a cookie only this browser has) and
+        // where to return. Back: both must match, so nobody can finish a sign-in they didn't start here.
+        $nonce = create_token(16);
+        $redirect = google_oauth_discovery_url($nonce . "." . base64url_encode(normalize_return_url($state)));
         if (!$redirect) respond_error(500, "oauth_unconfigured");
+        set_oauth_nonce_cookie($nonce, time() + 600);
         header("Location: $redirect");
         exit;
+      }
+      [$nonce, $encodedReturn] = array_pad(explode(".", $state, 2), 2, "");
+      $expected = $_COOKIE[OAUTH_NONCE_COOKIE] ?? "";
+      set_oauth_nonce_cookie("", time() - 3600);
+      if ($nonce === "" || !is_string($expected) || $expected === "" || !hash_equals($expected, $nonce)) {
+        respond_error(400, "oauth_state_mismatch");
       }
       $tokens = fetch_google_tokens($code);
       if (!$tokens || empty($tokens["access_token"])) {
@@ -1668,12 +1840,17 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       if (!$profile) {
         respond_error(500, "oauth_profile_failure");
       }
+      // Only an address Google itself has confirmed proves anything.
+      $googleVerified = $profile["email_verified"] ?? false;
+      if ($googleVerified !== true && $googleVerified !== "true") {
+        respond_error(403, "oauth_email_unverified");
+      }
       $user = find_or_create_user_for_google($pdo, $profile);
       if (!$user) {
         respond_error(500, "oauth_user_failure");
       }
       issue_session($pdo, $user["id"]);
-      $return = normalize_return_url($state);
+      $return = normalize_return_url(base64url_decode($encodedReturn));
       header("Location: $return");
       exit;
       break;

@@ -33,6 +33,7 @@
     "publish:runtime": "bash scripts/publish-runtime.sh",
     "rules:publish": "bash scripts/rules-publish.sh",
     "test:character-auth": "bash scripts/test-character-ownership.sh",
+    "test:auth": "node scripts/test-auth.mjs",
     "test:npcs": "node scripts/test-npcs.mjs",
     "test:integrations": "node scripts/test-integrations.mjs",
     "test:npc-lists": "node scripts/test-npc-lists.mjs",
