@@ -16,6 +16,9 @@ declare(strict_types=1);
 //                                     (null: back to a plain list)                     owner
 //   GET  /npc-lists/:id/versions      the versions (no snapshots)                       owner
 //   POST /npc-lists/:id/versions      { label?, changelog } publish a version          owner
+//   PATCH  /npc-lists/:id/versions/:vid  { label?, changelog? } relabel / reword         owner
+//   DELETE /npc-lists/:id/versions/:vid  withdraw it (not the only one): its followers  owner
+//          move to the latest; its snapshot's pictures go once nothing else uses them
 //   GET  /npc-lists/:id/changes       unpublished changes (live vs latest version), skipped count  owner
 //   GET  /community/lists/:id/versions                     versions (anyone who can see the list)
 //   GET  /community/lists/:id/changes?from=<vid>&to=<vid>  what changed between two versions
@@ -83,7 +86,8 @@ function module_clean(array $body, array $members): array {
     $module["cover"] = $body["cover"];
   }
   if (($blurb = module_text($body["blurb"] ?? null, MODULE_TEXT_MAX)) !== null) $module["blurb"] = $blurb;
-  foreach (["tierMin" => [1, 10], "tierMax" => [1, 10], "playersMin" => [1, 12], "playersMax" => [1, 12]] as $field => [$min, $max]) {
+  // Tiers are the enemies' (NPC tiers 0-5, sdk NPC_TIERS): characters have no tiers.
+  foreach (["tierMin" => [0, 5], "tierMax" => [0, 5], "playersMin" => [1, 12], "playersMax" => [1, 12]] as $field => [$min, $max]) {
     $value = module_int($body[$field] ?? null, $min, $max);
     if ($value !== null) $module[$field] = $value;
   }
@@ -343,6 +347,46 @@ function module_unpublished_changes(PDO $pdo, array $list): array {
   return $diff;
 }
 
+/** Relabel (PATCH) or withdraw (DELETE) one of a module's versions. */
+function module_version_edit(PDO $pdo, array $list, string $versionId, string $method): void {
+  $versions = module_versions($pdo, $list["id"]);
+  if (!in_array($versionId, array_column($versions, "id"), true)) respond_error(404, "version_not_found");
+  if ($method === "PATCH") {
+    $body = parse_body();
+    $fields = [];
+    if (array_key_exists("label", $body)) {
+      $label = module_text($body["label"], 40);
+      if ($label === null || trim($label) === "") respond_error(400, "invalid_module", ["message" => "A version needs a label."]);
+      $fields["label"] = trim($label);
+    }
+    if (array_key_exists("changelog", $body)) $fields["changelog"] = module_text($body["changelog"], MODULE_TEXT_MAX);
+    if ($fields) {
+      $sets = implode(", ", array_map(fn($k) => "{$k} = :{$k}", array_keys($fields)));
+      $params = [":id" => $versionId];
+      foreach ($fields as $k => $v) $params[":{$k}"] = $v;
+      $pdo->prepare("UPDATE " . NPC_LIST_VERSIONS_TABLE . " SET {$sets} WHERE id = :id")->execute($params);
+      npc_list_touch($pdo, $list["id"]);
+    }
+    respond(200, ["items" => module_versions($pdo, $list["id"])]);
+  }
+  if ($method === "DELETE") {
+    // Followers need a version to stay on: the only one can't go (publish a newer one first).
+    if (count($versions) === 1) respond_error(409, "last_version", ["message" => "It's the only version: publish a newer one first."]);
+    $snap = $pdo->prepare("SELECT snapshot FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE id = :id");
+    $snap->execute([":id" => $versionId]);
+    $media = homebrew_media_files(["data" => (string)$snap->fetchColumn()]);
+    $pdo->prepare("DELETE FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE id = :id")->execute([":id" => $versionId]);
+    // Its followers move to the latest, pinned there like any follower (not left to track new ones).
+    $latest = module_latest_version($pdo, $list["id"]);
+    $pdo->prepare("UPDATE " . NPC_LIST_FOLLOWS_TABLE . " SET version_id = :latest WHERE list_id = :list AND version_id = :id")
+      ->execute([":latest" => $latest["id"] ?? null, ":list" => $list["id"], ":id" => $versionId]);
+    npc_list_touch($pdo, $list["id"]);
+    npc_cleanup_media($pdo, $media);
+    respond(200, ["items" => module_versions($pdo, $list["id"])]);
+  }
+  respond_error(405, "method_not_allowed");
+}
+
 // ---- routes -----------------------------------------------------------------------
 
 /** /npc-lists/:id/module and /npc-lists/:id/versions (the owner; npc-lists.php checked). */
@@ -370,6 +414,7 @@ function handle_module_owner(PDO $pdo, array $list, array $user, array $tail): v
     if ($method === "POST") module_publish($pdo, $list, $user);
     respond_error(405, "method_not_allowed");
   }
+  if ($tail[2] === "versions" && count($tail) === 4) module_version_edit($pdo, $list, (string)$tail[3], $method);
   respond_error(404, "not_found");
 }
 

@@ -150,9 +150,25 @@ async function run() {
   const picUrl = (await A.req("POST", "/homebrew/media", { body: readFileSync(png2), contentType: "image/png" })).data.url;
   const poster = await brew({ name: "Poster", image: picUrl });
   await A.req("PUT", `/npc-lists/${list.id}/homebrew/${poster.id}`);
-  await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { changelog: "Poster." } });
+  const v3 = await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { changelog: "Poster." } });
   await A.req("DELETE", `/homebrew/${poster.id}`);
   assert.ok(existsSync(join(mediaDir, picUrl.split("/").pop())), "a version still shows the poster");
+
+  // Versions: relabel, and withdraw (followers move to the latest; the only one stays).
+  const vpath = (v) => `/npc-lists/${list.id}/versions/${v.data.version.id}`;
+  const relabel = await A.req("PATCH", vpath(v2), { json: { label: "2.0", changelog: "New map." } });
+  assert.deepEqual(relabel.data.items.map((v) => v.label), ["3", "2.0", "1.0"]);
+  assert.equal(relabel.data.items[1].changelog, "New map.");
+  assert.equal((await A.req("PATCH", vpath(v2), { json: { label: " " } })).status, 400, "a label can't be blank");
+  assert.notEqual((await G.req("PATCH", vpath(v2), { json: { label: "mine" } })).status, 200, "only the owner");
+  assert.notEqual((await G.req("DELETE", vpath(v2))).status, 200, "only the owner");
+  assert.equal((await A.req("DELETE", vpath(v2))).status, 200);
+  assert.equal((await G.req("GET", `/community/lists/${list.id}/versions`)).data.current, v3.data.version.id, "G (on 2.0) moved to the latest");
+  assert.equal((await A.req("DELETE", vpath(v3))).status, 200);
+  assert.equal((await G.req("GET", `/community/lists/${list.id}/versions`)).data.current, v1.data.version.id, "then to 1.0, the latest left");
+  assert.ok(!existsSync(join(mediaDir, picUrl.split("/").pop())), "the poster went with the only version showing it");
+  const last = await A.req("DELETE", vpath(v1));
+  assert.deepEqual([last.status, last.data.error], [409, "last_version"]);
 
   // Back to a plain list: the module goes, versions stay listed, and the follower sees the live list.
   const plain = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { module: null } });
