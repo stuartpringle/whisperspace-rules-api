@@ -292,6 +292,7 @@ function handle_integrations(PDO $pdo, array $tail): void {
     if ($note !== "") $record["notes"] = $note;
     $errors = validate_npc_record($record);
     if ($errors) respond_error(400, "validation_failed", $errors);
+    require_owner_room($pdo, "npcs", $actor, NPCS_MAX_PER_USER, "npc_limit", "NPCs");
     if ($pictures) $record["images"] = npc_images_from_files($pictures);
     $row = npc_write($pdo, $record, ["owner_user_id" => $actor["id"], "visibility" => "private"], true);
     if ($listId !== null) npc_list_add($pdo, $listId, $row["id"]);

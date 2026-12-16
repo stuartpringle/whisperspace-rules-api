@@ -395,7 +395,7 @@ OBR canonical instance endpoints (separate from Builder character records):
 CORS for character-api:
 - Origin allowlist is enforced when `Origin` header is present.
 - Configure via `WS_CHARACTER_ALLOWED_ORIGINS` (comma-separated).
-- Default allowlist: `https://whisperspace.com`, `https://www.whisperspace.com`, `https://builder.whisperspace.com`, `https://rules.whisperspace.com`, `https://docs.whisperspace.com`, `https://developer.whisperspace.com`, `https://gm.whisperspace.com`, `https://obr.whisperspace.com`, `https://www.owlbear.rodeo`, `https://owlbear.rodeo`.
+- Default allowlist: `https://whisperspace.com`, `https://www.whisperspace.com`, `https://builder.whisperspace.com`, `https://rules.whisperspace.com`, `https://docs.whisperspace.com`, `https://developer.whisperspace.com`, `https://gm.whisperspace.com`, `https://obr.whisperspace.com` (not owlbear.rodeo: the extension runs on its own origin).
 - `Access-Control-Allow-Headers` now includes core headers plus requested preflight headers (normalized), so OBR-specific auth headers are consistently accepted when configured.
 
 Auth/session hygiene:

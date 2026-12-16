@@ -20,6 +20,9 @@ require_once __DIR__ . "/npc-generate-jobs.php";
 
 // Below php-fpm post_max_size (8M), which would otherwise drop the body silently.
 const NPC_IMAGE_MAX_BYTES = 7 * 1024 * 1024;
+// An NPC record (the stat block, without pictures); encounters carry whole copies of these.
+const NPC_RECORD_MAX_BYTES = 65536;
+const NPCS_MAX_PER_USER = 2000;
 const NPC_IMAGE_MAX_PIXELS = 16 * 1024 * 1024;
 // kind => [max edge in px, pad to a square]
 const NPC_IMAGE_KINDS = [
@@ -72,7 +75,8 @@ SQL
 function validate_npc_record(array $record): array {
   $schema = load_sdk_schema("npc-record.v1.json", "WS_NPC_SCHEMA_PATH");
   if ($schema === []) return ["schema_unavailable"];
-  $errors = [];
+  $errors = record_size_errors($record, NPC_RECORD_MAX_BYTES);
+  if ($errors) return $errors;
   validate_value($record, $schema, "", $errors);
   if (is_string($record["name"] ?? null) && trim($record["name"]) === "") {
     $errors[] = "name must not be empty";
@@ -160,6 +164,13 @@ function npc_media_base_url(): string {
 function npc_media_file_from_url(?string $url): ?string {
   if (!is_string($url)) return null;
   return preg_match('#/npc-media/([a-f0-9]{32}\.webp)$#', $url, $m) ? $m[1] : null;
+}
+
+/** True for a picture uploaded here: the media address this API hands out, not merely one that ends like it. */
+function npc_media_url_is_ours($url): bool {
+  return is_string($url)
+    && str_starts_with($url, npc_media_base_url() . "/npc-media/")
+    && npc_media_file_from_url($url) !== null;
 }
 
 function npc_image_files(array $record): array {
@@ -472,6 +483,8 @@ function npc_create(PDO $pdo, bool $hasValidApiKey): void {
   $body["createdAt"] = $now;
   $body["updatedAt"] = $now;
   unset($body["images"]);
+  rate_limit(600, 3600, "npc-write", (string)($user["id"] ?? "api-key"));
+  require_owner_room($pdo, "npcs", $user, NPCS_MAX_PER_USER, "npc_limit", "NPCs");
   $errors = validate_npc_record($body);
   if ($errors) respond_error(400, "validation_failed", $errors);
   if (npc_fetch_row($pdo, $body["id"])) respond_error(409, "conflict", ["message" => "NPC already exists"]);
@@ -502,6 +515,7 @@ function npc_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): v
   $body["updatedAt"] = gmdate("c");
   unset($body["images"]);
   if (!empty($stored["images"])) $body["images"] = $stored["images"];
+  rate_limit(600, 3600, "npc-write", (string)($user["id"] ?? "api-key"));
   $errors = validate_npc_record($body);
   if ($errors) respond_error(400, "validation_failed", $errors);
   $updated = npc_write($pdo, $body, ["visibility" => $visibility], false);
@@ -510,6 +524,7 @@ function npc_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): v
 
 function npc_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
   $user = require_auth($pdo);
+  require_owner_room($pdo, "npcs", $user, NPCS_MAX_PER_USER, "npc_limit", "NPCs");
   $record = npc_decode($source);
   $now = gmdate("c");
   $record["id"] = uuid4();

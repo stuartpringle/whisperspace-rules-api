@@ -77,7 +77,7 @@ function module_text($raw, int $max): ?string {
 function module_clean(array $body, array $members): array {
   $module = [];
   if (isset($body["cover"]) && $body["cover"] !== "") {
-    if (!is_string($body["cover"]) || npc_media_file_from_url($body["cover"]) === null) {
+    if (!npc_media_url_is_ours($body["cover"])) {
       respond_error(400, "invalid_module", ["message" => "The cover must be an image uploaded to Whisperspace."]);
     }
     $module["cover"] = $body["cover"];

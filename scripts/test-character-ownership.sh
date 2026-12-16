@@ -33,7 +33,8 @@ start_server() {
     : >"${SERVER_LOG}"
     (
       cd "${ROOT_DIR}"
-      WS_CHARACTER_DB_DRIVER=sqlite \
+      WS_IGNORE_ENV_FILES=1 \
+        WS_CHARACTER_DB_DRIVER=sqlite \
         WS_CHARACTER_DB_PATH="${TMP_DB}" \
         WS_COOKIE_DOMAIN= \
         TMPDIR="${SERVER_TMP}" \

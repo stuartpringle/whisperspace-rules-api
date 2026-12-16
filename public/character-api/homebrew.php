@@ -87,8 +87,8 @@ const HOMEBREW_REQUIRED = [
 ];
 const HOMEBREW_ENCOUNTER_MAX_GROUPS = 12;
 const HOMEBREW_ENCOUNTER_MAX_COUNT = 16;
-const HOMEBREW_NPC_SNAPSHOT_MAX_BYTES = 65536;
-const HOMEBREW_CHARACTER_MAX_BYTES = 262144;
+const HOMEBREW_NPC_SNAPSHOT_MAX_BYTES = NPC_RECORD_MAX_BYTES;
+const HOMEBREW_CHARACTER_MAX_BYTES = CHARACTER_RECORD_MAX_BYTES;
 const NANOMANCY_FIELDS = ["burner", "physic", "kinetic"];
 
 function ensure_homebrew_table(PDO $pdo): void {
@@ -144,7 +144,7 @@ function homebrew_clean_body(array $body): array {
       elseif (mb_strlen($value) > HOMEBREW_LONGTEXT_MAX) $errors[] = "entry.{$field} is too long (max " . HOMEBREW_LONGTEXT_MAX . ")";
       elseif (trim($value) !== "") $clean[$field] = trim($value);
     } elseif ($type === "media") {
-      if (!is_string($value) || npc_media_file_from_url($value) === null) $errors[] = "entry.{$field} must be an image uploaded to Whisperspace";
+      if (!npc_media_url_is_ours($value)) $errors[] = "entry.{$field} must be an image uploaded to Whisperspace";
       else $clean[$field] = $value;
     } elseif ($type === "string") {
       if (!is_string($value)) $errors[] = "entry.{$field} must be text";
@@ -314,6 +314,13 @@ function homebrew_clean_encounter_groups($value, array &$errors): ?array {
       foreach (array_slice($recordErrors, 0, 5) as $e) $errors[] = "{$at}.npc.record {$e}";
       continue;
     }
+    // A snapshot keeps only pictures uploaded here, so a shared encounter can't load images from elsewhere.
+    if (is_array($record["images"] ?? null)) {
+      $record["images"] = array_filter($record["images"], "npc_media_url_is_ours");
+      if (!$record["images"]) unset($record["images"]);
+    } else {
+      unset($record["images"]);
+    }
     $out[] = ["npc" => ["id" => $id, "record" => $record], "count" => $count] + ($hidden ? ["hidden" => true] : []);
   }
   return $out;
@@ -458,12 +465,7 @@ SQL
 }
 
 function homebrew_require_room(PDO $pdo, ?array $user): void {
-  if (!isset($user["id"])) return; // admin through the API key
-  $stmt = $pdo->prepare("SELECT COUNT(*) FROM homebrew WHERE owner_user_id = :uid");
-  $stmt->execute([":uid" => $user["id"]]);
-  if ((int)$stmt->fetchColumn() >= HOMEBREW_MAX_PER_USER) {
-    respond_error(409, "homebrew_limit", ["message" => "You have " . HOMEBREW_MAX_PER_USER . " homebrew entries; delete some to make more."]);
-  }
+  require_owner_room($pdo, "homebrew", $user, HOMEBREW_MAX_PER_USER, "homebrew_limit", "homebrew entries");
 }
 
 // ---- routes ----------------------------------------------------------------------------

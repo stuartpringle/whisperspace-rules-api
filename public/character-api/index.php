@@ -7,8 +7,10 @@ header("Content-Type: application/json");
 function get_allowed_origins(): array {
   $raw = getenv("WS_CHARACTER_ALLOWED_ORIGINS") ?: "";
   if (!is_string($raw) || trim($raw) === "") {
-    $raw = "https://whisperspace.com,https://www.whisperspace.com,https://builder.whisperspace.com,https://rules.whisperspace.com,https://docs.whisperspace.com,https://developer.whisperspace.com,https://gm.whisperspace.com,https://obr.whisperspace.com,https://www.owlbear.rodeo,https://owlbear.rodeo";
+    $raw = "https://whisperspace.com,https://www.whisperspace.com,https://builder.whisperspace.com,https://rules.whisperspace.com,https://docs.whisperspace.com,https://developer.whisperspace.com,https://gm.whisperspace.com,https://obr.whisperspace.com";
   }
+  // Owlbear Rodeo's own origins are deliberately absent: our extension runs in frames on its own
+  // origin, and trusting owlbear.rodeo would hand our CSRF tokens to any script running there.
   $parts = array_map("trim", explode(",", $raw));
   $out = [];
   foreach ($parts as $origin) {
@@ -867,10 +869,58 @@ function validate_value($value, array $schema, string $path, array &$errors): vo
   }
 }
 
+// Size limits the record schemas don't express (characters, NPCs, homebrew snapshots of them).
+const RECORD_NAME_MAX = 120;
+const RECORD_TEXT_MAX = 20000;
+const RECORD_LIST_MAX = 500;
+const CHARACTER_RECORD_MAX_BYTES = 262144;
+const CHARACTERS_MAX_PER_USER = 500;
+const OBR_ROOM_BACKUP_MAX_BYTES = 4194304;
+const OBR_ROOM_BACKUP_MAX_SHEETS = 300;
+const OBR_BACKUP_ROOMS_MAX_PER_USER = 200;
+
+function record_size_walk($value, string $path, array &$errors): void {
+  if (is_string($value)) {
+    if (mb_strlen($value) > RECORD_TEXT_MAX) $errors[] = ($path === "" ? "value" : $path) . " is too long (max " . RECORD_TEXT_MAX . " characters)";
+    return;
+  }
+  if (!is_array($value)) return;
+  if (array_is_list($value) && count($value) > RECORD_LIST_MAX) {
+    $errors[] = ($path === "" ? "value" : $path) . " has too many entries (max " . RECORD_LIST_MAX . ")";
+    return;
+  }
+  foreach ($value as $key => $item) {
+    record_size_walk($item, is_int($key) ? "{$path}[{$key}]" : ($path === "" ? (string)$key : "{$path}.{$key}"), $errors);
+  }
+}
+
+/** Errors for a record that is too big overall, has too long a name or text, or too long a list. */
+function record_size_errors(array $record, int $maxBytes): array {
+  $bytes = strlen((string)json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+  if ($bytes > $maxBytes) return ["record is too large (max " . intdiv($maxBytes, 1024) . " KB)"];
+  $errors = [];
+  if (is_string($record["name"] ?? null) && mb_strlen($record["name"]) > RECORD_NAME_MAX) {
+    $errors[] = "name is too long (max " . RECORD_NAME_MAX . " characters)";
+  }
+  record_size_walk($record, "", $errors);
+  return array_slice($errors, 0, 10);
+}
+
+/** Refuses a new row once the user already has $max of them ($label: "characters", "NPCs"). */
+function require_owner_room(PDO $pdo, string $table, ?array $user, int $max, string $error, string $label): void {
+  if (!isset($user["id"])) return; // admin through the API key
+  $stmt = $pdo->prepare("SELECT COUNT(*) FROM $table WHERE owner_user_id = :uid");
+  $stmt->execute([":uid" => $user["id"]]);
+  if ((int)$stmt->fetchColumn() >= $max) {
+    respond_error(409, $error, ["message" => "You have $max $label; delete some to make more."]);
+  }
+}
+
 function validate_record(array $body): array {
   $schema = load_schema();
   if ($schema === []) return ["schema_unavailable"];
-  $errors = [];
+  $errors = record_size_errors($body, CHARACTER_RECORD_MAX_BYTES);
+  if ($errors) return $errors;
   validate_value($body, $schema, "", $errors);
   return $errors;
 }
@@ -1141,12 +1191,13 @@ SQL
   ];
 }
 
-function has_valid_obr_room_capability(PDO $pdo, string $roomId): bool {
+/** The user who was issued the request's room capability for this room, or null when there's no valid one. */
+function obr_room_capability_owner(PDO $pdo, string $roomId): ?string {
   $token = get_obr_room_capability_token();
-  if ($token === "") return false;
+  if ($token === "") return null;
   $hash = hash_token($token);
   $stmt = $pdo->prepare(<<<'SQL'
-SELECT id, room_id, revoked_at, expires_at
+SELECT id, room_id, issued_by_user_id, revoked_at, expires_at
 FROM obr_room_capabilities
 WHERE token_hash = :hash
 ORDER BY created_at DESC
@@ -1155,19 +1206,27 @@ SQL
   );
   $stmt->execute([":hash" => $hash]);
   $row = $stmt->fetch(PDO::FETCH_ASSOC);
-  if (!$row) return false;
-  if ((string)($row["room_id"] ?? "") !== $roomId) return false;
-  if ($row["revoked_at"] !== null) return false;
+  if (!$row) return null;
+  if ((string)($row["room_id"] ?? "") !== $roomId) return null;
+  if ($row["revoked_at"] !== null) return null;
   $expires = strtotime((string)($row["expires_at"] ?? ""));
-  if ($expires && time() > $expires) return false;
-  return true;
+  if ($expires && time() > $expires) return null;
+  $owner = (string)($row["issued_by_user_id"] ?? "");
+  return $owner === "" ? null : $owner;
 }
 
-function require_obr_room_access(PDO $pdo, string $roomId, bool $hasValidApiKey): void {
-  if ($hasValidApiKey) return;
+/**
+ * Whose backups of this room the request may use. Anyone signed in can get a capability for any
+ * room ID (Owlbear gives us no way to prove who is a room's GM), so a capability only reaches its
+ * own user's backups: someone who learns a room ID can't read or replace the GM's.
+ * Returns that user's id, or null (every user's) for the master API key.
+ */
+function require_obr_room_access(PDO $pdo, string $roomId, bool $hasValidApiKey): ?string {
+  if ($hasValidApiKey) return null;
+  $owner = obr_room_capability_owner($pdo, $roomId);
+  if ($owner !== null) return $owner;
   $user = current_user($pdo);
-  if ($user && !empty($user["is_admin"])) return;
-  if (has_valid_obr_room_capability($pdo, $roomId)) return;
+  if ($user && !empty($user["is_admin"])) return (string)$user["id"];
   respond_error(401, "unauthorized");
 }
 
@@ -1899,6 +1958,8 @@ function handle_characters(PDO $pdo, array $tail): void {
     if ($method === "POST") {
       require_csrf();
       $user = require_auth($pdo);
+      rate_limit(600, 3600, "character-write", (string)$user["id"]);
+      require_owner_room($pdo, "characters", $user, CHARACTERS_MAX_PER_USER, "character_limit", "characters");
       $body = parse_body();
       $visibility = get_visibility_param() ?? $body["visibility"] ?? "private";
       unset($body["visibility"]);
@@ -1969,6 +2030,7 @@ function handle_characters(PDO $pdo, array $tail): void {
     $stmt->execute([":id" => $id]);
     respond(200, ["ok" => true]);
   }
+  rate_limit(600, 3600, "character-write", (string)$user["id"]);
   $body = parse_body();
   if (($body["id"] ?? $id) !== $id) {
     respond_error(400, "id_mismatch");
@@ -2019,6 +2081,7 @@ function handle_admin_routes(PDO $pdo, array $tail, bool $hasValidApiKey): void 
     respond(200, ["count" => count($rows), "items" => $rows ?: []]);
   }
   if ($method === "DELETE") {
+    require_csrf_unless_api_key($hasValidApiKey);
     $confirm = $_GET["confirm"] ?? "";
     if ($confirm !== "1" && $confirm !== "true") {
       respond_error(400, "confirm_required", ["message" => "Add ?confirm=1 to delete all characters."]);
@@ -2039,6 +2102,8 @@ function get_obr_room_id(): string {
   return $roomId;
 }
 
+// Retired per-room sheet storage (no client uses it since room backups): master key and admins only,
+// since a room capability says nothing about who may change a room's sheets.
 function handle_obr_instance_route(PDO $pdo, array $tail, bool $hasValidApiKey): void {
   $method = $_SERVER["REQUEST_METHOD"];
   $instanceId = $tail[1] ?? "";
@@ -2052,7 +2117,7 @@ function handle_obr_instance_route(PDO $pdo, array $tail, bool $hasValidApiKey):
   }
 
   if ($method === "GET") {
-    require_obr_room_access($pdo, $roomId, $hasValidApiKey);
+    require_admin($pdo, $hasValidApiKey);
     $stmt = $pdo->prepare("SELECT data, updated_at FROM obr_instance_sheets WHERE room_id = :room AND instance_id = :instance");
     $stmt->execute([
       ":room" => $roomId,
@@ -2081,7 +2146,7 @@ function handle_obr_instance_route(PDO $pdo, array $tail, bool $hasValidApiKey):
 
   if ($method === "PUT") {
     observability_increment("obr_instance_put_attempt");
-    require_obr_room_access($pdo, $roomId, $hasValidApiKey);
+    require_admin($pdo, $hasValidApiKey);
     $body = parse_body();
     $sheet = $body["sheet"] ?? null;
     if (!is_array($sheet)) {
@@ -2133,7 +2198,7 @@ function handle_obr_instance_route(PDO $pdo, array $tail, bool $hasValidApiKey):
 
   if ($method === "DELETE") {
     observability_increment("obr_instance_delete_attempt");
-    require_obr_room_access($pdo, $roomId, $hasValidApiKey);
+    require_admin($pdo, $hasValidApiKey);
     $stmt = $pdo->prepare("DELETE FROM obr_instance_sheets WHERE room_id = :room AND instance_id = :instance");
     $stmt->execute([
       ":room" => $roomId,
@@ -2151,15 +2216,18 @@ function normalize_obr_room_backup_snapshot($snapshot): ?array {
   $createdAt = (int)($snapshot["createdAt"] ?? 0);
   $source = ($snapshot["source"] ?? "manual") === "auto" ? "auto" : "manual";
   $sheets = $snapshot["sheets"] ?? null;
-  if ($createdAt <= 0 || !is_array($sheets)) return null;
+  if ($createdAt <= 0 || !is_array($sheets) || count($sheets) > OBR_ROOM_BACKUP_MAX_SHEETS) return null;
   $normalizedSheets = [];
   foreach ($sheets as $sheetEntry) {
     if (!is_array($sheetEntry)) return null;
+    foreach (["tokenId", "label", "characterInstanceId"] as $field) {
+      if (isset($sheetEntry[$field]) && !is_scalar($sheetEntry[$field])) return null;
+    }
     $tokenId = trim((string)($sheetEntry["tokenId"] ?? ""));
-    $label = trim((string)($sheetEntry["label"] ?? ""));
+    $label = mb_substr(trim((string)($sheetEntry["label"] ?? "")), 0, RECORD_NAME_MAX);
     $characterInstanceId = trim((string)($sheetEntry["characterInstanceId"] ?? ""));
     $sheet = $sheetEntry["sheet"] ?? null;
-    if ($tokenId === "" || !is_array($sheet)) return null;
+    if ($tokenId === "" || strlen($tokenId) > 160 || strlen($characterInstanceId) > 160 || !is_array($sheet)) return null;
     $normalizedSheets[] = [
       "tokenId" => $tokenId,
       "label" => $label === "" ? "Unnamed" : $label,
@@ -2174,22 +2242,25 @@ function normalize_obr_room_backup_snapshot($snapshot): ?array {
   ];
 }
 
-function list_obr_room_backups(PDO $pdo, string $roomId, int $limit = 2): array {
-  $limit = $limit > 0 ? $limit : 2;
-  $stmt = $pdo->prepare("SELECT id, room_id, source, entry_count, total_bytes, created_at FROM obr_room_backups WHERE room_id = :room ORDER BY created_at DESC LIMIT " . (int)$limit);
-  $stmt->execute([":room" => $roomId]);
+/** A room's backups, newest first; $ownerId limits them to one user's (null = everyone's). */
+function query_obr_room_backups(PDO $pdo, string $roomId, ?string $ownerId, string $columns, int $limit): array {
+  $where = "room_id = :room" . ($ownerId === null ? "" : " AND created_by_user_id = :owner");
+  $stmt = $pdo->prepare("SELECT $columns FROM obr_room_backups WHERE $where ORDER BY created_at DESC LIMIT " . max(1, $limit));
+  $stmt->execute([":room" => $roomId] + ($ownerId === null ? [] : [":owner" => $ownerId]));
   return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 }
 
-function get_latest_obr_room_backup(PDO $pdo, string $roomId): ?array {
-  $stmt = $pdo->prepare("SELECT id, room_id, source, entry_count, total_bytes, created_at, data FROM obr_room_backups WHERE room_id = :room ORDER BY created_at DESC LIMIT 1");
-  $stmt->execute([":room" => $roomId]);
-  $row = $stmt->fetch(PDO::FETCH_ASSOC);
-  return $row ?: null;
+function list_obr_room_backups(PDO $pdo, string $roomId, ?string $ownerId, int $limit = 2): array {
+  return query_obr_room_backups($pdo, $roomId, $ownerId, "id, room_id, source, entry_count, total_bytes, created_at", $limit);
 }
 
-function trim_obr_room_backups(PDO $pdo, string $roomId, int $keep = 2): void {
-  $rows = list_obr_room_backups($pdo, $roomId, 50);
+function get_latest_obr_room_backup(PDO $pdo, string $roomId, ?string $ownerId): ?array {
+  return query_obr_room_backups($pdo, $roomId, $ownerId, "id, room_id, source, entry_count, total_bytes, created_at, data", 1)[0] ?? null;
+}
+
+/** Keeps each user's newest $keep backups of the room. */
+function trim_obr_room_backups(PDO $pdo, string $roomId, string $ownerId, int $keep = 2): void {
+  $rows = list_obr_room_backups($pdo, $roomId, $ownerId, 50);
   if (count($rows) <= $keep) return;
   $deleteIds = array_map(fn($row) => $row["id"], array_slice($rows, $keep));
   if (!$deleteIds) return;
@@ -2203,12 +2274,12 @@ function handle_obr_room_backups_route(PDO $pdo, array $tail, bool $hasValidApiK
   if ($roomId === "") {
     respond_error(400, "missing_room_id");
   }
-  require_obr_room_access($pdo, $roomId, $hasValidApiKey);
+  $ownerId = require_obr_room_access($pdo, $roomId, $hasValidApiKey);
   $method = $_SERVER["REQUEST_METHOD"];
   $mode = $tail[1] ?? "";
 
   if ($method === "GET" && $mode === "latest") {
-    $row = get_latest_obr_room_backup($pdo, $roomId);
+    $row = get_latest_obr_room_backup($pdo, $roomId, $ownerId);
     if (!$row) {
       respond(200, ["found" => false, "roomId" => $roomId, "backup" => null]);
     }
@@ -2233,7 +2304,7 @@ function handle_obr_room_backups_route(PDO $pdo, array $tail, bool $hasValidApiK
   }
 
   if ($method === "GET" && ($mode === "" || $mode === null)) {
-    $rows = list_obr_room_backups($pdo, $roomId);
+    $rows = list_obr_room_backups($pdo, $roomId, $ownerId);
     $items = array_map(function ($row) {
       return [
         "id" => $row["id"],
@@ -2250,6 +2321,13 @@ function handle_obr_room_backups_route(PDO $pdo, array $tail, bool $hasValidApiK
   if ($method === "POST" && ($mode === "" || $mode === null)) {
     require_csrf();
     $user = require_auth($pdo);
+    if ($ownerId !== null && $ownerId !== (string)$user["id"]) respond_error(403, "forbidden");
+    rate_limit(120, 3600, "obr-backup", (string)$user["id"]);
+    $rooms = $pdo->prepare("SELECT COUNT(DISTINCT room_id) FROM obr_room_backups WHERE created_by_user_id = :user AND room_id <> :room");
+    $rooms->execute([":user" => $user["id"], ":room" => $roomId]);
+    if ((int)$rooms->fetchColumn() >= OBR_BACKUP_ROOMS_MAX_PER_USER) {
+      respond_error(409, "backup_room_limit", ["message" => "You have backups of " . OBR_BACKUP_ROOMS_MAX_PER_USER . " rooms."]);
+    }
     $body = parse_body();
     $source = ($body["source"] ?? "manual") === "auto" ? "auto" : "manual";
     $snapshot = normalize_obr_room_backup_snapshot($body["snapshot"] ?? null);
@@ -2259,6 +2337,7 @@ function handle_obr_room_backups_route(PDO $pdo, array $tail, bool $hasValidApiK
     $snapshot["source"] = $source;
     $serialized = json_encode($snapshot, JSON_UNESCAPED_SLASHES);
     $totalBytes = strlen($serialized);
+    if ($totalBytes > OBR_ROOM_BACKUP_MAX_BYTES) respond_error(413, "backup_too_large", ["max" => OBR_ROOM_BACKUP_MAX_BYTES]);
     $entryCount = count($snapshot["sheets"] ?? []);
     $id = uuid4();
     $createdAt = gmdate("c");
@@ -2273,7 +2352,7 @@ function handle_obr_room_backups_route(PDO $pdo, array $tail, bool $hasValidApiK
       ":total_bytes" => $totalBytes,
       ":created_at" => $createdAt,
     ]);
-    trim_obr_room_backups($pdo, $roomId, 2);
+    trim_obr_room_backups($pdo, $roomId, (string)$user["id"], 2);
     respond(200, [
       "ok" => true,
       "backup" => [
