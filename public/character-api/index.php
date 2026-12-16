@@ -881,6 +881,13 @@ function validate_value($value, array $schema, string $path, array &$errors): vo
     $errors[] = ($path === "" ? "value" : $path) . " must be a number";
     return;
   }
+  // As the sdk's schemaValidate.ts: bounds on numbers.
+  if ($type === "number" && isset($schema["minimum"]) && $value < $schema["minimum"]) {
+    $errors[] = ($path === "" ? "value" : $path) . " must be at least " . $schema["minimum"];
+  }
+  if ($type === "number" && isset($schema["maximum"]) && $value > $schema["maximum"]) {
+    $errors[] = ($path === "" ? "value" : $path) . " must be at most " . $schema["maximum"];
+  }
 
   if (isset($schema["enum"]) && is_array($schema["enum"])) {
     if (!in_array($value, $schema["enum"], true)) {

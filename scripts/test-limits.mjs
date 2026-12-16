@@ -38,6 +38,10 @@ async function run() {
   const bigNpc = await a.client.req("POST", "/npcs", { json: { ...guard, id: undefined, description: "z".repeat(120000) } });
   assert.equal(bigNpc.status, 400, "120 KB NPC description");
   assert.equal((await a.client.req("POST", "/npcs", { json: { ...guard, id: undefined, name: "n".repeat(121) } })).status, 400, "NPC name over 120");
+  const fastNpc = await a.client.req("POST", "/npcs", { json: { ...guard, id: undefined, movement: -50 } });
+  assert.equal(fastNpc.status, 400, "negative movement");
+  assert.match(fastNpc.data.details.join(" "), /movement must be at least 0/);
+  assert.equal((await a.client.req("POST", "/npcs", { json: { ...guard, id: undefined, movement: 99999999999 } })).status, 400, "absurd movement");
   const okNpc = await a.client.req("POST", "/npcs", { json: { ...guard, id: undefined } });
   assert.equal(okNpc.status, 201, JSON.stringify(okNpc.data));
 
