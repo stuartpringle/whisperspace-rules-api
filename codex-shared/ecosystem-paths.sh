@@ -39,6 +39,7 @@ export WS_AUDIT_ARTIFACTS_DIR
 declare -ag WS_REPO_KEYS=(
   "site"
   "character-builder"
+  "core"
   "developer"
   "docs"
   "obr-extension-legacy"
@@ -54,6 +55,7 @@ declare -ag WS_REPO_KEYS=(
 declare -Ag WS_REPO_SLUGS=(
   ["site"]="whisperspace"
   ["character-builder"]="whisperspace-character-builder"
+  ["core"]="whisperspace-core"
   ["developer"]="whisperspace-developer"
   ["docs"]="whisperspace-docs"
   ["obr-extension-legacy"]="whisperspace-obr-extension"
@@ -72,6 +74,7 @@ declare -Ag WS_REPO_SLUGS=(
 declare -Ag WS_REPO_PATHS_NEW=(
   ["site"]="${WS_ECOSYSTEM_ROOT}/site"
   ["character-builder"]="${WS_ECOSYSTEM_ROOT}/character-builder"
+  ["core"]="${WS_ECOSYSTEM_ROOT}/core"
   ["developer"]="${WS_ECOSYSTEM_ROOT}/developer"
   ["docs"]="${WS_ECOSYSTEM_ROOT}/docs"
   ["obr-gm"]="${WS_ECOSYSTEM_ROOT}/obr/gm"
