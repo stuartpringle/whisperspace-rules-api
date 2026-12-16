@@ -316,7 +316,7 @@ Environment:
 
 Auth (shared key):
 - Set `WS_CHARACTER_API_KEY` inside `/hdd/sites/stuartpringle/whisperspace-rules-api/.env`.
-- Clients still authenticate with `Authorization: Bearer <key>` or `?api_key=...`.
+- Clients authenticate with `Authorization: Bearer <key>` (not `?api_key=`: a key in the address ends up in logs).
 
 Auth endpoints:
 - `POST /character-api/auth/signup`

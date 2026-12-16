@@ -18,7 +18,7 @@ const cdn = http.createServer((req, res) => {
 await new Promise((r) => cdn.listen(0, "127.0.0.1", r));
 const cdnOrigin = `http://127.0.0.1:${cdn.address().port}`;
 
-const { base, Client, signup, makeAdmin, php, work, finish } = startCharacterApi("limits", { WS_IMAGE_IMPORT_ORIGINS: cdnOrigin });
+const { base, Client, signup, makeAdmin, php, work, finish } = startCharacterApi("limits", { WS_IMAGE_IMPORT_ORIGINS: cdnOrigin, WS_CHARACTER_API_KEY: "test-api-key" });
 const guard = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
 const now = new Date().toISOString();
 const character = (extra = {}) => ({ id: `c-${Math.random().toString(36).slice(2)}`, name: "Vey", attributes: { phys: 1, ref: 1, soc: 1, ment: 1 }, skills: {}, createdAt: now, updatedAt: now, version: 1, ...extra });
@@ -40,6 +40,10 @@ async function run() {
   assert.equal((await a.client.req("POST", "/npcs", { json: { ...guard, id: undefined, name: "n".repeat(121) } })).status, 400, "NPC name over 120");
   const okNpc = await a.client.req("POST", "/npcs", { json: { ...guard, id: undefined } });
   assert.equal(okNpc.status, 201, JSON.stringify(okNpc.data));
+
+  // The API key works only as a header: in the address it would end up in logs.
+  assert.equal((await new Client({ Authorization: "Bearer test-api-key" }).req("GET", "/obr-room-backups?roomId=any")).status, 200, "key in the header");
+  assert.notEqual((await new Client().req("GET", "/obr-room-backups?roomId=any&api_key=test-api-key")).status, 200, "key in the address is ignored");
 
   // Room backups: each user sees and trims only their own.
   const room = "room-xyz";

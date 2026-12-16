@@ -89,7 +89,18 @@ async function run() {
   assert.equal(relogin.status, 200);
   assert.equal(relogin.data.user.emailVerified, true, "a finished reset proves the address");
 
-  // Login: at most 10 tries per account per 15 minutes, whatever the address.
+  // Wrong-typed fields are the caller's mistake: 400, not 500.
+  for (const route of ["/auth/signup", "/auth/login", "/auth/password/request"]) {
+    const r = await new Client().req("POST", route, { json: { email: [], password: { x: 1 } } });
+    assert.equal(r.status, 400, `${route} with an array email: ${JSON.stringify(r.data)}`);
+  }
+  // The same answer for an address with no account.
+  const noAccount = await new Client().req("POST", "/auth/password/request", { json: { email: "nobody-here@example.com" } });
+  assert.deepEqual([noAccount.status, noAccount.data], [200, { ok: true }]);
+
+  // Login: at most 10 tries per account per 15 minutes, whatever the address. (X-Forwarded-For
+  // is ignored now: Apache's mod_remoteip sets the address. It shows that the header can't reset
+  // the limit.)
   for (let i = 0; i < 10; i++) {
     assert.equal((await new Client({ "X-Forwarded-For": `10.0.0.${i}` }).req("POST", "/auth/login", { json: { email: "player@example.com", password: "wrong-password" } })).status, 401);
   }

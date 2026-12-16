@@ -4,6 +4,19 @@ declare(strict_types=1);
 
 header("Content-Type: application/json");
 
+// A request whose fields have the wrong type (say {"email": []}) trips PHP's strict types deep in
+// a handler: that is the caller's mistake, so a 400, not a 500. Anything else stays a 500, logged,
+// with no detail sent back.
+set_exception_handler(function (Throwable $e): void {
+  $bad = $e instanceof TypeError || $e instanceof ValueError || $e instanceof JsonException;
+  error_log("character-api " . ($bad ? "bad request" : "error") . ": " . get_class($e) . ": " . $e->getMessage() . " at " . $e->getFile() . ":" . $e->getLine());
+  if (!headers_sent()) {
+    http_response_code($bad ? 400 : 500);
+    header("Content-Type: application/json");
+  }
+  echo json_encode($bad ? ["error" => "invalid_request", "details" => ["A field has the wrong type."]] : ["error" => "server_error"]);
+});
+
 function get_allowed_origins(): array {
   $raw = getenv("WS_CHARACTER_ALLOWED_ORIGINS") ?: "";
   if (!is_string($raw) || trim($raw) === "") {
@@ -141,6 +154,18 @@ function respond(int $code, $payload): void {
   exit;
 }
 
+/**
+ * Sends the response, then runs $after with the client already answered (PHP-FPM), so how long
+ * $after takes (sending an email, say) doesn't show in the response time.
+ */
+function respond_then(int $code, $payload, callable $after): void {
+  http_response_code($code);
+  echo json_encode($payload, JSON_UNESCAPED_SLASHES);
+  if (function_exists("fastcgi_finish_request")) fastcgi_finish_request();
+  $after();
+  exit;
+}
+
 function respond_error(int $code, string $error, array $details = []): void {
   $body = ["error" => $error];
   if ($details) $body["details"] = $details;
@@ -192,18 +217,14 @@ function observability_log(string $event, array $context = [], int $sampleRate =
   error_log("[ws][character-api] " . json_encode($payload, JSON_UNESCAPED_SLASHES));
 }
 
+/**
+ * The caller's address. Apache's mod_remoteip (conf-enabled/remoteip-cloudflare.conf) already puts
+ * the real one in REMOTE_ADDR, taking CF-Connecting-IP only from Cloudflare's own addresses; reading
+ * that header (or X-Forwarded-For) here would let anyone reaching the server pick their own address
+ * and step around every rate limit.
+ */
 function client_ip(): string {
-  $headers = function_exists("getallheaders") ? getallheaders() : [];
-  $ip = $headers["CF-Connecting-IP"] ?? $headers["cf-connecting-ip"] ?? null;
-  if (!$ip) {
-    $xff = $headers["X-Forwarded-For"] ?? $headers["x-forwarded-for"] ?? "";
-    if (is_string($xff) && $xff !== "") {
-      $parts = explode(",", $xff);
-      $ip = trim($parts[0] ?? "");
-    }
-  }
-  if (!$ip) $ip = $_SERVER["REMOTE_ADDR"] ?? "unknown";
-  return (string)$ip;
+  return (string)($_SERVER["REMOTE_ADDR"] ?? "unknown");
 }
 
 /** $subject: what is counted (default the client IP), e.g. a hash of the email being logged in to. */
@@ -264,8 +285,7 @@ function get_provided_api_key(): string {
   if (is_string($authHeader) && stripos($authHeader, "Bearer ") === 0) {
     return trim(substr($authHeader, 7));
   }
-  $queryKey = $_GET["api_key"] ?? "";
-  if (is_string($queryKey)) return trim($queryKey);
+  // Only from the header: a key in the address ends up in logs, history and Referer headers.
   return "";
 }
 
@@ -1680,6 +1700,11 @@ function get_visibility_param(): ?string {
   return null;
 }
 
+/** A bcrypt hash of a thrown-away random password, at the cost new ones use (12): see the login route. */
+function login_dummy_hash(): string {
+  return '$2y$12$fE38MOJ5N5kvV3EeO.HytewubunkbLdcG3LL8B8tYA7K1PwR1bIBy';
+}
+
 function handle_auth_routes(PDO $pdo, array $tail): void {
   $method = $_SERVER["REQUEST_METHOD"];
   if (!isset($tail[1])) {
@@ -1719,7 +1744,10 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       rate_limit(10, 900, "login-account", hash("sha256", strtolower($email)));
       $user = find_user_by_email($pdo, $email);
       $storedHash = (string)($user["password_hash"] ?? $user["password"] ?? "");
-      if (!$user || $storedHash === "" || !password_verify($password, $storedHash)) {
+      // Check a password even when there's no account (or no password), so the answer takes as long
+      // either way and doesn't tell which addresses have accounts.
+      $ok = password_verify($password, $storedHash !== "" ? $storedHash : login_dummy_hash());
+      if (!$user || $storedHash === "" || !$ok) {
         respond_error(401, "invalid_credentials");
       }
       issue_session($pdo, $user["id"]);
@@ -1807,15 +1835,14 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
         }
         rate_limit(5, 3600, "password-request");
         rate_limit(5, 3600, "password-request-account", hash("sha256", strtolower($email)));
-        $user = find_user_by_email($pdo, $email);
-        if ($user) {
+        // The same answer, as fast, whether or not there's an account: the email goes after it.
+        respond_then(200, ["ok" => true], function () use ($pdo, $email): void {
+          $user = find_user_by_email($pdo, $email);
+          if (!$user) return;
           $token = create_token(32);
           create_user_token($pdo, (string)$user["id"], $token, "reset", PASSWORD_RESET_TTL);
-          if (!send_password_reset_email($email, $token)) {
-            respond_error(500, "email_failure");
-          }
-        }
-        respond(200, ["ok" => true]);
+          if (!send_password_reset_email($email, $token)) error_log("character-api: password reset email failed");
+        });
       }
       if ($tail[2] === "reset") {
         if ($method !== "POST") respond_error(405, "method_not_allowed");
