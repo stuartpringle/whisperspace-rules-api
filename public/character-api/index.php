@@ -76,7 +76,20 @@ function apply_cors_headers(): bool {
   return true;
 }
 
-if (!apply_cors_headers()) {
+// Pictures (npc-media) are public and content-addressed: any site may load them, without
+// credentials. Owlbear's own page fetches scene pictures from www.owlbear.rodeo, which may not
+// call the rest of the API. Apache sets the same header for these paths (it rewrites CORS here).
+function is_public_media_request(): bool {
+  $method = $_SERVER["REQUEST_METHOD"] ?? "";
+  $path = (string)parse_url($_SERVER["REQUEST_URI"] ?? "/", PHP_URL_PATH);
+  return in_array($method, ["GET", "HEAD", "OPTIONS"], true)
+    && preg_match('#^/character-api/npc-media/[a-f0-9]{32}\.webp$#', $path) === 1;
+}
+
+if (is_public_media_request()) {
+  header("Access-Control-Allow-Origin: *");
+  header("Access-Control-Allow-Methods: GET, HEAD, OPTIONS");
+} elseif (!apply_cors_headers()) {
   http_response_code(403);
   echo json_encode(["error" => "origin_not_allowed"]);
   exit;
