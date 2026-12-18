@@ -12,7 +12,8 @@ declare(strict_types=1);
 // hidden by moderation drop out of every snapshot; members the author deletes stay (a GM's table
 // keeps working). A list that stops being a module serves its live members again (versions kept).
 //
-//   PUT  /npc-lists/:id/module        { cover?, blurb?, tierMin?, tierMax?, playersMin?, playersMax?, sections }
+//   PUT  /npc-lists/:id/module        { cover?, blurb?, tierMin?, tierMax?, playersMin?, playersMax?, length?, sections }
+//                                     (length: MODULE_LENGTHS; a section may have readAloud text)
 //                                     (null: back to a plain list)                     owner
 //   GET  /npc-lists/:id/versions      the versions (no snapshots)                       owner
 //   POST /npc-lists/:id/versions      { label?, changelog } publish a version          owner
@@ -32,6 +33,10 @@ const MODULE_TEXT_MAX = 4000;
 const MODULE_JSON_MAX = 48000;
 const MODULE_SNAPSHOT_MAX = 8 * 1024 * 1024;
 const MODULE_VERSIONS_MAX = 200;
+/** How long a module runs (sdk MODULE_LENGTHS). */
+const MODULE_LENGTHS = ["oneshot", "short", "long", "campaign"];
+/** What browsing shows of a module (npc_lists.module_card): its details without sections. */
+const MODULE_CARD_FIELDS = ["cover", "blurb", "tierMin", "tierMax", "playersMin", "playersMax", "length"];
 
 function ensure_module_schema(PDO $pdo): void {
   $mysql = is_mysql_driver(db_driver());
@@ -42,6 +47,8 @@ function ensure_module_schema(PDO $pdo): void {
   if (!column_exists($pdo, NPC_LISTS_TABLE, "module")) {
     $pdo->exec("ALTER TABLE " . NPC_LISTS_TABLE . " ADD COLUMN module TEXT NULL");
   }
+  $backfillCards = !column_exists($pdo, NPC_LISTS_TABLE, "module_card");
+  if ($backfillCards) $pdo->exec("ALTER TABLE " . NPC_LISTS_TABLE . " ADD COLUMN module_card TEXT NULL");
   if (!column_exists($pdo, NPC_LIST_FOLLOWS_TABLE, "version_id")) {
     $pdo->exec("ALTER TABLE " . NPC_LIST_FOLLOWS_TABLE . " ADD COLUMN version_id {$key} NULL");
   }
@@ -59,6 +66,11 @@ CREATE TABLE IF NOT EXISTS {$q(NPC_LIST_VERSIONS_TABLE)} (
 SQL
   );
   create_index_if_missing($pdo, NPC_LIST_VERSIONS_TABLE, "idx_npc_list_versions_list", "list_id");
+  if ($backfillCards) {
+    foreach ($pdo->query("SELECT id FROM " . NPC_LISTS_TABLE . " WHERE module IS NOT NULL AND module <> ''")->fetchAll(PDO::FETCH_COLUMN) ?: [] as $listId) {
+      module_card_refresh($pdo, (string)$listId);
+    }
+  }
 }
 
 // ---- the module object -------------------------------------------------------------
@@ -91,6 +103,11 @@ function module_clean(array $body, array $members): array {
     $value = module_int($body[$field] ?? null, $min, $max);
     if ($value !== null) $module[$field] = $value;
   }
+  $length = $body["length"] ?? null;
+  if ($length !== null && $length !== "") {
+    if (!in_array($length, MODULE_LENGTHS, true)) respond_error(400, "invalid_module", ["message" => "Length must be one of " . implode(", ", MODULE_LENGTHS) . "."]);
+    $module["length"] = $length;
+  }
   foreach ([["tierMin", "tierMax"], ["playersMin", "playersMax"]] as [$lo, $hi]) {
     if (isset($module[$lo], $module[$hi]) && $module[$lo] > $module[$hi]) [$module[$lo], $module[$hi]] = [$module[$hi], $module[$lo]];
   }
@@ -110,6 +127,7 @@ function module_clean(array $body, array $members): array {
     }
     $clean = ["id" => $id, "title" => $title, "items" => $items];
     if (($notes = module_text($section["notes"] ?? null, MODULE_TEXT_MAX)) !== null) $clean["notes"] = $notes;
+    if (($readAloud = module_text($section["readAloud"] ?? null, MODULE_TEXT_MAX)) !== null) $clean["readAloud"] = $readAloud;
     $sections[] = $clean;
   }
   $module["sections"] = $sections;
@@ -121,6 +139,26 @@ function module_decode(?string $json): ?array {
   if ($json === null || $json === "") return null;
   $module = json_decode($json, true);
   return is_array($module) ? $module : null;
+}
+
+/**
+ * Store what browsing shows of a list's module (npc_lists.module_card): the latest version's
+ * details, or the live module's before the first version (what everyone but the owner sees);
+ * null for a plain list. Run whenever the module or its versions change.
+ */
+function module_card_refresh(PDO $pdo, string $listId): void {
+  $stmt = $pdo->prepare("SELECT module FROM " . NPC_LISTS_TABLE . " WHERE id = :id");
+  $stmt->execute([":id" => $listId]);
+  $module = module_decode($stmt->fetchColumn() ?: null);
+  if ($module !== null && ($latest = module_latest_version($pdo, $listId)) !== null) {
+    $snap = $pdo->prepare("SELECT snapshot FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE id = :id");
+    $snap->execute([":id" => $latest["id"]]);
+    $snapshot = json_decode((string)$snap->fetchColumn(), true);
+    $module = is_array($snapshot["module"] ?? null) ? $snapshot["module"] : [];
+  }
+  $card = $module === null ? null : array_intersect_key($module, array_flip(MODULE_CARD_FIELDS));
+  $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET module_card = :card WHERE id = :id")
+    ->execute([":card" => $card === null ? null : json_encode((object)$card, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":id" => $listId]);
 }
 
 /** Member ids of a list: ["npc" => [id => true], "homebrew" => [id => true]]. */
@@ -217,6 +255,7 @@ function module_publish(PDO $pdo, array $list, array $user): void {
   $pdo->prepare("INSERT INTO " . NPC_LIST_VERSIONS_TABLE . " (id, list_id, number, label, changelog, snapshot, created_at) VALUES (:id, :list, :number, :label, :changelog, :snapshot, :now)")
     ->execute([":id" => $id, ":list" => $list["id"], ":number" => $number, ":label" => $label, ":changelog" => $changelog, ":snapshot" => $snapshot, ":now" => $now]);
   npc_list_touch($pdo, $list["id"]);
+  module_card_refresh($pdo, $list["id"]);
   respond(201, ["version" => ["id" => $id, "number" => $number, "label" => $label, "changelog" => $changelog, "createdAt" => $now], "skipped" => $skipped]);
 }
 
@@ -381,6 +420,7 @@ function module_version_edit(PDO $pdo, array $list, string $versionId, string $m
     $pdo->prepare("UPDATE " . NPC_LIST_FOLLOWS_TABLE . " SET version_id = :latest WHERE list_id = :list AND version_id = :id")
       ->execute([":latest" => $latest["id"] ?? null, ":list" => $list["id"], ":id" => $versionId]);
     npc_list_touch($pdo, $list["id"]);
+    module_card_refresh($pdo, $list["id"]);
     npc_cleanup_media($pdo, $media);
     respond(200, ["items" => module_versions($pdo, $list["id"])]);
   }
@@ -399,6 +439,7 @@ function handle_module_owner(PDO $pdo, array $list, array $user, array $tail): v
     $module = array_key_exists("module", $body) && $body["module"] === null ? null : module_clean($body, module_member_ids($pdo, $list["id"]));
     $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET module = :module, updated_at = :now WHERE id = :id")
       ->execute([":module" => $module === null ? null : json_encode($module, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":now" => gmdate("c"), ":id" => $list["id"]]);
+    module_card_refresh($pdo, $list["id"]);
     if (!empty($previous["cover"]) && ($module["cover"] ?? null) !== $previous["cover"]) {
       $file = npc_media_file_from_url($previous["cover"]);
       if ($file !== null) npc_cleanup_media($pdo, [$file]);

@@ -38,9 +38,9 @@ async function run() {
   assert.equal((await G.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [] } })).status, 404, "owner only");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { cover: "https://evil.example/x.png", sections: [] } })).status, 400);
   const set = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: {
-    cover, blurb: "A heist at the docks.", tierMin: 3, tierMax: 1, playersMin: 3, playersMax: 5,
+    cover, blurb: "A heist at the docks.", tierMin: 3, tierMax: 1, playersMin: 3, playersMax: 5, length: "short",
     sections: [
-      { id: "act1", title: "Act 1: The letter", notes: "Hand it over at the bar.", items: [{ type: "homebrew", id: letter.id }, { type: "npc", id: "not-a-member" }] },
+      { id: "act1", title: "Act 1: The letter", notes: "Hand it over at the bar.", readAloud: "  The bar smells of engine oil.  ", items: [{ type: "homebrew", id: letter.id }, { type: "npc", id: "not-a-member" }] },
       { title: "Act 2: The docks", items: [{ type: "npc", id: boss }, { type: "npc", id: draft }, { type: "homebrew", id: crate.id }] },
     ],
   } });
@@ -48,6 +48,10 @@ async function run() {
   const mod = set.data.list.module;
   assert.deepEqual([mod.tierMin, mod.tierMax, mod.playersMin, mod.playersMax], [1, 3, 3, 5], "ranges ordered");
   assert.deepEqual(mod.sections[0].items, [{ type: "homebrew", id: letter.id }], "non-members dropped");
+  assert.equal(mod.length, "short");
+  assert.equal(mod.sections[0].readAloud, "The bar smells of engine oil.", "read-aloud text trimmed");
+  assert.equal(mod.sections[1].readAloud, undefined);
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { length: "forever", sections: [] } })).status, 400, "unknown length");
   assert.equal(mod.sections[1].items.length, 3);
   assert.equal(set.data.list.latestVersion, null);
 
@@ -175,6 +179,23 @@ async function run() {
   assert.ok((await ids("module")).includes(list.id), "found among modules");
   assert.ok(!(await ids("list")).includes(list.id), "not among plain lists");
   assert.equal((await anon.req("GET", "/community/lists?type=other")).status, 400);
+  // Browsing shows each module's card (the latest version's details, without sections) and finds by length;
+  // the author's unpublished edits don't show until they publish.
+  const browse = async (query) => (await anon.req("GET", `/community/lists?${query}`)).data.items;
+  const found = (await browse("type=module")).find((l) => l.id === list.id);
+  assert.deepEqual(found.card, { cover, blurb: "A heist at the docks.", tierMin: 1, tierMax: 3, playersMin: 3, playersMax: 5, length: "short" });
+  assert.equal(found.module, undefined, "no sections when browsing");
+  const live = (await A.req("GET", `/npc-lists/${list.id}`)).data.list.module;
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { ...live, length: "campaign", blurb: "Unpublished." } })).status, 200);
+  assert.ok((await browse("length=short")).some((l) => l.id === list.id), "still the published length");
+  assert.ok(!(await browse("length=campaign")).some((l) => l.id === list.id));
+  assert.equal((await anon.req("GET", "/community/lists?length=forever")).status, 400);
+  const vCard = await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { label: "card" } });
+  assert.equal(vCard.status, 201, JSON.stringify(vCard.data));
+  const published = (await browse("type=module&length=campaign")).find((l) => l.id === list.id);
+  assert.equal(published?.card.blurb, "Unpublished.", "publishing updates the card");
+  assert.equal((await A.req("DELETE", vpath(vCard))).status, 200);
+  assert.ok((await browse("length=short")).some((l) => l.id === list.id), "withdrawing goes back to the previous card");
 
   // Back to a plain list: the module goes, versions stay listed, and the follower sees the live list.
   const plain = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { module: null } });

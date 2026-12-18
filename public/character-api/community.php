@@ -9,8 +9,9 @@ declare(strict_types=1);
 // NPCs; the owner's private ones stay hidden.
 //
 //   PUT    /account/display-name                { displayName }   unique (ignoring case and . _ - ' and spaces)
-//   GET    /community/lists[?q=&sort=popular|new&limit=&offset=&type=module|list]  public lists with at least one visible NPC
-//          (type: only modules, or only plain lists)
+//   GET    /community/lists[?q=&sort=popular|new&limit=&offset=&type=module|list&length=]  public lists with at least one visible NPC
+//          (type: only modules, or only plain lists; length: modules of that length, MODULE_LENGTHS;
+//          browsing gives each module's card, not the module itself)
 //   GET    /community/lists/:id                 one public list (or your own)
 //   PUT    /community/lists/:id/follow          follow a public list (not your own)
 //   DELETE /community/lists/:id/follow
@@ -160,7 +161,8 @@ function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $par
     $item = community_list_item($row, $viewer);
     // Modules (modules.php): the viewer's version of the module; browsing gets only whether it is one.
     if ($withModule) return $item + module_list_fields($pdo, $row, $viewer);
-    return $item + ["isModule" => !empty($row["module"]), "latestVersion" => module_latest_version($pdo, $row["id"])];
+    $card = empty($row["module"]) ? null : json_decode((string)($row["module_card"] ?? ""), true);
+    return $item + ["isModule" => !empty($row["module"]), "card" => is_array($card) ? $card : null, "latestVersion" => module_latest_version($pdo, $row["id"])];
   }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 }
 
@@ -224,6 +226,13 @@ function handle_community(PDO $pdo, array $tail): void {
     if ($type === "module") $where .= " AND l.module IS NOT NULL AND l.module <> ''";
     elseif ($type === "list") $where .= " AND (l.module IS NULL OR l.module = '')";
     elseif ($type !== "") respond_error(400, "invalid_type", ["allowed" => ["module", "list"]]);
+    $length = (string)($_GET["length"] ?? "");
+    if ($length !== "") {
+      if (!in_array($length, MODULE_LENGTHS, true)) respond_error(400, "invalid_length", ["allowed" => MODULE_LENGTHS]);
+      // The card is our own JSON: a quoted key can't appear inside a string value (quotes there are escaped).
+      $where .= " AND l.module IS NOT NULL AND l.module <> '' AND l.module_card LIKE :length";
+      $params[":length"] = '%"length":"' . $length . '"%';
+    }
     // Empty lists (nothing others can see) aren't worth browsing.
     $where .= " AND (EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND vn.visibility IN ('public', 'official'))"
       . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_HOMEBREW_TABLE . " vh JOIN homebrew vhb ON vhb.id = vh.homebrew_id WHERE vh.list_id = l.id AND vhb.visibility IN ('public', 'official')))";
