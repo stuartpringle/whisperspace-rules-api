@@ -14,6 +14,9 @@ declare(strict_types=1);
 //
 //   PUT  /npc-lists/:id/module        { cover?, blurb?, tierMin?, tierMax?, playersMin?, playersMax?, length?, sections }
 //                                     (length: MODULE_LENGTHS; a section may have readAloud text)
+//                                     synopsis?, background?, hooks? [{id, text, handoutId?}], clocks?
+//                                     [{id, name, size 2-12, whenFull?, everyRounds?}]; a section may
+//                                     have clues [{id, text, to?}] and leads [{to, if?}] (to: a section id)
 //                                     (null: back to a plain list)                     owner
 //   GET  /npc-lists/:id/versions      the versions (no snapshots)                       owner
 //   POST /npc-lists/:id/versions      { label?, changelog } publish a version          owner
@@ -35,6 +38,11 @@ const MODULE_SNAPSHOT_MAX = 8 * 1024 * 1024;
 const MODULE_VERSIONS_MAX = 200;
 /** How long a module runs (sdk MODULE_LENGTHS). */
 const MODULE_LENGTHS = ["oneshot", "short", "long", "campaign"];
+const MODULE_HOOKS_MAX = 20;
+const MODULE_CLOCKS_MAX = 20;
+const MODULE_CLUES_MAX = 30;
+const MODULE_LEADS_MAX = 20;
+const MODULE_LINE_MAX = 1000;
 /** What browsing shows of a module (npc_lists.module_card): its details without sections. */
 const MODULE_CARD_FIELDS = ["cover", "blurb", "tierMin", "tierMax", "playersMin", "playersMax", "length"];
 
@@ -88,6 +96,21 @@ function module_text($raw, int $max): ?string {
   return $text === "" ? null : $text;
 }
 
+/** An id as sent (letters, digits, _ and -, up to 40), else a new one. */
+function module_id($raw): string {
+  return is_string($raw) && preg_match('/^[A-Za-z0-9_-]{1,40}$/', $raw) ? $raw : substr(bin2hex(random_bytes(6)), 0, 12);
+}
+
+/** A list of objects (up to $max) from a request body; anything else is a 400. */
+function module_list($raw, int $max, string $what): array {
+  if ($raw === null) return [];
+  if (!is_array($raw) || !array_is_list($raw) || count($raw) > $max) respond_error(400, "invalid_module", ["message" => "Up to {$max} {$what}."]);
+  foreach ($raw as $entry) {
+    if (!is_array($entry)) respond_error(400, "invalid_module", ["message" => "Each of the {$what} must be an object."]);
+  }
+  return $raw;
+}
+
 /** A cleaned module from a request body; section items that aren't members are dropped. */
 function module_clean(array $body, array $members): array {
   $module = [];
@@ -111,13 +134,39 @@ function module_clean(array $body, array $members): array {
   foreach ([["tierMin", "tierMax"], ["playersMin", "playersMax"]] as [$lo, $hi]) {
     if (isset($module[$lo], $module[$hi]) && $module[$lo] > $module[$hi]) [$module[$lo], $module[$hi]] = [$module[$hi], $module[$lo]];
   }
+  foreach (["synopsis", "background"] as $field) {
+    if (($text = module_text($body[$field] ?? null, MODULE_TEXT_MAX)) !== null) $module[$field] = $text;
+  }
+  $hooks = [];
+  foreach (module_list($body["hooks"] ?? null, MODULE_HOOKS_MAX, "hooks") as $hook) {
+    $text = module_text($hook["text"] ?? null, MODULE_LINE_MAX);
+    if ($text === null) continue;
+    $clean = ["id" => module_id($hook["id"] ?? null), "text" => $text];
+    $handout = $hook["handoutId"] ?? null;
+    if (is_string($handout) && isset($members["homebrew"][$handout])) $clean["handoutId"] = $handout;
+    $hooks[] = $clean;
+  }
+  if ($hooks) $module["hooks"] = $hooks;
+  $clocks = [];
+  foreach (module_list($body["clocks"] ?? null, MODULE_CLOCKS_MAX, "clocks") as $i => $clock) {
+    $clean = [
+      "id" => module_id($clock["id"] ?? null),
+      "name" => module_text($clock["name"] ?? null, 80) ?? "Clock " . ($i + 1),
+      "size" => module_int($clock["size"] ?? null, 2, 12) ?? 6,
+    ];
+    if (($whenFull = module_text($clock["whenFull"] ?? null, MODULE_LINE_MAX)) !== null) $clean["whenFull"] = $whenFull;
+    if (($every = module_int($clock["everyRounds"] ?? null, 1, 100)) !== null) $clean["everyRounds"] = $every;
+    $clocks[] = $clean;
+  }
+  if ($clocks) $module["clocks"] = $clocks;
+
   $sections = [];
   $raw = $body["sections"] ?? [];
   if (!is_array($raw) || count($raw) > MODULE_SECTIONS_MAX) respond_error(400, "invalid_module", ["message" => "Up to " . MODULE_SECTIONS_MAX . " sections."]);
   foreach (array_values($raw) as $i => $section) {
     if (!is_array($section)) respond_error(400, "invalid_module", ["message" => "Each section must be an object."]);
     $title = module_text($section["title"] ?? null, 120) ?? "Section " . ($i + 1);
-    $id = is_string($section["id"] ?? null) && preg_match('/^[A-Za-z0-9_-]{1,40}$/', $section["id"]) ? $section["id"] : substr(bin2hex(random_bytes(6)), 0, 12);
+    $id = module_id($section["id"] ?? null);
     $items = [];
     foreach (is_array($section["items"] ?? null) ? array_slice($section["items"], 0, MODULE_SECTION_ITEMS_MAX) : [] as $item) {
       $type = $item["type"] ?? null;
@@ -128,8 +177,41 @@ function module_clean(array $body, array $members): array {
     $clean = ["id" => $id, "title" => $title, "items" => $items];
     if (($notes = module_text($section["notes"] ?? null, MODULE_TEXT_MAX)) !== null) $clean["notes"] = $notes;
     if (($readAloud = module_text($section["readAloud"] ?? null, MODULE_TEXT_MAX)) !== null) $clean["readAloud"] = $readAloud;
+    $clues = [];
+    foreach (module_list($section["clues"] ?? null, MODULE_CLUES_MAX, "clues") as $clue) {
+      $text = module_text($clue["text"] ?? null, MODULE_LINE_MAX);
+      if ($text === null) continue;
+      $c = ["id" => module_id($clue["id"] ?? null), "text" => $text];
+      if (is_string($clue["to"] ?? null) && $clue["to"] !== "") $c["to"] = $clue["to"];
+      $clues[] = $c;
+    }
+    if ($clues) $clean["clues"] = $clues;
+    $leads = [];
+    foreach (module_list($section["leads"] ?? null, MODULE_LEADS_MAX, "leads") as $lead) {
+      if (!is_string($lead["to"] ?? null)) continue;
+      $l = ["to" => $lead["to"]];
+      if (($if = module_text($lead["if"] ?? null, 200)) !== null) $l["if"] = $if;
+      $leads[] = $l;
+    }
+    if ($leads) $clean["leads"] = $leads;
     $sections[] = $clean;
   }
+  // Clues and leads point at sections of this module (not their own, for leads); others are dropped.
+  $ids = array_flip(array_column($sections, "id"));
+  foreach ($sections as &$section) {
+    foreach ($section["clues"] ?? [] as $k => $clue) {
+      if (isset($clue["to"]) && !isset($ids[$clue["to"]])) unset($section["clues"][$k]["to"]);
+    }
+    if (isset($section["leads"])) {
+      $seen = [];
+      $section["leads"] = array_values(array_filter($section["leads"], function ($lead) use ($ids, $section, &$seen) {
+        if (!isset($ids[$lead["to"]]) || $lead["to"] === $section["id"] || isset($seen[$lead["to"] . "|" . ($lead["if"] ?? "")])) return false;
+        return $seen[$lead["to"] . "|" . ($lead["if"] ?? "")] = true;
+      }));
+      if (!$section["leads"]) unset($section["leads"]);
+    }
+  }
+  unset($section);
   $module["sections"] = $sections;
   if (strlen(json_encode($module, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) > MODULE_JSON_MAX) respond_error(413, "module_too_large");
   return $module;
@@ -173,12 +255,18 @@ function module_member_ids(PDO $pdo, string $listId): array {
   return $out;
 }
 
-/** Sections without items that left the list. */
+/** Sections without items that left the list, hooks without handouts that left it. */
 function module_prune(array $module, array $members): array {
   $module["sections"] = array_map(function (array $section) use ($members) {
     $section["items"] = array_values(array_filter($section["items"] ?? [], fn($item) => isset($members[$item["type"]][$item["id"]])));
     return $section;
   }, is_array($module["sections"] ?? null) ? $module["sections"] : []);
+  if (is_array($module["hooks"] ?? null)) {
+    $module["hooks"] = array_map(function (array $hook) use ($members) {
+      if (isset($hook["handoutId"]) && !isset($members["homebrew"][$hook["handoutId"]])) unset($hook["handoutId"]);
+      return $hook;
+    }, $module["hooks"]);
+  }
   return $module;
 }
 
@@ -342,7 +430,8 @@ function module_diff(array $from, array $to): array {
       if (!isset($new[$id])) $out["removed"][] = $describe($row);
     }
   }
-  $out["sectionsChanged"] = json_encode($from["module"]["sections"] ?? []) !== json_encode($to["module"]["sections"] ?? []);
+  // The module itself (details, story, clocks, sections); its members are compared above.
+  $out["sectionsChanged"] = json_encode($from["module"] ?? []) !== json_encode($to["module"] ?? []);
   return $out;
 }
 

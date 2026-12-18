@@ -52,6 +52,39 @@ async function run() {
   assert.equal(mod.sections[0].readAloud, "The bar smells of engine oil.", "read-aloud text trimmed");
   assert.equal(mod.sections[1].readAloud, undefined);
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { length: "forever", sections: [] } })).status, 400, "unknown length");
+
+  // Adventure structure: synopsis, hooks (a handout only if it's a member), clocks, clues and leads between sections.
+  const story = (await A.req("POST", "/npc-lists", { json: { name: "Story", visibility: "private" } })).data.list;
+  assert.equal((await A.req("PUT", `/npc-lists/${story.id}/homebrew/${letter.id}`)).status, 200);
+  const storyPut = (json) => A.req("PUT", `/npc-lists/${story.id}/module`, { json });
+  const told = await storyPut({
+    synopsis: " The client is the thief. ", background: "Years ago…",
+    hooks: [{ id: "h1", text: "A job posting.", handoutId: letter.id }, { text: "A friend asks.", handoutId: crate.id }, { text: "  " }],
+    clocks: [{ id: "c1", name: "Alarm", size: 40, whenFull: "Security arrives.", everyRounds: 2 }, { name: "" }],
+    sections: [
+      { id: "s1", title: "Bar", clues: [{ id: "k1", text: "Oil on the letter.", to: "s2" }, { text: "Nowhere.", to: "nope" }, { text: "" }], leads: [{ to: "s2", if: "they take the job" }, { to: "s2", if: "they take the job" }, { to: "s1" }, { to: "gone" }] },
+      { id: "s2", title: "Docks" },
+    ],
+  });
+  assert.equal(told.status, 200, JSON.stringify(told.data));
+  const sm = told.data.list.module;
+  assert.equal(sm.synopsis, "The client is the thief.");
+  assert.equal(sm.background, "Years ago…");
+  assert.deepEqual(sm.hooks.map((h) => [h.text, h.handoutId ?? null]), [["A job posting.", letter.id], ["A friend asks.", null]], "empty hooks dropped; non-member handouts dropped");
+  assert.equal(sm.hooks[0].id, "h1");
+  assert.ok(/^[a-f0-9]{12}$/.test(sm.hooks[1].id), "hooks get ids");
+  assert.deepEqual(sm.clocks.map((c) => [c.name, c.size, c.whenFull ?? null, c.everyRounds ?? null]), [["Alarm", 12, "Security arrives.", 2], ["Clock 2", 6, null, null]]);
+  assert.deepEqual(sm.sections[0].clues.map((c) => [c.text, c.to ?? null]), [["Oil on the letter.", "s2"], ["Nowhere.", null]], "clues to unknown sections lose their target");
+  assert.deepEqual(sm.sections[0].leads, [{ to: "s2", if: "they take the job" }], "duplicate, self and unknown leads dropped");
+  assert.equal(sm.sections[1].clues, undefined);
+  assert.equal((await storyPut({ hooks: "x", sections: [] })).status, 400, "hooks must be a list");
+  assert.equal((await storyPut({ clocks: Array.from({ length: 21 }, () => ({ name: "c" })), sections: [] })).status, 400, "too many clocks");
+  assert.equal((await storyPut({ sections: [{ title: "x", clues: [1] }] })).status, 400, "clues must be objects");
+  // The hook's handout leaves the list: the hook stays, without it.
+  assert.equal((await A.req("DELETE", `/npc-lists/${story.id}/homebrew/${letter.id}`)).status, 200);
+  const pruned = (await A.req("GET", `/npc-lists/${story.id}`)).data.list.module;
+  assert.equal(pruned.hooks[0].handoutId, undefined, "hook handout pruned with the member");
+  assert.equal((await A.req("DELETE", `/npc-lists/${story.id}`)).status, 200);
   assert.equal(mod.sections[1].items.length, 3);
   assert.equal(set.data.list.latestVersion, null);
 
