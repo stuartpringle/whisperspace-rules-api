@@ -75,6 +75,9 @@ const HOMEBREW_KINDS = [
   // through POST /homebrew/media (only our own media URLs: players' browsers load it). The GM
   // reveals it to players in Owlbear.
   "handout" => ["text" => "longtext", "image" => "media", "font" => "string"],
+  // Roll tables (sdk rollTable.ts): weighted rows of text (rumours, complications, random
+  // encounters). Weights adding up to a die's size read as that die's ranges ("1-3").
+  "rolltable" => ["description" => "string", "rows" => "rollrows"],
 ];
 
 /** Fields a kind can't do without, beyond the name. */
@@ -83,6 +86,7 @@ const HOMEBREW_REQUIRED = [
   "empathy" => ["path"],
   "pregen" => ["character"],
   "loottable" => ["rows"],
+  "rolltable" => ["rows"],
   "encounter" => ["groups"],
 ];
 const HOMEBREW_ENCOUNTER_MAX_GROUPS = 12;
@@ -166,6 +170,9 @@ function homebrew_clean_body(array $body): array {
     } elseif ($type === "lootrows") {
       $rows = homebrew_clean_loot_rows($value, $errors);
       if ($rows !== null) $clean[$field] = $rows;
+    } elseif ($type === "rollrows") {
+      $rows = homebrew_clean_roll_rows($value, $errors);
+      if ($rows !== null) $clean[$field] = $rows;
     } elseif ($type === "encountergroups") {
       $groups = homebrew_clean_encounter_groups($value, $errors);
       if ($groups !== null) $clean[$field] = $groups;
@@ -231,6 +238,24 @@ function homebrew_clean_body(array $body): array {
  * or { type: "credits", weight, min, max }. Items name official gear (kind, gearType, ref, name) or
  * carry a homebrew entry (homebrew: { id, kind, entry }, at most 20 KB).
  */
+/** A roll table's rows (sdk ROLL_TABLE_MAX_ROWS, ROLL_TABLE_ROW_TEXT_MAX, ROLL_TABLE_MAX_WEIGHT). */
+function homebrew_clean_roll_rows($value, array &$errors): ?array {
+  if (!is_array($value) || !array_is_list($value) || count($value) < 1 || count($value) > 100) {
+    $errors[] = "entry.rows must be a list of 1 to 100 rows";
+    return null;
+  }
+  $out = [];
+  foreach ($value as $i => $row) {
+    $weight = is_array($row) ? ($row["weight"] ?? null) : null;
+    $text = is_array($row) ? ($row["text"] ?? null) : null;
+    if (!is_array($row) || array_is_list($row)) { $errors[] = "entry.rows[{$i}] must be an object"; continue; }
+    if (!is_int($weight) || $weight < 1 || $weight > 1000) { $errors[] = "entry.rows[{$i}] weight must be a whole number from 1 to 1000"; continue; }
+    if (!is_string($text) || trim($text) === "" || mb_strlen($text) > 1000) { $errors[] = "entry.rows[{$i}] text must be 1 to 1000 characters"; continue; }
+    $out[] = ["weight" => $weight, "text" => trim($text)];
+  }
+  return $out;
+}
+
 function homebrew_clean_loot_rows($value, array &$errors): ?array {
   if (!is_array($value) || !array_is_list($value) || count($value) > 100) {
     $errors[] = "entry.rows must be a list of at most 100 rows";

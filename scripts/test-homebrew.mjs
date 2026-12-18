@@ -146,6 +146,23 @@ async function run() {
     assert.match(r.data.details.join(" "), why);
   }
   assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "loottable", entry: { name: "Bad", rolls: 21, rows: [] } } })).status, 400);
+  // Roll tables: weighted rows of text.
+  const rumours = await gm.client.req("POST", "/homebrew", { json: { kind: "rolltable", entry: { name: "Dock rumours", description: "Overheard at the bar.", rows: [{ weight: 3, text: "  The harbourmaster takes bribes.  " }, { weight: 1, text: "A ship came in with no crew." }] } } });
+  assert.equal(rumours.status, 201, JSON.stringify(rumours.data));
+  assert.equal(rumours.data.item.entry.rows[0].text, "The harbourmaster takes bribes.");
+  const badRollRows = [
+    [[], /1 to 100 rows/],
+    [[{ weight: 0, text: "x" }], /weight must be a whole number from 1 to 1000/],
+    [[{ weight: 1.5, text: "x" }], /weight must be a whole number/],
+    [[{ weight: 1, text: "  " }], /text must be 1 to 1000 characters/],
+    [[{ weight: 1, text: "x".repeat(1001) }], /text must be 1 to 1000 characters/],
+  ];
+  for (const [rows, why] of badRollRows) {
+    const r = await gm.client.req("POST", "/homebrew", { json: { kind: "rolltable", entry: { name: "Bad", rows } } });
+    assert.equal(r.status, 400, JSON.stringify(rows));
+    assert.match(r.data.details.join(" "), why);
+  }
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "rolltable", entry: { name: "No rows" } } })).status, 400);
   // Encounters: NPC groups (record snapshots, checked), an embedded loot table, an ambush preset.
   const guardRecord = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
   const encounter = { kind: "encounter", entry: {
