@@ -53,6 +53,15 @@ async function run() {
   assert.equal(mod.sections[1].readAloud, undefined);
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { length: "forever", sections: [] } })).status, 400, "unknown length");
 
+  // Big modules: well past the 64 KB a MySQL TEXT column holds (the column is MEDIUMTEXT), but not past MODULE_JSON_MAX.
+  const bigSections = Array.from({ length: 40 }, (_, i) => ({ id: `b${i}`, title: `Part ${i}`, notes: "n".repeat(4000), readAloud: "r".repeat(4000) }));
+  const bigList = (await A.req("POST", "/npc-lists", { json: { name: "Big", visibility: "private" } })).data.list;
+  const big = await A.req("PUT", `/npc-lists/${bigList.id}/module`, { json: { sections: bigSections } });
+  assert.equal(big.status, 200, "a ~320 KB module saves");
+  assert.equal((await A.req("GET", `/npc-lists/${bigList.id}`)).data.list.module.sections[39].readAloud.length, 4000, "and comes back whole");
+  const huge = Array.from({ length: 50 }, (_, i) => ({ id: `h${i}`, title: `Part ${i}`, notes: "n".repeat(4000), readAloud: "r".repeat(4000), clues: Array.from({ length: 30 }, () => ({ text: "c".repeat(1000) })) }));
+  assert.equal((await A.req("PUT", `/npc-lists/${bigList.id}/module`, { json: { sections: huge } })).status, 413, "past 1 MB is refused");
+
   // Adventure structure: synopsis, hooks (a handout only if it's a member), clocks, clues and leads between sections.
   const story = (await A.req("POST", "/npc-lists", { json: { name: "Story", visibility: "private" } })).data.list;
   assert.equal((await A.req("PUT", `/npc-lists/${story.id}/homebrew/${letter.id}`)).status, 200);

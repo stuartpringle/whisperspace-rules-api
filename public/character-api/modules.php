@@ -33,7 +33,8 @@ const NPC_LIST_VERSIONS_TABLE = "npc_list_versions";
 const MODULE_SECTIONS_MAX = 50;
 const MODULE_SECTION_ITEMS_MAX = 200;
 const MODULE_TEXT_MAX = 4000;
-const MODULE_JSON_MAX = 48000;
+/** The module object as stored (npc_lists.module is MEDIUMTEXT on MySQL, up to 16 MB). */
+const MODULE_JSON_MAX = 1024 * 1024;
 const MODULE_SNAPSHOT_MAX = 8 * 1024 * 1024;
 const MODULE_VERSIONS_MAX = 200;
 /** How long a module runs (sdk MODULE_LENGTHS). */
@@ -52,8 +53,12 @@ function ensure_module_schema(PDO $pdo): void {
   $short = $mysql ? "VARCHAR(255)" : "TEXT";
   $time = $mysql ? "VARCHAR(40)" : "TEXT";
   $big = $mysql ? "LONGTEXT" : "TEXT";
+  $mid = $mysql ? "MEDIUMTEXT" : "TEXT";
   if (!column_exists($pdo, NPC_LISTS_TABLE, "module")) {
-    $pdo->exec("ALTER TABLE " . NPC_LISTS_TABLE . " ADD COLUMN module TEXT NULL");
+    $pdo->exec("ALTER TABLE " . NPC_LISTS_TABLE . " ADD COLUMN module {$mid} NULL");
+  } elseif ($mysql && column_data_type($pdo, NPC_LISTS_TABLE, "module") === "text") {
+    // TEXT holds 64 KB; modules may be up to MODULE_JSON_MAX.
+    $pdo->exec("ALTER TABLE " . NPC_LISTS_TABLE . " MODIFY module MEDIUMTEXT NULL");
   }
   $backfillCards = !column_exists($pdo, NPC_LISTS_TABLE, "module_card");
   if ($backfillCards) $pdo->exec("ALTER TABLE " . NPC_LISTS_TABLE . " ADD COLUMN module_card TEXT NULL");

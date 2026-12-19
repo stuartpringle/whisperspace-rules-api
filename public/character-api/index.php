@@ -474,6 +474,18 @@ function apply_migrations(PDO $pdo): void {
   ensure_session_links_table($pdo);
 }
 
+/** A MySQL column's DATA_TYPE in lower case ("text", "mediumtext", ...), or null if it's missing. */
+function column_data_type(PDO $pdo, string $table, string $column): ?string {
+  $stmt = $pdo->prepare(<<<'SQL'
+SELECT DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table AND COLUMN_NAME = :column
+SQL
+  );
+  $stmt->execute([":table" => $table, ":column" => $column]);
+  $type = $stmt->fetchColumn();
+  return is_string($type) ? strtolower($type) : null;
+}
+
 function column_exists(PDO $pdo, string $table, string $column): bool {
   $driver = db_driver();
   if (is_mysql_driver($driver)) {
