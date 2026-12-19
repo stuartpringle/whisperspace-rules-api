@@ -19,7 +19,9 @@ declare(strict_types=1);
 //                                     what the module uses), files? [{id (an uploaded file of the list,
 //                                     module-files.php), title?, kind: pdf|map|image, gridSize? (maps,
 //                                     pixels a square), playerFileId? (maps: the players' picture)}]
-//                                     (name, mime, bytes, width, height are filled in from the upload).
+//                                     (name, mime, bytes, width, height are filled in from the upload;
+//                                     ai: true for a picture our AI map tool drew), aiUse? ("none": made
+//                                     without AI, refused while the module has a file our AI drew; "some").
 //                                     A section is {id, title, blocks, leads?}: blocks in order,
 //                                     {id, type: text|readAloud, text}, {id, type: clue, text, to?},
 //                                     {id, type: member, member: {type: npc|homebrew, id}}, {id, type:
@@ -60,7 +62,9 @@ const MODULE_GRID_DEFAULT = 150;
 /** Optional parts of a module (sdk MODULE_TOOLS): clues and leads ("paths"), clocks. */
 const MODULE_TOOLS = ["paths", "clocks"];
 /** What browsing shows of a module (npc_lists.module_card): its details without sections. */
-const MODULE_CARD_FIELDS = ["cover", "blurb", "tierMin", "tierMax", "playersMin", "playersMax", "length"];
+const MODULE_CARD_FIELDS = ["cover", "blurb", "tierMin", "tierMax", "playersMin", "playersMax", "length", "aiUse"];
+// The author's word on AI-made content: "none" (made without AI) or "some". Left out: not said.
+const MODULE_AI_USES = ["none", "some"];
 
 function ensure_module_schema(PDO $pdo): void {
   $mysql = is_mysql_driver(db_driver());
@@ -189,6 +193,7 @@ function module_clean(array $body, array $members, array $files = []): array {
     $image = MODULE_FILE_TYPES[$row["mime"]]["image"] ?? false;
     $kind = $image ? (($file["kind"] ?? null) === "map" ? "map" : "image") : "pdf";
     $clean = ["id" => $fileId, "kind" => $kind, "name" => $row["name"], "mime" => $row["mime"], "bytes" => (int)$row["bytes"]];
+    if (!empty($row["ai"])) $clean["ai"] = true;
     if ($image) $clean += ["width" => (int)$row["width"], "height" => (int)$row["height"]];
     if (($title = module_text($file["title"] ?? null, 120)) !== null) $clean["title"] = $title;
     if ($kind === "map") {
@@ -199,6 +204,20 @@ function module_clean(array $body, array $members, array $files = []): array {
     $moduleFiles[$fileId] = $clean;
   }
   if ($moduleFiles) $module["files"] = array_values($moduleFiles);
+
+  $aiUse = $body["aiUse"] ?? null;
+  if ($aiUse !== null && $aiUse !== "") {
+    if (!in_array($aiUse, MODULE_AI_USES, true)) respond_error(400, "invalid_module", ["message" => "aiUse must be one of " . implode(", ", MODULE_AI_USES) . "."]);
+    $module["aiUse"] = $aiUse;
+  }
+  // "Made without AI" can't stand beside a picture we know our AI drew (a map, or a map's players' version).
+  if (($module["aiUse"] ?? null) === "none") {
+    $drawn = [];
+    foreach ($moduleFiles as $f) {
+      if (!empty($f["ai"]) || (isset($f["playerFileId"]) && !empty($files[$f["playerFileId"]]["ai"]))) $drawn[] = $f["title"] ?? $f["name"];
+    }
+    if ($drawn) respond_error(400, "ai_content", ["message" => "This module has pictures drawn with AI, so it can't say it was made without AI.", "files" => $drawn]);
+  }
 
   $sections = [];
   $blockIds = [];

@@ -50,6 +50,13 @@ SQL
   create_index_if_missing($pdo, MODULE_MAP_JOBS_TABLE, "idx_module_map_jobs_list", "list_id");
 }
 
+/** Ids of a list's files our AI drew (finished map jobs), as a set. */
+function module_ai_file_ids(PDO $pdo, string $listId): array {
+  $stmt = $pdo->prepare("SELECT file_id FROM " . MODULE_MAP_JOBS_TABLE . " WHERE list_id = :id AND status = 'done' AND file_id IS NOT NULL");
+  $stmt->execute([":id" => $listId]);
+  return array_fill_keys($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [], true);
+}
+
 /** The picture's description: the house style and setting (as for NPCs), the place, and how a battle map is drawn. */
 function module_map_compose_prompt(PDO $pdo, string $description, int $squares, string $aspect): string {
   return implode("\n\n", [
@@ -67,7 +74,7 @@ function module_map_compose_prompt(PDO $pdo, string $description, int $squares, 
 function module_map_job_public(PDO $pdo, array $job): array {
   $out = ["id" => $job["id"], "status" => $job["status"], "title" => $job["title"], "squares" => (int)$job["squares"], "error" => $job["error"], "createdAt" => $job["created_at"]];
   if ($job["status"] === "done" && !empty($job["file_id"]) && ($file = module_file_row($pdo, $job["file_id"]))) {
-    $out["file"] = module_file_public($file);
+    $out["file"] = module_file_public($file + ["ai" => true]);
   }
   return $out;
 }

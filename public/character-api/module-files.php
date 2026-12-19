@@ -116,6 +116,8 @@ function module_file_part_path(string $fileId): string {
 
 function module_file_public(array $row): array {
   $out = ["id" => $row["id"], "name" => $row["name"], "mime" => $row["mime"], "bytes" => (int)$row["bytes"], "status" => $row["status"], "createdAt" => $row["created_at"]];
+  // Drawn by our AI map tool (module-map-jobs.php): a module with it can't say it was made without AI.
+  if (!empty($row["ai"])) $out["ai"] = true;
   if ($row["width"] !== null) $out["width"] = (int)$row["width"];
   if ($row["height"] !== null) $out["height"] = (int)$row["height"];
   return $out;
@@ -132,8 +134,9 @@ function module_file_row(PDO $pdo, string $fileId): ?array {
 function module_list_files(PDO $pdo, string $listId): array {
   $stmt = $pdo->prepare("SELECT * FROM " . MODULE_FILES_TABLE . " WHERE list_id = :id AND status = 'ready' ORDER BY created_at");
   $stmt->execute([":id" => $listId]);
+  $ai = module_ai_file_ids($pdo, $listId);
   $out = [];
-  foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) $out[$row["id"]] = $row;
+  foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) $out[$row["id"]] = $row + ["ai" => isset($ai[$row["id"]])];
   return $out;
 }
 
@@ -212,10 +215,8 @@ function handle_module_files_owner(PDO $pdo, array $list, array $user, array $ta
   $method = $_SERVER["REQUEST_METHOD"];
   if (count($tail) === 3) {
     if ($method === "GET") {
-      $stmt = $pdo->prepare("SELECT * FROM " . MODULE_FILES_TABLE . " WHERE list_id = :id AND status = 'ready' ORDER BY created_at");
-      $stmt->execute([":id" => $list["id"]]);
       respond(200, [
-        "items" => array_map("module_file_public", $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []),
+        "items" => array_values(array_map("module_file_public", module_list_files($pdo, $list["id"]))),
         "usedBytes" => module_files_used($pdo, $user["id"]),
         "quotaBytes" => MODULE_FILES_QUOTA,
       ]);

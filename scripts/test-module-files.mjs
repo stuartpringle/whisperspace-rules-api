@@ -152,6 +152,15 @@ async function run() {
   assert.deepEqual([drawn.status, drawn.file.name, drawn.file.width, drawn.file.status], ["done", "the-dock.png", 1200, "ready"]);
   const withMap = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { files: [{ id: drawn.file.id, kind: "map", gridSize: 20 }], sections: [] } });
   assert.equal(withMap.data.list.module.files[0].kind, "map", "it joins the module like an upload");
+  assert.equal(withMap.data.list.module.files[0].ai, true, "marked as drawn by AI");
+  assert.equal((await A.req("GET", `/npc-lists/${list.id}/files`)).data.items.find((f) => f.id === drawn.file.id).ai, true);
+  // "Made without AI" is refused beside it (also as a map's players' version), allowed once it's gone.
+  const noAi = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", files: [{ id: drawn.file.id, kind: "map" }], sections: [] } });
+  assert.deepEqual([noAi.status, noAi.data.error, noAi.data.details?.files], [400, "ai_content", ["the-dock.png"]], JSON.stringify(noAi.data));
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", files: [{ id: map.id, kind: "map", playerFileId: drawn.file.id }], sections: [] } })).status, 400, "players' version too");
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "maybe", sections: [] } })).status, 400, "only none or some");
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "some", files: [{ id: drawn.file.id, kind: "map" }], sections: [] } })).data.list.module.aiUse, "some");
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", files: [{ id: book.id }], sections: [] } })).data.list.module.aiUse, "none");
   // A picture that isn't one fails the job.
   const bad = await A.req("POST", `/npc-lists/${list.id}/map-jobs`, { json: { description: "Somewhere" } });
   await W.req("POST", "/module-map-jobs/claim");
@@ -162,6 +171,14 @@ async function run() {
   // Versions keep their files; the sweep removes what nothing refers to once it's a day old.
   const published = await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { label: "1", changelog: "First." } });
   assert.equal(published.status, 201, JSON.stringify(published.data));
+  // Browsing: a module of files alone is listed; "made without AI" is a filter.
+  const browse = async (query = "") => (await new Client().req("GET", `/community/lists?type=module${query}`)).data.items.map((l) => l.id);
+  assert.ok((await browse()).includes(list.id), "a module of files alone is listed");
+  assert.ok(!(await browse("&ai=none")).includes(list.id), "not said: not under made without AI");
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", files: [{ id: book.id }, { id: map.id, kind: "map", gridSize: 70, playerFileId: playerMap.id }], sections: [] } })).status, 200);
+  assert.ok(!(await browse("&ai=none")).includes(list.id), "browsing shows the published version's details");
+  assert.equal((await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { label: "2" } })).status, 201);
+  assert.ok((await browse("&ai=none")).includes(list.id), "said in a version: listed under made without AI");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [] } })).status, 200, "the live module drops its files");
   assert.equal((await link(G, map.id)).status, 200, "a follower's version still has them");
   const ago = new Date(Date.now() - 2 * 86400 * 1000).toISOString();
