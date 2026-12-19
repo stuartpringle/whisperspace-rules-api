@@ -17,13 +17,17 @@ declare(strict_types=1);
 //                                     [{id, text, handoutId?}], clocks? [{id, name, size 2-12, whenFull?,
 //                                     everyRounds?}], tools? (MODULE_TOOLS; left out: worked out from
 //                                     what the module uses), files? [{id (an uploaded file of the list,
-//                                     module-files.php), title?, kind: pdf|map|image, gridSize? (maps,
+//                                     module-files.php), title?, kind: pdf|map|image|font, gridSize? (maps,
 //                                     pixels a square), playerFileId? (maps: the players' picture),
 //                                     pins? (maps: the map key, numbered in order: [{id, x, y (0-1),
 //                                     label?, sectionId?}])}]
 //                                     (name, mime, bytes, width, height are filled in from the upload;
 //                                     ai: true for a picture our AI map tool drew), aiUse? ("none": made
-//                                     without AI, refused while the module has a file our AI drew; "some").
+//                                     without AI, refused while the module has a file our AI drew; "some"),
+//                                     style? (the print style, sdk moduleStyle.ts: {name, page {size a4|letter,
+//                                     margin mm, columns 1|2}, accent, roles {<role>: {font, size, color,
+//                                     weight, italic?, uppercase?, lineHeight, spaceBefore, spaceAfter,
+//                                     background?}}}; checked by module_clean_style).
 //                                     A section is {id, title, blocks, leads?}: blocks in order,
 //                                     {id, type: text|readAloud, text}, {id, type: clue, text, to?},
 //                                     {id, type: member, member: {type: npc|homebrew, id}}, {id, type:
@@ -195,7 +199,7 @@ function module_clean(array $body, array $members, array $files = []): array {
     if (!is_string($fileId) || !isset($files[$fileId]) || isset($moduleFiles[$fileId])) continue;
     $row = $files[$fileId];
     $image = MODULE_FILE_TYPES[$row["mime"]]["image"] ?? false;
-    $kind = $image ? (($file["kind"] ?? null) === "map" ? "map" : "image") : "pdf";
+    $kind = $image ? (($file["kind"] ?? null) === "map" ? "map" : "image") : (MODULE_FILE_TYPES[$row["mime"]]["kind"] ?? "pdf");
     $clean = ["id" => $fileId, "kind" => $kind, "name" => $row["name"], "mime" => $row["mime"], "bytes" => (int)$row["bytes"]];
     if (!empty($row["ai"])) $clean["ai"] = true;
     if ($image) $clean += ["width" => (int)$row["width"], "height" => (int)$row["height"]];
@@ -321,6 +325,11 @@ function module_clean(array $body, array $members, array $files = []): array {
   } else {
     $module["tools"] = module_used_tools($module);
   }
+  if (array_key_exists("style", $body) && $body["style"] !== null) {
+    $fontFiles = [];
+    foreach ($module["files"] ?? [] as $f) if (($f["kind"] ?? null) === "font") $fontFiles[$f["id"]] = true;
+    $module["style"] = module_clean_style($body["style"], $fontFiles);
+  }
   if (strlen(json_encode($module, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) > MODULE_JSON_MAX) respond_error(413, "module_too_large");
   return $module;
 }
@@ -402,6 +411,51 @@ function module_used_tools(array $module): array {
   $mapKey = false;
   foreach ($module["files"] ?? [] as $f) if (!empty($f["pins"])) $mapKey = true;
   return array_keys(array_filter(["paths" => $paths, "clocks" => !empty($module["clocks"]), "mapkey" => $mapKey]));
+}
+
+/** Text roles of a print style (sdk MODULE_TEXT_ROLES). */
+const MODULE_TEXT_ROLES = ["body", "heading1", "heading2", "heading3", "readAloud", "sidebar", "statBlock", "table", "caption"];
+
+/**
+ * A module's print style, checked: the shape and ranges the builder's print view uses (sdk
+ * cleanModuleStyle does the same and fills gaps). Fonts are a family name (the builder falls back
+ * from families it doesn't bundle) or "file:<id>" of one of the module's font files; anything
+ * else is dropped. 400 when it isn't a style at all.
+ */
+function module_clean_style($raw, array $fontFiles): array {
+  if (!is_array($raw) || array_is_list($raw)) respond_error(400, "invalid_module", ["message" => "The style must be an object."]);
+  $hex = fn($v) => is_string($v) && preg_match('/^#[0-9a-fA-F]{6}$/', $v) ? strtolower($v) : null;
+  $num = function ($v, float $lo, float $hi): ?float {
+    return is_int($v) || is_float($v) ? round(max($lo, min($hi, (float)$v)), 2) : null;
+  };
+  $style = [];
+  if (($name = module_text($raw["name"] ?? null, 60)) !== null) $style["name"] = $name;
+  $page = is_array($raw["page"] ?? null) ? $raw["page"] : [];
+  $cleanPage = [];
+  if (in_array($page["size"] ?? null, ["a4", "letter"], true)) $cleanPage["size"] = $page["size"];
+  if (($m = $num($page["margin"] ?? null, 5, 40)) !== null) $cleanPage["margin"] = $m;
+  if (in_array($page["columns"] ?? null, [1, 2], true)) $cleanPage["columns"] = $page["columns"];
+  if ($cleanPage) $style["page"] = $cleanPage;
+  if (($accent = $hex($raw["accent"] ?? null)) !== null) $style["accent"] = $accent;
+  $roles = [];
+  foreach (MODULE_TEXT_ROLES as $role) {
+    $r = $raw["roles"][$role] ?? null;
+    if (!is_array($r)) continue;
+    $c = [];
+    $font = $r["font"] ?? null;
+    if (is_string($font) && (preg_match('/^[A-Za-z0-9 ]{1,60}$/', $font) || (preg_match('/^file:([A-Za-z0-9_-]{1,64})$/', $font, $fm) && isset($fontFiles[$fm[1]])))) $c["font"] = $font;
+    if (($v = $num($r["size"] ?? null, 6, 72)) !== null) $c["size"] = $v;
+    if (($v = $hex($r["color"] ?? null)) !== null) $c["color"] = $v;
+    if (($v = $num($r["weight"] ?? null, 100, 900)) !== null) $c["weight"] = (int)(round($v / 100) * 100);
+    foreach (["italic", "uppercase"] as $flag) if (is_bool($r[$flag] ?? null)) $c[$flag] = $r[$flag];
+    if (($v = $num($r["lineHeight"] ?? null, 0.9, 2.5)) !== null) $c["lineHeight"] = $v;
+    foreach (["spaceBefore", "spaceAfter"] as $space) if (($v = $num($r[$space] ?? null, 0, 72)) !== null) $c[$space] = $v;
+    if (array_key_exists("background", $r) && $r["background"] === null) $c["background"] = null;
+    elseif (($v = $hex($r["background"] ?? null)) !== null) $c["background"] = $v;
+    if ($c) $roles[$role] = $c;
+  }
+  if ($roles) $style["roles"] = $roles;
+  return $style;
 }
 
 /** A stored module in the shape it's served in: sections with blocks, tools filled in. */

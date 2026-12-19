@@ -30,10 +30,15 @@ const MODULE_FILE_LINK_TTL = 6 * 3600;
 const MODULE_FILE_DIMENSION_MAX = 20000;
 /** What can be uploaded: mime => extension, largest size, whether it's a picture. */
 const MODULE_FILE_TYPES = [
-  "application/pdf" => ["ext" => "pdf", "max" => 300 * 1024 * 1024, "image" => false],
-  "image/png" => ["ext" => "png", "max" => 50 * 1024 * 1024, "image" => true],
-  "image/jpeg" => ["ext" => "jpg", "max" => 50 * 1024 * 1024, "image" => true],
-  "image/webp" => ["ext" => "webp", "max" => 50 * 1024 * 1024, "image" => true],
+  "application/pdf" => ["ext" => "pdf", "max" => 300 * 1024 * 1024, "image" => false, "kind" => "pdf"],
+  "image/png" => ["ext" => "png", "max" => 50 * 1024 * 1024, "image" => true, "kind" => "image"],
+  "image/jpeg" => ["ext" => "jpg", "max" => 50 * 1024 * 1024, "image" => true, "kind" => "image"],
+  "image/webp" => ["ext" => "webp", "max" => 50 * 1024 * 1024, "image" => true, "kind" => "image"],
+  // Fonts for the module's print style (sdk moduleStyle.ts "file:<id>"); the author vouches that its
+  // licence allows embedding.
+  "font/woff2" => ["ext" => "woff2", "max" => 5 * 1024 * 1024, "image" => false, "kind" => "font"],
+  "font/ttf" => ["ext" => "ttf", "max" => 5 * 1024 * 1024, "image" => false, "kind" => "font"],
+  "font/otf" => ["ext" => "otf", "max" => 5 * 1024 * 1024, "image" => false, "kind" => "font"],
 ];
 
 function module_files_dir(): string {
@@ -206,6 +211,9 @@ function module_file_magic_ok(string $path, string $mime): bool {
     "image/png" => str_starts_with($head, "\x89PNG\r\n\x1a\n"),
     "image/jpeg" => str_starts_with($head, "\xFF\xD8\xFF"),
     "image/webp" => str_starts_with($head, "RIFF") && substr($head, 8, 4) === "WEBP",
+    "font/woff2" => str_starts_with($head, "wOF2"),
+    "font/ttf" => str_starts_with($head, "\x00\x01\x00\x00") || str_starts_with($head, "true"),
+    "font/otf" => str_starts_with($head, "OTTO"),
     default => false,
   };
 }
@@ -225,7 +233,7 @@ function handle_module_files_owner(PDO $pdo, array $list, array $user, array $ta
     rate_limit(300, 3600, "module-file-upload");
     $body = parse_body();
     $mime = $body["mime"] ?? null;
-    if (!is_string($mime) || !isset(MODULE_FILE_TYPES[$mime])) respond_error(400, "unsupported_file", ["message" => "Upload PDFs, PNG, JPEG or WebP pictures."]);
+    if (!is_string($mime) || !isset(MODULE_FILE_TYPES[$mime])) respond_error(400, "unsupported_file", ["message" => "Upload PDFs, PNG, JPEG or WebP pictures, or WOFF2, TTF or OTF fonts."]);
     $type = MODULE_FILE_TYPES[$mime];
     $bytes = $body["bytes"] ?? null;
     if (!is_int($bytes) || $bytes < 1) respond_error(400, "invalid_file", ["message" => "The file's size is missing."]);

@@ -175,6 +175,37 @@ async function run() {
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [], files: [{ id: map.id, kind: "map", pins: [{ x: "a" }] }] } })).status, 400, "a pin needs x and y");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [], files: [{ id: map.id, kind: "map", pins: Array.from({ length: 101 }, () => ({ x: 0, y: 0 })) }] } })).status, 400, "up to 100 pins");
 
+  // Fonts for the print style: uploads of their own kind; a style may use them.
+  const woff2 = Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(200, 1)]);
+  const font = await upload(A, list.id, "Brand.woff2", "font/woff2", woff2);
+  assert.equal(font.done.status, 200, JSON.stringify(font.done.data));
+  assert.equal((await upload(A, list.id, "fake.ttf", "font/ttf", Buffer.from("not a font"))).done.status, 400, "a font's contents are checked");
+  assert.equal((await A.req("POST", `/npc-lists/${list.id}/files`, { json: { name: "big.otf", mime: "font/otf", bytes: 6 * 1024 * 1024 } })).status, 413, "fonts up to 5 MB");
+  const styled = await A.req("PUT", `/npc-lists/${list.id}/module`, {
+    json: {
+      sections: [],
+      files: [{ id: font.id, kind: "map" }],
+      style: {
+        name: " Mine ", page: { size: "letter", margin: 99, columns: 3 }, accent: "#ABCDEF", junk: 1,
+        roles: {
+          body: { font: `file:${font.id}`, size: 9.25, color: "red", weight: 650, italic: true, lineHeight: 1.4, background: null },
+          heading1: { font: "file:not-a-file-here", size: 300, uppercase: "yes" },
+          caption: { font: "<script>" },
+          nonsense: { size: 10 },
+        },
+      },
+    },
+  });
+  assert.equal(styled.status, 200, JSON.stringify(styled.data));
+  const savedStyle = styled.data.list.module.style;
+  assert.equal(styled.data.list.module.files[0].kind, "font", "a font file is a font, whatever it's called");
+  assert.deepEqual(savedStyle, {
+    name: "Mine", page: { size: "letter", margin: 40 }, accent: "#abcdef",
+    roles: { body: { font: `file:${font.id}`, size: 9.25, weight: 700, italic: true, lineHeight: 1.4, background: null }, heading1: { size: 72 } },
+  }, "checked: ranges, colours, fonts that exist, known roles only");
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [], style: "big" } })).status, 400, "a style is an object");
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [] } })).data.list.module.style, undefined, "left out: the house style");
+
   // A picture that isn't one fails the job.
   const bad = await A.req("POST", `/npc-lists/${list.id}/map-jobs`, { json: { description: "Somewhere" } });
   await W.req("POST", "/module-map-jobs/claim");
