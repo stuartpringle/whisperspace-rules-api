@@ -88,6 +88,11 @@ export function startCharacterApi(name, extraEnv = {}) {
     return JSON.parse(out || "[]");
   }
 
+  /** Clears the API's request counters (rate_limit keeps them under the server's TMPDIR), for long tests. */
+  function resetRateLimits() {
+    rmSync(join(work, "whisperspace_character_rate"), { recursive: true, force: true });
+  }
+
   function makeAdmin(userId) {
     sql("UPDATE users SET is_admin=1 WHERE id=?", userId);
   }
@@ -110,5 +115,5 @@ export function startCharacterApi(name, extraEnv = {}) {
       });
   }
 
-  return { work, dbPath, mediaDir, base, workerKey, Client, signup, php, sql, makeAdmin, finish };
+  return { work, dbPath, mediaDir, base, workerKey, Client, signup, php, sql, makeAdmin, resetRateLimits, finish };
 }

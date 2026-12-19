@@ -7,7 +7,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ECOSYSTEM, startCharacterApi } from "./lib/character-api-test.mjs";
 
-const { Client, signup, makeAdmin, finish, php, work, mediaDir } = startCharacterApi("modules");
+const { Client, signup, makeAdmin, finish, php, sql, resetRateLimits, work, mediaDir } = startCharacterApi("modules");
+// Sections are served as blocks: what's in them, by type.
+const members = (section) => section.blocks.filter((b) => b.type === "member").map((b) => b.member);
+const textOf = (section, type) => section.blocks.find((b) => b.type === type)?.text;
+const cluesOf = (section) => section.blocks.filter((b) => b.type === "clue");
 const guard = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
 
 async function run() {
@@ -47,10 +51,14 @@ async function run() {
   assert.equal(set.status, 200, JSON.stringify(set.data));
   const mod = set.data.list.module;
   assert.deepEqual([mod.tierMin, mod.tierMax, mod.playersMin, mod.playersMax], [1, 3, 3, 5], "ranges ordered");
-  assert.deepEqual(mod.sections[0].items, [{ type: "homebrew", id: letter.id }], "non-members dropped");
+  assert.deepEqual(members(mod.sections[0]), [{ type: "homebrew", id: letter.id }], "non-members dropped");
   assert.equal(mod.length, "short");
-  assert.equal(mod.sections[0].readAloud, "The bar smells of engine oil.", "read-aloud text trimmed");
-  assert.equal(mod.sections[1].readAloud, undefined);
+  assert.equal(textOf(mod.sections[0], "readAloud"), "The bar smells of engine oil.", "read-aloud text trimmed");
+  assert.equal(textOf(mod.sections[0], "text"), "Hand it over at the bar.", "notes become a text block");
+  assert.deepEqual(mod.sections[0].blocks.map((b) => b.type), ["readAloud", "text", "member"], "older shape: read-aloud, notes, clues, then members");
+  assert.equal(mod.sections[0].items, undefined, "served as blocks only");
+  assert.deepEqual(mod.tools, [], "no clues, leads or clocks: no tools");
+  assert.equal(textOf(mod.sections[1], "readAloud"), undefined);
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { length: "forever", sections: [] } })).status, 400, "unknown length");
 
   // Big modules: well past the 64 KB a MySQL TEXT column holds (the column is MEDIUMTEXT), but not past MODULE_JSON_MAX.
@@ -58,7 +66,7 @@ async function run() {
   const bigList = (await A.req("POST", "/npc-lists", { json: { name: "Big", visibility: "private" } })).data.list;
   const big = await A.req("PUT", `/npc-lists/${bigList.id}/module`, { json: { sections: bigSections } });
   assert.equal(big.status, 200, "a ~320 KB module saves");
-  assert.equal((await A.req("GET", `/npc-lists/${bigList.id}`)).data.list.module.sections[39].readAloud.length, 4000, "and comes back whole");
+  assert.equal((await A.req("GET", `/npc-lists/${bigList.id}`)).data.list.module.sections[39].blocks[0].text.length, 4000, "and comes back whole");
   const huge = Array.from({ length: 50 }, (_, i) => ({ id: `h${i}`, title: `Part ${i}`, notes: "n".repeat(4000), readAloud: "r".repeat(4000), clues: Array.from({ length: 30 }, () => ({ text: "c".repeat(1000) })) }));
   assert.equal((await A.req("PUT", `/npc-lists/${bigList.id}/module`, { json: { sections: huge } })).status, 413, "past 1 MB is refused");
 
@@ -83,18 +91,54 @@ async function run() {
   assert.equal(sm.hooks[0].id, "h1");
   assert.ok(/^[a-f0-9]{12}$/.test(sm.hooks[1].id), "hooks get ids");
   assert.deepEqual(sm.clocks.map((c) => [c.name, c.size, c.whenFull ?? null, c.everyRounds ?? null]), [["Alarm", 12, "Security arrives.", 2], ["Clock 2", 6, null, null]]);
-  assert.deepEqual(sm.sections[0].clues.map((c) => [c.text, c.to ?? null]), [["Oil on the letter.", "s2"], ["Nowhere.", null]], "clues to unknown sections lose their target");
+  assert.deepEqual(cluesOf(sm.sections[0]).map((c) => [c.text, c.to ?? null]), [["Oil on the letter.", "s2"], ["Nowhere.", null]], "clues to unknown sections lose their target");
   assert.deepEqual(sm.sections[0].leads, [{ to: "s2", if: "they take the job" }], "duplicate, self and unknown leads dropped");
-  assert.equal(sm.sections[1].clues, undefined);
+  assert.deepEqual(cluesOf(sm.sections[1]), []);
+  assert.deepEqual(sm.tools, ["paths", "clocks"], "tools worked out from what it uses");
   assert.equal((await storyPut({ hooks: "x", sections: [] })).status, 400, "hooks must be a list");
   assert.equal((await storyPut({ clocks: Array.from({ length: 21 }, () => ({ name: "c" })), sections: [] })).status, 400, "too many clocks");
-  assert.equal((await storyPut({ sections: [{ title: "x", clues: [1] }] })).status, 400, "clues must be objects");
+  assert.equal((await storyPut({ sections: [{ title: "x", blocks: [1] }] })).status, 400, "blocks must be objects");
+  assert.equal((await storyPut({ sections: [{ title: "x", blocks: "x" }] })).status, 400, "blocks must be a list");
+  assert.equal((await storyPut({ sections: [{ title: "x", blocks: [{ type: "video" }] }] })).status, 400, "unknown block type");
+  assert.equal((await storyPut({ sections: [{ title: "x", blocks: Array.from({ length: 301 }, () => ({ type: "text", text: "t" })) }] })).status, 400, "too many blocks");
+  assert.equal((await storyPut({ sections: [{ title: "x", blocks: Array.from({ length: 31 }, () => ({ type: "clue", text: "c" })) }] })).status, 400, "too many clues");
   // The hook's handout leaves the list: the hook stays, without it.
   assert.equal((await A.req("DELETE", `/npc-lists/${story.id}/homebrew/${letter.id}`)).status, 200);
   const pruned = (await A.req("GET", `/npc-lists/${story.id}`)).data.list.module;
   assert.equal(pruned.hooks[0].handoutId, undefined, "hook handout pruned with the member");
+  // A module stored in the older shape is served as blocks, with tools worked out.
+  sql("UPDATE npc_lists SET module = ? WHERE id = ?", JSON.stringify({ sections: [{ id: "old", title: "Old", notes: "N.", items: [{ type: "homebrew", id: letter.id }], clues: [{ id: "kk", text: "Clue." }] }] }), story.id);
+  const old = (await A.req("GET", `/npc-lists/${story.id}`)).data.list.module;
+  assert.deepEqual(old.sections[0].blocks.map((b) => b.type), ["text", "clue"], "members that left the list are pruned from the older shape too");
+  assert.equal(old.sections[0].blocks[1].id, "kk", "clue ids kept");
+  assert.equal(old.sections[0].blocks[0].id, (await A.req("GET", `/npc-lists/${story.id}`)).data.list.module.sections[0].blocks[0].id, "worked-out ids stay the same");
+  assert.deepEqual(old.tools, ["paths"]);
+  assert.equal((await A.req("PUT", `/npc-lists/${story.id}/homebrew/${letter.id}`)).status, 200);
+  resetRateLimits(); // this test makes more requests than a client may in a minute
+  // Blocks keep their order; members are checked and kept once a section; ids are unique across the module.
+  const blocked = await storyPut({
+    tools: ["clocks", "nonsense"],
+    sections: [
+      { id: "s1", title: "A", blocks: [
+        { id: "t1", type: "text", text: " First. " },
+        { id: "m1", type: "member", member: { type: "homebrew", id: letter.id } },
+        { id: "k1", type: "clue", text: "Look.", to: "s2" },
+        { id: "m2", type: "member", member: { type: "homebrew", id: letter.id } },
+        { id: "m3", type: "member", member: { type: "npc", id: "nope" } },
+        { id: "r1", type: "readAloud", text: "Later." },
+        { id: "e", type: "text", text: "  " },
+      ] },
+      { id: "s2", title: "B", blocks: [{ id: "t1", type: "text", text: "Same id." }] },
+    ],
+  });
+  assert.equal(blocked.status, 200, JSON.stringify(blocked.data));
+  const bm = blocked.data.list.module;
+  assert.deepEqual(bm.sections[0].blocks.map((b) => [b.id, b.type]), [["t1", "text"], ["m1", "member"], ["k1", "clue"], ["r1", "readAloud"]], "order kept; repeats, non-members and empty text dropped");
+  assert.equal(bm.sections[0].blocks[0].text, "First.");
+  assert.notEqual(bm.sections[1].blocks[0].id, "t1", "a repeated block id gets a new one");
+  assert.deepEqual(bm.tools, ["clocks"], "tools as sent (unknown ones dropped), even with clues in it");
   assert.equal((await A.req("DELETE", `/npc-lists/${story.id}`)).status, 200);
-  assert.equal(mod.sections[1].items.length, 3);
+  assert.equal(members(mod.sections[1]).length, 3);
   assert.equal(set.data.list.latestVersion, null);
 
   // No versions yet: others see the live list (as before).
@@ -111,7 +155,7 @@ async function run() {
   const followed = await G.req("PUT", `/community/lists/${list.id}/follow`, { json: {} });
   assert.equal(followed.status, 200);
   assert.equal(followed.data.list.version.id, v1.data.version.id);
-  assert.deepEqual(followed.data.list.module.sections[1].items.map((i) => i.id), [boss, crate.id], "the version's sections, without the private NPC");
+  assert.deepEqual(members(followed.data.list.module.sections[1]).map((i) => i.id), [boss, crate.id], "the version's sections, without the private NPC");
 
   // The author keeps working: edits the letter, deletes the crate, adds a new handout. The follower still sees v1.
   await A.req("PUT", `/homebrew/${letter.id}`, { json: { kind: "handout", visibility: "public", entry: { name: "Letter", text: "Meet me at dock 12." } } });
