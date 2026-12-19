@@ -26,7 +26,7 @@ export function startCharacterApi(name, extraEnv = {}) {
     // WS_TEST_DB_DRIVER=mysql (with DB_* set) runs against a throwaway MySQL instead.
     // WS_IGNORE_ENV_FILES: index.php would otherwise load rules-api/.env over this env, and its DB_*
     // settings are the production database's.
-    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_COOKIE_DOMAIN: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, TMPDIR: work, ...extraEnv },
+    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_MODULE_FILES_DIR: join(work, "module-files"), WS_COOKIE_DOMAIN: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, TMPDIR: work, ...extraEnv },
     stdio: ["ignore", "ignore", "pipe"],
   });
   let serverLog = "";

@@ -16,9 +16,14 @@ declare(strict_types=1);
 //                                     (length: MODULE_LENGTHS), synopsis?, background?, hooks?
 //                                     [{id, text, handoutId?}], clocks? [{id, name, size 2-12, whenFull?,
 //                                     everyRounds?}], tools? (MODULE_TOOLS; left out: worked out from
-//                                     what the module uses). A section is {id, title, blocks, leads?}:
-//                                     blocks in order, {id, type: text|readAloud, text}, {id, type: clue,
-//                                     text, to?}, {id, type: member, member: {type: npc|homebrew, id}};
+//                                     what the module uses), files? [{id (an uploaded file of the list,
+//                                     module-files.php), title?, kind: pdf|map|image, gridSize? (maps,
+//                                     pixels a square), playerFileId? (maps: the players' picture)}]
+//                                     (name, mime, bytes, width, height are filled in from the upload).
+//                                     A section is {id, title, blocks, leads?}: blocks in order,
+//                                     {id, type: text|readAloud, text}, {id, type: clue, text, to?},
+//                                     {id, type: member, member: {type: npc|homebrew, id}}, {id, type:
+//                                     file, fileId} (one of the module's files);
 //                                     leads [{to, if?}] (to: a section id). Sections in the older shape
 //                                     (notes, readAloud, items, clues) are taken and turned into blocks,
 //                                     and every module is served with blocks (module_normalise).
@@ -50,6 +55,8 @@ const MODULE_CLUES_MAX = 30;
 const MODULE_LEADS_MAX = 20;
 const MODULE_LINE_MAX = 1000;
 const MODULE_BLOCKS_MAX = 300;
+const MODULE_FILE_KINDS = ["pdf", "map", "image"];
+const MODULE_GRID_DEFAULT = 150;
 /** Optional parts of a module (sdk MODULE_TOOLS): clues and leads ("paths"), clocks. */
 const MODULE_TOOLS = ["paths", "clocks"];
 /** What browsing shows of a module (npc_lists.module_card): its details without sections. */
@@ -125,7 +132,7 @@ function module_list($raw, int $max, string $what): array {
 }
 
 /** A cleaned module from a request body; section items that aren't members are dropped. */
-function module_clean(array $body, array $members): array {
+function module_clean(array $body, array $members, array $files = []): array {
   $module = [];
   if (isset($body["cover"]) && $body["cover"] !== "") {
     if (!npc_media_url_is_ours($body["cover"])) {
@@ -173,6 +180,26 @@ function module_clean(array $body, array $members): array {
   }
   if ($clocks) $module["clocks"] = $clocks;
 
+  // Files: uploads of this list, each once, described (what kind, a title, a map's grid and player version).
+  $moduleFiles = [];
+  foreach (module_list($body["files"] ?? null, MODULE_FILES_PER_LIST, "files") as $file) {
+    $fileId = $file["id"] ?? null;
+    if (!is_string($fileId) || !isset($files[$fileId]) || isset($moduleFiles[$fileId])) continue;
+    $row = $files[$fileId];
+    $image = MODULE_FILE_TYPES[$row["mime"]]["image"] ?? false;
+    $kind = $image ? (($file["kind"] ?? null) === "map" ? "map" : "image") : "pdf";
+    $clean = ["id" => $fileId, "kind" => $kind, "name" => $row["name"], "mime" => $row["mime"], "bytes" => (int)$row["bytes"]];
+    if ($image) $clean += ["width" => (int)$row["width"], "height" => (int)$row["height"]];
+    if (($title = module_text($file["title"] ?? null, 120)) !== null) $clean["title"] = $title;
+    if ($kind === "map") {
+      $clean["gridSize"] = module_int($file["gridSize"] ?? null, 10, 1000) ?? MODULE_GRID_DEFAULT;
+      $player = $file["playerFileId"] ?? null;
+      if (is_string($player) && $player !== $fileId && isset($files[$player]) && (MODULE_FILE_TYPES[$files[$player]["mime"]]["image"] ?? false)) $clean["playerFileId"] = $player;
+    }
+    $moduleFiles[$fileId] = $clean;
+  }
+  if ($moduleFiles) $module["files"] = array_values($moduleFiles);
+
   $sections = [];
   $blockIds = [];
   $raw = $body["sections"] ?? [];
@@ -199,6 +226,11 @@ function module_clean(array $body, array $members): array {
         if (++$clueCount > MODULE_CLUES_MAX) respond_error(400, "invalid_module", ["message" => "Up to " . MODULE_CLUES_MAX . " clues in a section."]);
         $clean = ["id" => $blockId, "type" => "clue", "text" => $text];
         if (is_string($block["to"] ?? null) && $block["to"] !== "") $clean["to"] = $block["to"];
+      } elseif ($type === "file") {
+        $fileId = $block["fileId"] ?? null;
+        if (!is_string($fileId) || !isset($moduleFiles[$fileId]) || isset($seenMembers["file:{$fileId}"])) continue;
+        $seenMembers["file:{$fileId}"] = true;
+        $clean = ["id" => $blockId, "type" => "file", "fileId" => $fileId];
       } elseif ($type === "member") {
         $memberType = $block["member"]["type"] ?? null;
         $memberId = $block["member"]["id"] ?? null;
@@ -207,7 +239,7 @@ function module_clean(array $body, array $members): array {
         $seenMembers["{$memberType}:{$memberId}"] = true;
         $clean = ["id" => $blockId, "type" => "member", "member" => ["type" => $memberType, "id" => $memberId]];
       } else {
-        respond_error(400, "invalid_module", ["message" => "Blocks are text, readAloud, clue or member."]);
+        respond_error(400, "invalid_module", ["message" => "Blocks are text, readAloud, clue, member or file."]);
       }
       $blockIds[$blockId] = true;
       $blocks[] = $clean;
@@ -413,8 +445,9 @@ function module_publish(PDO $pdo, array $list, array $user): void {
 
   $publishable = module_publishable($pdo, $list);
   ["npcs" => $npcRows, "homebrew" => $homebrewRows, "module" => $module, "skipped" => $skipped] = $publishable;
-  if (!$npcRows && !$homebrewRows) {
-    respond_error(400, "module_empty", ["message" => "Nothing in it others can see yet: make its NPCs and homebrew public first.", "skipped" => $skipped]);
+  // A module of files alone (the PDF and its maps) is worth publishing too.
+  if (!$npcRows && !$homebrewRows && empty($module["files"])) {
+    respond_error(400, "module_empty", ["message" => "Nothing in it others can see yet: add files, or make its NPCs and homebrew public.", "skipped" => $skipped]);
   }
   $snapshot = json_encode([
     "list" => ["name" => $list["name"], "description" => $list["description"]],
@@ -597,6 +630,7 @@ function module_version_edit(PDO $pdo, array $list, string $versionId, string $m
     npc_list_touch($pdo, $list["id"]);
     module_card_refresh($pdo, $list["id"]);
     npc_cleanup_media($pdo, $media);
+    module_files_sweep($pdo, $list["id"]);
     respond(200, ["items" => module_versions($pdo, $list["id"])]);
   }
   respond_error(405, "method_not_allowed");
@@ -611,10 +645,11 @@ function handle_module_owner(PDO $pdo, array $list, array $user, array $tail): v
     if ($method !== "PUT") respond_error(405, "method_not_allowed");
     $body = parse_body();
     $previous = module_decode($list["module"] ?? null);
-    $module = array_key_exists("module", $body) && $body["module"] === null ? null : module_clean($body, module_member_ids($pdo, $list["id"]));
+    $module = array_key_exists("module", $body) && $body["module"] === null ? null : module_clean($body, module_member_ids($pdo, $list["id"]), module_list_files($pdo, $list["id"]));
     $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET module = :module, updated_at = :now WHERE id = :id")
       ->execute([":module" => $module === null ? null : json_encode($module, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":now" => gmdate("c"), ":id" => $list["id"]]);
     module_card_refresh($pdo, $list["id"]);
+    module_files_sweep($pdo, $list["id"]);
     if (!empty($previous["cover"]) && ($module["cover"] ?? null) !== $previous["cover"]) {
       $file = npc_media_file_from_url($previous["cover"]);
       if ($file !== null) npc_cleanup_media($pdo, [$file]);

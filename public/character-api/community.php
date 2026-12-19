@@ -250,6 +250,7 @@ function handle_community(PDO $pdo, array $tail): void {
   }
 
   if (count($tail) === 4 && in_array($tail[3], ["versions", "changes"], true)) handle_module_public($pdo, $list, $user, $tail);
+  if (count($tail) === 6 && $tail[3] === "files" && $tail[5] === "link") handle_module_file_link($pdo, $list, $user, (string)$tail[4]);
 
   if (count($tail) === 4 && $tail[3] === "follow") {
     $user = require_auth($pdo);
