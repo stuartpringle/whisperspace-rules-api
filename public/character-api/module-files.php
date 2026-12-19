@@ -348,6 +348,8 @@ function handle_module_file_download(PDO $pdo, array $tail): void {
   header("Content-Type: " . $row["mime"]);
   header("Content-Length: " . ($end - $start + 1));
   header("Accept-Ranges: bytes");
+  // Other sites' pages (the builder on another origin, Owlbear) may read these, so pdf.js can fetch a big PDF in ranges.
+  header("Access-Control-Expose-Headers: Accept-Ranges, Content-Range, Content-Length, ETag");
   header("Content-Disposition: inline; filename=\"{$ascii}\"; filename*=UTF-8''" . rawurlencode($row["name"]));
   header("X-Content-Type-Options: nosniff");
   // A file's bytes never change; lasting links can be kept, expiring ones only briefly.
