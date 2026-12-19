@@ -39,6 +39,7 @@ async function run() {
   assert.equal((await report(troll, { type: "homebrew", id: item.id, reason: "offensive" })).status, 201);
   assert.equal((await report(fan, { type: "npc", id: npc.id, reason: "stolen" })).status, 201);
   assert.equal((await report(fan, { type: "list", id: list.id, reason: "spam" })).status, 201);
+  assert.equal((await report(troll, { type: "npc", id: npc.id, reason: "ai", note: "The portrait is AI-made but not labelled." })).status, 201, "breaks the AI policy is a reason");
 
   // The queue: admins only, one entry per reported thing, reporters by display name (never email).
   assert.equal((await fan.client.req("GET", "/admin/reports")).status, 403);

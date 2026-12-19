@@ -159,8 +159,14 @@ async function run() {
   assert.deepEqual([noAi.status, noAi.data.error, noAi.data.details?.files], [400, "ai_content", ["the-dock.png"]], JSON.stringify(noAi.data));
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", files: [{ id: map.id, kind: "map", playerFileId: drawn.file.id }], sections: [] } })).status, 400, "players' version too");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "maybe", sections: [] } })).status, 400, "only none or some");
-  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "some", files: [{ id: drawn.file.id, kind: "map" }], sections: [] } })).data.list.module.aiUse, "some");
-  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", files: [{ id: book.id }], sections: [] } })).data.list.module.aiUse, "none");
+  const some = (await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "some", aiNote: "  Two battle maps are AI-generated.  ", files: [{ id: drawn.file.id, kind: "map" }], sections: [] } })).data.list.module;
+  assert.equal(some.aiUse, "some");
+  assert.equal(some.aiNote, "Two battle maps are AI-generated.", "the note is kept, trimmed");
+  const long = (await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "some", aiNote: "x".repeat(500), files: [{ id: drawn.file.id, kind: "map" }], sections: [] } })).data.list.module;
+  assert.ok(long.aiNote.length <= 200, "the note is capped");
+  const none = (await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", aiNote: "stray note", files: [{ id: book.id }], sections: [] } })).data.list.module;
+  assert.equal(none.aiUse, "none");
+  assert.equal(none.aiNote, undefined, "no note without AI content");
   // Map keys: pins on maps, numbered by order, pointing at sections the module has; the tool comes on by itself.
   const keyed = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [{ id: "s1", title: "Dock", blocks: [] }], files: [
     { id: map.id, kind: "map", pins: [{ id: "p1", x: 0.2, y: 0.3, label: "Crane", sectionId: "s1" }, { id: "p2", x: 2, y: -1, sectionId: "nope" }, { id: "p1", x: 0.5, y: 0.5 }] },
