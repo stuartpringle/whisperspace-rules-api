@@ -186,7 +186,7 @@ async function run() {
       sections: [],
       files: [{ id: font.id, kind: "map" }],
       style: {
-        name: " Mine ", page: { size: "letter", margin: 99, columns: 3 }, accent: "#ABCDEF", junk: 1,
+        name: " Mine ", page: { size: "letter", margin: 99, columns: 3, footer: false, badge: "no" }, accent: "#ABCDEF", junk: 1,
         roles: {
           body: { font: `file:${font.id}`, size: 9.25, color: "red", weight: 650, italic: true, lineHeight: 1.4, background: null },
           heading1: { font: "file:not-a-file-here", size: 300, uppercase: "yes" },
@@ -200,7 +200,7 @@ async function run() {
   const savedStyle = styled.data.list.module.style;
   assert.equal(styled.data.list.module.files[0].kind, "font", "a font file is a font, whatever it's called");
   assert.deepEqual(savedStyle, {
-    name: "Mine", page: { size: "letter", margin: 40 }, accent: "#abcdef",
+    name: "Mine", page: { size: "letter", margin: 40, footer: false }, accent: "#abcdef",
     roles: { body: { font: `file:${font.id}`, size: 9.25, weight: 700, italic: true, lineHeight: 1.4, background: null }, heading1: { size: 72 } },
   }, "checked: ranges, colours, fonts that exist, known roles only");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [], style: "big" } })).status, 400, "a style is an object");

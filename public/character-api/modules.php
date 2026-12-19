@@ -25,7 +25,7 @@ declare(strict_types=1);
 //                                     ai: true for a picture our AI map tool drew), aiUse? ("none": made
 //                                     without AI, refused while the module has a file our AI drew; "some"),
 //                                     style? (the print style, sdk moduleStyle.ts: {name, page {size a4|letter,
-//                                     margin mm, columns 1|2}, accent, roles {<role>: {font, size, color,
+//                                     margin mm, columns 1|2, footer?, notice?, badge?}, accent, roles {<role>: {font, size, color,
 //                                     weight, italic?, uppercase?, lineHeight, spaceBefore, spaceAfter,
 //                                     background?}}}; checked by module_clean_style).
 //                                     A section is {id, title, blocks, leads?}: blocks in order,
@@ -435,6 +435,8 @@ function module_clean_style($raw, array $fontFiles): array {
   if (in_array($page["size"] ?? null, ["a4", "letter"], true)) $cleanPage["size"] = $page["size"];
   if (($m = $num($page["margin"] ?? null, 5, 40)) !== null) $cleanPage["margin"] = $m;
   if (in_array($page["columns"] ?? null, [1, 2], true)) $cleanPage["columns"] = $page["columns"];
+  // Page furniture (creator kit): footer line, licence notice, badge; on unless turned off.
+  foreach (["footer", "notice", "badge"] as $flag) if (is_bool($page[$flag] ?? null)) $cleanPage[$flag] = $page[$flag];
   if ($cleanPage) $style["page"] = $cleanPage;
   if (($accent = $hex($raw["accent"] ?? null)) !== null) $style["accent"] = $accent;
   $roles = [];
