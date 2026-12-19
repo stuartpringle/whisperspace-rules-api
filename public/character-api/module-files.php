@@ -53,6 +53,7 @@ function ensure_module_files_schema(PDO $pdo): void {
   $short = $mysql ? "VARCHAR(255)" : "TEXT";
   $tiny = $mysql ? "VARCHAR(40)" : "TEXT";
   $big = $mysql ? "BIGINT" : "INTEGER";
+  $hash = $mysql ? "CHAR(64)" : "TEXT";
   $q = fn(string $t) => $mysql ? "`{$t}`" : $t;
   $pdo->exec(<<<SQL
 CREATE TABLE IF NOT EXISTS {$q(MODULE_FILES_TABLE)} (
@@ -64,7 +65,7 @@ CREATE TABLE IF NOT EXISTS {$q(MODULE_FILES_TABLE)} (
   bytes {$big} NOT NULL,
   width INTEGER NULL,
   height INTEGER NULL,
-  sha256 {$tiny} NULL,
+  sha256 {$hash} NULL,
   status {$tiny} NOT NULL,
   created_at {$tiny} NOT NULL
 )
