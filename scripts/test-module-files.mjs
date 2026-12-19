@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Module files regression test: chunked uploads (offsets, sizes, types checked), the quota, files
 // listed in a module and as section blocks, signed links (who may have one, expiry, lasting links
-// for pictures only), downloads with Range, versions keeping files, and the sweep of unused ones.
+// for pictures only), downloads with Range, versions keeping files, the sweep of unused ones, and
+// AI maps (admins queue, the worker's picture becomes a module file).
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { startCharacterApi } from "./lib/character-api-test.mjs";
 
-const { Client, signup, finish, php, sql, work, base } = startCharacterApi("module-files");
+const { Client, signup, makeAdmin, finish, php, sql, work, base, workerKey } = startCharacterApi("module-files");
 const filesDir = join(work, "module-files", "files");
 
 async function run() {
@@ -124,6 +125,39 @@ async function run() {
   const old = Math.floor(Date.now() / 1000) - 10;
   const sign = (id, exp) => php('$k=trim(file_get_contents($argv[1])); echo rtrim(strtr(base64_encode(substr(hash_hmac("sha256","$argv[2]|$argv[3]",$k,true),0,24)),"+/","-_"),"=");', join(work, "module-files", ".link-secret"), id, String(exp));
   assert.equal((await fetch(`${base}/module-files/${book.id}?exp=${old}&sig=${sign(book.id, old)}`)).status, 410, "expired");
+
+  // AI maps: admins only; the worker draws it and the picture becomes one of the module's files.
+  assert.equal((await A.req("POST", `/npc-lists/${list.id}/map-jobs`, { json: { description: "A smugglers' dock" } })).status, 403, "admins only");
+  makeAdmin(author.id);
+  assert.equal((await A.req("POST", `/npc-lists/${list.id}/map-jobs`, { json: { description: " " } })).status, 400, "needs a description");
+  const queued = await A.req("POST", `/npc-lists/${list.id}/map-jobs`, { json: { description: "A smugglers' dock with crates and a crane", squares: 99, aspect: "square", title: "The Dock" } });
+  assert.equal(queued.status, 202, JSON.stringify(queued.data));
+  assert.deepEqual([queued.data.job.status, queued.data.job.squares], ["queued", 60], "squares capped");
+  const W = new Client({ Authorization: `Bearer ${workerKey}` });
+  assert.equal((await new Client().req("POST", "/module-map-jobs/claim")).status, 401, "worker key needed");
+  const claimed = await W.req("POST", "/module-map-jobs/claim");
+  assert.equal(claimed.data.job.id, queued.data.job.id);
+  assert.match(claimed.data.job.prompt, /top-down battle map/);
+  assert.match(claimed.data.job.prompt, /60 squares across/);
+  assert.match(claimed.data.job.prompt, /smugglers' dock/);
+  assert.match(claimed.data.job.prompt, /square image/);
+  const mapJob = (await A.req("GET", `/npc-lists/${list.id}/map-jobs/${queued.data.job.id}`)).data.job;
+  assert.equal(mapJob.status, "running");
+  assert.equal((await G.req("GET", `/npc-lists/${list.id}/map-jobs/${queued.data.job.id}`)).status, 404, "owner only");
+  const drawnPath = join(work, "drawn.png");
+  php('$i=imagecreatetruecolor(1200,1200); imagepng($i,$argv[1]);', drawnPath);
+  const posted = await W.req("POST", `/module-map-jobs/${queued.data.job.id}/result`, { body: readFileSync(drawnPath), contentType: "image/png" });
+  assert.equal(posted.data.status, "done");
+  const drawn = (await A.req("GET", `/npc-lists/${list.id}/map-jobs/${queued.data.job.id}`)).data.job;
+  assert.deepEqual([drawn.status, drawn.file.name, drawn.file.width, drawn.file.status], ["done", "the-dock.png", 1200, "ready"]);
+  const withMap = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { files: [{ id: drawn.file.id, kind: "map", gridSize: 20 }], sections: [] } });
+  assert.equal(withMap.data.list.module.files[0].kind, "map", "it joins the module like an upload");
+  // A picture that isn't one fails the job.
+  const bad = await A.req("POST", `/npc-lists/${list.id}/map-jobs`, { json: { description: "Somewhere" } });
+  await W.req("POST", "/module-map-jobs/claim");
+  assert.equal((await W.req("POST", `/module-map-jobs/${bad.data.job.id}/result`, { body: Buffer.from("not a picture"), contentType: "image/png" })).data.status, "failed");
+  assert.equal((await A.req("GET", `/npc-lists/${list.id}/map-jobs/${bad.data.job.id}`)).data.job.status, "failed");
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { files: [{ id: book.id }, { id: map.id, kind: "map", gridSize: 70, playerFileId: playerMap.id }], sections: [] } })).status, 200, "back to the files the version test expects");
 
   // Versions keep their files; the sweep removes what nothing refers to once it's a day old.
   const published = await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { label: "1", changelog: "First." } });

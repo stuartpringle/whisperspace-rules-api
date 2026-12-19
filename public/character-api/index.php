@@ -472,6 +472,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_community_schema($pdo);
   ensure_module_schema($pdo);
   ensure_module_files_schema($pdo);
+  ensure_module_map_jobs_schema($pdo);
   ensure_homebrew_table($pdo);
   ensure_moderation_schema($pdo);
   ensure_session_links_table($pdo);
@@ -2504,6 +2505,7 @@ require_once __DIR__ . "/npc-lists.php";
 require_once __DIR__ . "/community.php";
 require_once __DIR__ . "/modules.php";
 require_once __DIR__ . "/module-files.php";
+require_once __DIR__ . "/module-map-jobs.php";
 require_once __DIR__ . "/homebrew.php";
 require_once __DIR__ . "/moderation.php";
 require_once __DIR__ . "/integrations.php";
@@ -2518,6 +2520,10 @@ cleanup_expired_auth_rows($pdo);
 
 if ($tail[0] === "module-files") {
   handle_module_file_download($pdo, $tail);
+}
+
+if ($tail[0] === "module-map-jobs") {
+  handle_module_map_jobs_worker($pdo, $tail);
 }
 
 if ($tail[0] === "health") {

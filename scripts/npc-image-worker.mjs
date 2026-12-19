@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// NPC AI worker: draws queued NPC portraits/tokens with the Codex CLI's
-// built-in image tool on the ChatGPT plan, and sends them back to the
-// character API (public/character-api/npc-image-jobs.php). It also writes
+// NPC AI worker: draws queued NPC portraits/tokens and module battle maps with
+// the Codex CLI's built-in image tool on the ChatGPT plan, and sends them back
+// to the character API (public/character-api/npc-image-jobs.php and
+// module-map-jobs.php). It also writes
 // queued NPC stat blocks (npc-generate-jobs.php): the prompt, the reply schema
 // and the rules check come from the sdk (sdk/src/npcGenerate.ts), loaded
 // through the sdk's tsx.
@@ -269,7 +270,8 @@ async function handleStats(job) {
 
 // ---- images -------------------------------------------------------------------------
 
-async function handle(job) {
+/** Draws one picture job and reports it to its queue (/npc-image-jobs or /module-map-jobs). */
+async function handle(job, queue = "/npc-image-jobs") {
   log(`job ${job.id}: ${job.kind}`);
   let outcome;
   try {
@@ -278,12 +280,12 @@ async function handle(job) {
     outcome = { ok: false, limited: false, error: `Worker error: ${err.message}` };
   }
   if (outcome.ok) {
-    const res = await api("POST", `/npc-image-jobs/${job.id}/result`, { body: outcome.bytes, contentType: outcome.type });
+    const res = await api("POST", `${queue}/${job.id}/result`, { body: outcome.bytes, contentType: outcome.type });
     log(`job ${job.id}: ${res.status}`);
     return;
   }
   log(`job ${job.id}: failed: ${outcome.error}`);
-  const res = await api("POST", `/npc-image-jobs/${job.id}/fail`, {
+  const res = await api("POST", `${queue}/${job.id}/fail`, {
     json: { error: outcome.error, ...(outcome.limited ? { deferSeconds: PLAN_LIMIT_DEFER_S } : {}) },
   });
   log(`job ${job.id}: now ${res.status}`);
@@ -304,6 +306,16 @@ async function main() {
     });
     if (stats) {
       await handleStats(stats);
+      if (once) return;
+      continue;
+    }
+    // Then maps (an author is waiting in the module editor). Not fatal either: an API without them yet.
+    const map = await api("POST", "/module-map-jobs/claim").then((d) => d.job, (err) => {
+      log(`map claim failed: ${err.message.slice(0, 200)}`);
+      return null;
+    });
+    if (map) {
+      await handle(map, "/module-map-jobs");
       if (once) return;
       continue;
     }
