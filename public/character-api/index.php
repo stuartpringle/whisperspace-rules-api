@@ -82,8 +82,10 @@ function apply_cors_headers(): bool {
 function is_public_media_request(): bool {
   $method = $_SERVER["REQUEST_METHOD"] ?? "";
   $path = (string)parse_url($_SERVER["REQUEST_URI"] ?? "/", PHP_URL_PATH);
+  // Module files (module-files.php) too: only ever served to signed links.
   return in_array($method, ["GET", "HEAD", "OPTIONS"], true)
-    && preg_match('#^/character-api/npc-media/[a-f0-9]{32}\.webp$#', $path) === 1;
+    && (preg_match('#^/character-api/npc-media/[a-f0-9]{32}\.webp$#', $path) === 1
+      || preg_match('#^/character-api/module-files/[0-9a-f-]{36}$#', $path) === 1);
 }
 
 if (is_public_media_request()) {
@@ -469,6 +471,8 @@ function apply_migrations(PDO $pdo): void {
   ensure_npc_list_tables($pdo);
   ensure_community_schema($pdo);
   ensure_module_schema($pdo);
+  ensure_module_files_schema($pdo);
+  ensure_module_map_jobs_schema($pdo);
   ensure_homebrew_table($pdo);
   ensure_moderation_schema($pdo);
   ensure_session_links_table($pdo);
@@ -2500,6 +2504,8 @@ require_once __DIR__ . "/npcs.php";
 require_once __DIR__ . "/npc-lists.php";
 require_once __DIR__ . "/community.php";
 require_once __DIR__ . "/modules.php";
+require_once __DIR__ . "/module-files.php";
+require_once __DIR__ . "/module-map-jobs.php";
 require_once __DIR__ . "/homebrew.php";
 require_once __DIR__ . "/moderation.php";
 require_once __DIR__ . "/integrations.php";
@@ -2511,6 +2517,14 @@ if ($tail[0] === "npc-media") {
 
 $pdo = open_db();
 cleanup_expired_auth_rows($pdo);
+
+if ($tail[0] === "module-files") {
+  handle_module_file_download($pdo, $tail);
+}
+
+if ($tail[0] === "module-map-jobs") {
+  handle_module_map_jobs_worker($pdo, $tail);
+}
 
 if ($tail[0] === "health") {
   respond(200, ["ok" => true]);

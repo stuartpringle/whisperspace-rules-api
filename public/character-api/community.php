@@ -233,8 +233,11 @@ function handle_community(PDO $pdo, array $tail): void {
       $where .= " AND l.module IS NOT NULL AND l.module <> '' AND l.module_card LIKE :length";
       $params[":length"] = '%"length":"' . $length . '"%';
     }
-    // Empty lists (nothing others can see) aren't worth browsing.
-    $where .= " AND (EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND vn.visibility IN ('public', 'official'))"
+    // Modules their authors say were made without AI.
+    if (($_GET["ai"] ?? "") === "none") $where .= " AND l.module IS NOT NULL AND l.module <> '' AND l.module_card LIKE '%\"aiUse\":\"none\"%'";
+    // Empty lists (nothing others can see) aren't worth browsing; a module of files alone (a PDF, maps) is.
+    $where .= " AND (EXISTS (SELECT 1 FROM " . MODULE_FILES_TABLE . " mf WHERE mf.list_id = l.id AND mf.status = 'ready' AND l.module IS NOT NULL AND l.module <> '')"
+      . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND vn.visibility IN ('public', 'official'))"
       . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_HOMEBREW_TABLE . " vh JOIN homebrew vhb ON vhb.id = vh.homebrew_id WHERE vh.list_id = l.id AND vhb.visibility IN ('public', 'official')))";
     $order = ($_GET["sort"] ?? "popular") === "new" ? "l.published_at DESC, l.name ASC" : "follower_count DESC, l.updated_at DESC";
     $limit = max(1, min(COMMUNITY_PAGE_MAX, (int)($_GET["limit"] ?? 50)));
@@ -250,6 +253,7 @@ function handle_community(PDO $pdo, array $tail): void {
   }
 
   if (count($tail) === 4 && in_array($tail[3], ["versions", "changes"], true)) handle_module_public($pdo, $list, $user, $tail);
+  if (count($tail) === 6 && $tail[3] === "files" && $tail[5] === "link") handle_module_file_link($pdo, $list, $user, (string)$tail[4]);
 
   if (count($tail) === 4 && $tail[3] === "follow") {
     $user = require_auth($pdo);

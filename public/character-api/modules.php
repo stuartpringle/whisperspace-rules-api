@@ -13,10 +13,22 @@ declare(strict_types=1);
 // keeps working). A list that stops being a module serves its live members again (versions kept).
 //
 //   PUT  /npc-lists/:id/module        { cover?, blurb?, tierMin?, tierMax?, playersMin?, playersMax?, length?, sections }
-//                                     (length: MODULE_LENGTHS; a section may have readAloud text)
-//                                     synopsis?, background?, hooks? [{id, text, handoutId?}], clocks?
-//                                     [{id, name, size 2-12, whenFull?, everyRounds?}]; a section may
-//                                     have clues [{id, text, to?}] and leads [{to, if?}] (to: a section id)
+//                                     (length: MODULE_LENGTHS), synopsis?, background?, hooks?
+//                                     [{id, text, handoutId?}], clocks? [{id, name, size 2-12, whenFull?,
+//                                     everyRounds?}], tools? (MODULE_TOOLS; left out: worked out from
+//                                     what the module uses), files? [{id (an uploaded file of the list,
+//                                     module-files.php), title?, kind: pdf|map|image, gridSize? (maps,
+//                                     pixels a square), playerFileId? (maps: the players' picture)}]
+//                                     (name, mime, bytes, width, height are filled in from the upload;
+//                                     ai: true for a picture our AI map tool drew), aiUse? ("none": made
+//                                     without AI, refused while the module has a file our AI drew; "some").
+//                                     A section is {id, title, blocks, leads?}: blocks in order,
+//                                     {id, type: text|readAloud, text}, {id, type: clue, text, to?},
+//                                     {id, type: member, member: {type: npc|homebrew, id}}, {id, type:
+//                                     file, fileId} (one of the module's files);
+//                                     leads [{to, if?}] (to: a section id). Sections in the older shape
+//                                     (notes, readAloud, items, clues) are taken and turned into blocks,
+//                                     and every module is served with blocks (module_normalise).
 //                                     (null: back to a plain list)                     owner
 //   GET  /npc-lists/:id/versions      the versions (no snapshots)                       owner
 //   POST /npc-lists/:id/versions      { label?, changelog } publish a version          owner
@@ -44,8 +56,15 @@ const MODULE_CLOCKS_MAX = 20;
 const MODULE_CLUES_MAX = 30;
 const MODULE_LEADS_MAX = 20;
 const MODULE_LINE_MAX = 1000;
+const MODULE_BLOCKS_MAX = 300;
+const MODULE_FILE_KINDS = ["pdf", "map", "image"];
+const MODULE_GRID_DEFAULT = 150;
+/** Optional parts of a module (sdk MODULE_TOOLS): clues and leads ("paths"), clocks. */
+const MODULE_TOOLS = ["paths", "clocks"];
 /** What browsing shows of a module (npc_lists.module_card): its details without sections. */
-const MODULE_CARD_FIELDS = ["cover", "blurb", "tierMin", "tierMax", "playersMin", "playersMax", "length"];
+const MODULE_CARD_FIELDS = ["cover", "blurb", "tierMin", "tierMax", "playersMin", "playersMax", "length", "aiUse"];
+// The author's word on AI-made content: "none" (made without AI) or "some". Left out: not said.
+const MODULE_AI_USES = ["none", "some"];
 
 function ensure_module_schema(PDO $pdo): void {
   $mysql = is_mysql_driver(db_driver());
@@ -117,7 +136,7 @@ function module_list($raw, int $max, string $what): array {
 }
 
 /** A cleaned module from a request body; section items that aren't members are dropped. */
-function module_clean(array $body, array $members): array {
+function module_clean(array $body, array $members, array $files = []): array {
   $module = [];
   if (isset($body["cover"]) && $body["cover"] !== "") {
     if (!npc_media_url_is_ours($body["cover"])) {
@@ -165,32 +184,86 @@ function module_clean(array $body, array $members): array {
   }
   if ($clocks) $module["clocks"] = $clocks;
 
+  // Files: uploads of this list, each once, described (what kind, a title, a map's grid and player version).
+  $moduleFiles = [];
+  foreach (module_list($body["files"] ?? null, MODULE_FILES_PER_LIST, "files") as $file) {
+    $fileId = $file["id"] ?? null;
+    if (!is_string($fileId) || !isset($files[$fileId]) || isset($moduleFiles[$fileId])) continue;
+    $row = $files[$fileId];
+    $image = MODULE_FILE_TYPES[$row["mime"]]["image"] ?? false;
+    $kind = $image ? (($file["kind"] ?? null) === "map" ? "map" : "image") : "pdf";
+    $clean = ["id" => $fileId, "kind" => $kind, "name" => $row["name"], "mime" => $row["mime"], "bytes" => (int)$row["bytes"]];
+    if (!empty($row["ai"])) $clean["ai"] = true;
+    if ($image) $clean += ["width" => (int)$row["width"], "height" => (int)$row["height"]];
+    if (($title = module_text($file["title"] ?? null, 120)) !== null) $clean["title"] = $title;
+    if ($kind === "map") {
+      $clean["gridSize"] = module_int($file["gridSize"] ?? null, 10, 1000) ?? MODULE_GRID_DEFAULT;
+      $player = $file["playerFileId"] ?? null;
+      if (is_string($player) && $player !== $fileId && isset($files[$player]) && (MODULE_FILE_TYPES[$files[$player]["mime"]]["image"] ?? false)) $clean["playerFileId"] = $player;
+    }
+    $moduleFiles[$fileId] = $clean;
+  }
+  if ($moduleFiles) $module["files"] = array_values($moduleFiles);
+
+  $aiUse = $body["aiUse"] ?? null;
+  if ($aiUse !== null && $aiUse !== "") {
+    if (!in_array($aiUse, MODULE_AI_USES, true)) respond_error(400, "invalid_module", ["message" => "aiUse must be one of " . implode(", ", MODULE_AI_USES) . "."]);
+    $module["aiUse"] = $aiUse;
+  }
+  // "Made without AI" can't stand beside a picture we know our AI drew (a map, or a map's players' version).
+  if (($module["aiUse"] ?? null) === "none") {
+    $drawn = [];
+    foreach ($moduleFiles as $f) {
+      if (!empty($f["ai"]) || (isset($f["playerFileId"]) && !empty($files[$f["playerFileId"]]["ai"]))) $drawn[] = $f["title"] ?? $f["name"];
+    }
+    if ($drawn) respond_error(400, "ai_content", ["message" => "This module has pictures drawn with AI, so it can't say it was made without AI.", "files" => $drawn]);
+  }
+
   $sections = [];
+  $blockIds = [];
   $raw = $body["sections"] ?? [];
   if (!is_array($raw) || count($raw) > MODULE_SECTIONS_MAX) respond_error(400, "invalid_module", ["message" => "Up to " . MODULE_SECTIONS_MAX . " sections."]);
   foreach (array_values($raw) as $i => $section) {
     if (!is_array($section)) respond_error(400, "invalid_module", ["message" => "Each section must be an object."]);
     $title = module_text($section["title"] ?? null, 120) ?? "Section " . ($i + 1);
     $id = module_id($section["id"] ?? null);
-    $items = [];
-    foreach (is_array($section["items"] ?? null) ? array_slice($section["items"], 0, MODULE_SECTION_ITEMS_MAX) : [] as $item) {
-      $type = $item["type"] ?? null;
-      $itemId = $item["id"] ?? null;
-      if (!in_array($type, ["npc", "homebrew"], true) || !is_string($itemId) || !isset($members[$type][$itemId])) continue;
-      $items[] = ["type" => $type, "id" => $itemId];
+    $blocks = [];
+    $seenMembers = [];
+    $clueCount = 0;
+    $rawBlocks = module_section_blocks($section);
+    if (count($rawBlocks) > MODULE_BLOCKS_MAX) respond_error(400, "invalid_module", ["message" => "Up to " . MODULE_BLOCKS_MAX . " blocks in a section."]);
+    foreach ($rawBlocks as $block) {
+      if (!is_array($block)) respond_error(400, "invalid_module", ["message" => "Each block must be an object."]);
+      $type = $block["type"] ?? null;
+      $blockId = module_id($block["id"] ?? null);
+      while (isset($blockIds[$blockId])) $blockId = module_id(null);
+      if ($type === "text" || $type === "readAloud") {
+        if (($text = module_text($block["text"] ?? null, MODULE_TEXT_MAX)) === null) continue;
+        $clean = ["id" => $blockId, "type" => $type, "text" => $text];
+      } elseif ($type === "clue") {
+        if (($text = module_text($block["text"] ?? null, MODULE_LINE_MAX)) === null) continue;
+        if (++$clueCount > MODULE_CLUES_MAX) respond_error(400, "invalid_module", ["message" => "Up to " . MODULE_CLUES_MAX . " clues in a section."]);
+        $clean = ["id" => $blockId, "type" => "clue", "text" => $text];
+        if (is_string($block["to"] ?? null) && $block["to"] !== "") $clean["to"] = $block["to"];
+      } elseif ($type === "file") {
+        $fileId = $block["fileId"] ?? null;
+        if (!is_string($fileId) || !isset($moduleFiles[$fileId]) || isset($seenMembers["file:{$fileId}"])) continue;
+        $seenMembers["file:{$fileId}"] = true;
+        $clean = ["id" => $blockId, "type" => "file", "fileId" => $fileId];
+      } elseif ($type === "member") {
+        $memberType = $block["member"]["type"] ?? null;
+        $memberId = $block["member"]["id"] ?? null;
+        if (!in_array($memberType, ["npc", "homebrew"], true) || !is_string($memberId) || !isset($members[$memberType][$memberId])) continue;
+        if (isset($seenMembers["{$memberType}:{$memberId}"]) || count($seenMembers) >= MODULE_SECTION_ITEMS_MAX) continue;
+        $seenMembers["{$memberType}:{$memberId}"] = true;
+        $clean = ["id" => $blockId, "type" => "member", "member" => ["type" => $memberType, "id" => $memberId]];
+      } else {
+        respond_error(400, "invalid_module", ["message" => "Blocks are text, readAloud, clue, member or file."]);
+      }
+      $blockIds[$blockId] = true;
+      $blocks[] = $clean;
     }
-    $clean = ["id" => $id, "title" => $title, "items" => $items];
-    if (($notes = module_text($section["notes"] ?? null, MODULE_TEXT_MAX)) !== null) $clean["notes"] = $notes;
-    if (($readAloud = module_text($section["readAloud"] ?? null, MODULE_TEXT_MAX)) !== null) $clean["readAloud"] = $readAloud;
-    $clues = [];
-    foreach (module_list($section["clues"] ?? null, MODULE_CLUES_MAX, "clues") as $clue) {
-      $text = module_text($clue["text"] ?? null, MODULE_LINE_MAX);
-      if ($text === null) continue;
-      $c = ["id" => module_id($clue["id"] ?? null), "text" => $text];
-      if (is_string($clue["to"] ?? null) && $clue["to"] !== "") $c["to"] = $clue["to"];
-      $clues[] = $c;
-    }
-    if ($clues) $clean["clues"] = $clues;
+    $clean = ["id" => $id, "title" => $title, "blocks" => $blocks];
     $leads = [];
     foreach (module_list($section["leads"] ?? null, MODULE_LEADS_MAX, "leads") as $lead) {
       if (!is_string($lead["to"] ?? null)) continue;
@@ -204,8 +277,8 @@ function module_clean(array $body, array $members): array {
   // Clues and leads point at sections of this module (not their own, for leads); others are dropped.
   $ids = array_flip(array_column($sections, "id"));
   foreach ($sections as &$section) {
-    foreach ($section["clues"] ?? [] as $k => $clue) {
-      if (isset($clue["to"]) && !isset($ids[$clue["to"]])) unset($section["clues"][$k]["to"]);
+    foreach ($section["blocks"] as $k => $block) {
+      if ($block["type"] === "clue" && isset($block["to"]) && !isset($ids[$block["to"]])) unset($section["blocks"][$k]["to"]);
     }
     if (isset($section["leads"])) {
       $seen = [];
@@ -218,6 +291,12 @@ function module_clean(array $body, array $members): array {
   }
   unset($section);
   $module["sections"] = $sections;
+  if (array_key_exists("tools", $body) && $body["tools"] !== null) {
+    if (!is_array($body["tools"]) || !array_is_list($body["tools"])) respond_error(400, "invalid_module", ["message" => "Tools must be a list."]);
+    $module["tools"] = array_values(array_intersect(MODULE_TOOLS, $body["tools"]));
+  } else {
+    $module["tools"] = module_used_tools($module);
+  }
   if (strlen(json_encode($module, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) > MODULE_JSON_MAX) respond_error(413, "module_too_large");
   return $module;
 }
@@ -260,12 +339,64 @@ function module_member_ids(PDO $pdo, string $listId): array {
   return $out;
 }
 
-/** Sections without items that left the list, hooks without handouts that left it. */
-function module_prune(array $module, array $members): array {
-  $module["sections"] = array_map(function (array $section) use ($members) {
-    $section["items"] = array_values(array_filter($section["items"] ?? [], fn($item) => isset($members[$item["type"]][$item["id"]])));
+/**
+ * A section's blocks as sent or stored: its blocks, or for the older shape its readAloud, notes,
+ * clues and items turned into blocks (ids worked out from the section, so they stay the same).
+ * Not checked: module_clean checks what's sent.
+ */
+function module_section_blocks(array $section): array {
+  if (array_key_exists("blocks", $section)) {
+    if (!is_array($section["blocks"]) || !array_is_list($section["blocks"])) respond_error(400, "invalid_module", ["message" => "A section's blocks must be a list."]);
+    return $section["blocks"];
+  }
+  $sid = is_string($section["id"] ?? null) ? $section["id"] : "";
+  $legacyId = fn(string $what) => substr(md5("{$sid}|{$what}"), 0, 12);
+  $blocks = [];
+  foreach (["readAloud", "notes"] as $field) {
+    if (is_string($section[$field] ?? null) && $section[$field] !== "") {
+      $blocks[] = ["id" => $legacyId($field), "type" => $field === "notes" ? "text" : "readAloud", "text" => $section[$field]];
+    }
+  }
+  foreach (is_array($section["clues"] ?? null) ? $section["clues"] : [] as $clue) {
+    if (is_array($clue)) $blocks[] = ["type" => "clue"] + $clue + ["id" => $legacyId("clue" . count($blocks))];
+  }
+  foreach (is_array($section["items"] ?? null) ? $section["items"] : [] as $item) {
+    if (is_array($item) && is_string($item["type"] ?? null) && is_string($item["id"] ?? null)) {
+      $blocks[] = ["id" => $legacyId("{$item["type"]}:{$item["id"]}"), "type" => "member", "member" => ["type" => $item["type"], "id" => $item["id"]]];
+    }
+  }
+  return $blocks;
+}
+
+/** The optional tools a module uses: paths if it has clues or leads, clocks if it has clocks. */
+function module_used_tools(array $module): array {
+  $paths = false;
+  foreach ($module["sections"] ?? [] as $section) {
+    if (!empty($section["leads"])) $paths = true;
+    foreach ($section["blocks"] ?? [] as $block) if (($block["type"] ?? null) === "clue") $paths = true;
+  }
+  return array_keys(array_filter(["paths" => $paths, "clocks" => !empty($module["clocks"])]));
+}
+
+/** A stored module in the shape it's served in: sections with blocks, tools filled in. */
+function module_normalise(array $module): array {
+  $module["sections"] = array_map(function ($section) {
+    if (!is_array($section)) return $section;
+    $section["blocks"] = module_section_blocks($section);
+    unset($section["notes"], $section["readAloud"], $section["items"], $section["clues"]);
     return $section;
   }, is_array($module["sections"] ?? null) ? $module["sections"] : []);
+  if (!isset($module["tools"])) $module["tools"] = module_used_tools($module);
+  return $module;
+}
+
+/** The module as served: normalised, without blocks for members that left the list or hooks' handouts that did. */
+function module_prune(array $module, array $members): array {
+  $module = module_normalise($module);
+  $module["sections"] = array_map(function (array $section) use ($members) {
+    $section["blocks"] = array_values(array_filter($section["blocks"], fn($block) => ($block["type"] ?? null) !== "member" || isset($members[$block["member"]["type"] ?? ""][$block["member"]["id"] ?? ""])));
+    return $section;
+  }, $module["sections"]);
   if (is_array($module["hooks"] ?? null)) {
     $module["hooks"] = array_map(function (array $hook) use ($members) {
       if (isset($hook["handoutId"]) && !isset($members["homebrew"][$hook["handoutId"]])) unset($hook["handoutId"]);
@@ -333,8 +464,9 @@ function module_publish(PDO $pdo, array $list, array $user): void {
 
   $publishable = module_publishable($pdo, $list);
   ["npcs" => $npcRows, "homebrew" => $homebrewRows, "module" => $module, "skipped" => $skipped] = $publishable;
-  if (!$npcRows && !$homebrewRows) {
-    respond_error(400, "module_empty", ["message" => "Nothing in it others can see yet: make its NPCs and homebrew public first.", "skipped" => $skipped]);
+  // A module of files alone (the PDF and its maps) is worth publishing too.
+  if (!$npcRows && !$homebrewRows && empty($module["files"])) {
+    respond_error(400, "module_empty", ["message" => "Nothing in it others can see yet: add files, or make its NPCs and homebrew public.", "skipped" => $skipped]);
   }
   $snapshot = json_encode([
     "list" => ["name" => $list["name"], "description" => $list["description"]],
@@ -436,7 +568,8 @@ function module_diff(array $from, array $to): array {
     }
   }
   // The module itself (details, story, clocks, sections); its members are compared above.
-  $out["sectionsChanged"] = json_encode($from["module"] ?? []) !== json_encode($to["module"] ?? []);
+  // Normalised first: a version saved before blocks isn't "changed" just by its shape.
+  $out["sectionsChanged"] = json_encode(module_normalise($from["module"] ?? [])) !== json_encode(module_normalise($to["module"] ?? []));
   return $out;
 }
 
@@ -516,6 +649,7 @@ function module_version_edit(PDO $pdo, array $list, string $versionId, string $m
     npc_list_touch($pdo, $list["id"]);
     module_card_refresh($pdo, $list["id"]);
     npc_cleanup_media($pdo, $media);
+    module_files_sweep($pdo, $list["id"]);
     respond(200, ["items" => module_versions($pdo, $list["id"])]);
   }
   respond_error(405, "method_not_allowed");
@@ -530,10 +664,11 @@ function handle_module_owner(PDO $pdo, array $list, array $user, array $tail): v
     if ($method !== "PUT") respond_error(405, "method_not_allowed");
     $body = parse_body();
     $previous = module_decode($list["module"] ?? null);
-    $module = array_key_exists("module", $body) && $body["module"] === null ? null : module_clean($body, module_member_ids($pdo, $list["id"]));
+    $module = array_key_exists("module", $body) && $body["module"] === null ? null : module_clean($body, module_member_ids($pdo, $list["id"]), module_list_files($pdo, $list["id"]));
     $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET module = :module, updated_at = :now WHERE id = :id")
       ->execute([":module" => $module === null ? null : json_encode($module, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":now" => gmdate("c"), ":id" => $list["id"]]);
     module_card_refresh($pdo, $list["id"]);
+    module_files_sweep($pdo, $list["id"]);
     if (!empty($previous["cover"]) && ($module["cover"] ?? null) !== $previous["cover"]) {
       $file = npc_media_file_from_url($previous["cover"]);
       if ($file !== null) npc_cleanup_media($pdo, [$file]);

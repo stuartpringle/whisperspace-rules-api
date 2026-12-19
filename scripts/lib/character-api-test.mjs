@@ -28,7 +28,7 @@ export function startCharacterApi(name, extraEnv = {}) {
     // settings are the production database's.
     // WS_CHARACTER_API_PUBLIC_URL blank: the hourly publish exports rules-api/.env, and its live URL
     // made this server treat its own media addresses as foreign (test-limits "only our picture kept").
-    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_COOKIE_DOMAIN: "", WS_CHARACTER_API_PUBLIC_URL: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, TMPDIR: work, ...extraEnv },
+    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_MODULE_FILES_DIR: join(work, "module-files"), WS_COOKIE_DOMAIN: "", WS_CHARACTER_API_PUBLIC_URL: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, TMPDIR: work, ...extraEnv },
     stdio: ["ignore", "ignore", "pipe"],
   });
   let serverLog = "";
@@ -90,6 +90,11 @@ export function startCharacterApi(name, extraEnv = {}) {
     return JSON.parse(out || "[]");
   }
 
+  /** Clears the API's request counters (rate_limit keeps them under the server's TMPDIR), for long tests. */
+  function resetRateLimits() {
+    rmSync(join(work, "whisperspace_character_rate"), { recursive: true, force: true });
+  }
+
   function makeAdmin(userId) {
     sql("UPDATE users SET is_admin=1 WHERE id=?", userId);
   }
@@ -112,5 +117,5 @@ export function startCharacterApi(name, extraEnv = {}) {
       });
   }
 
-  return { work, dbPath, mediaDir, base, workerKey, Client, signup, php, sql, makeAdmin, finish };
+  return { work, dbPath, mediaDir, base, workerKey, Client, signup, php, sql, makeAdmin, resetRateLimits, finish };
 }
