@@ -18,7 +18,9 @@ declare(strict_types=1);
 //                                     everyRounds?}], tools? (MODULE_TOOLS; left out: worked out from
 //                                     what the module uses), files? [{id (an uploaded file of the list,
 //                                     module-files.php), title?, kind: pdf|map|image, gridSize? (maps,
-//                                     pixels a square), playerFileId? (maps: the players' picture)}]
+//                                     pixels a square), playerFileId? (maps: the players' picture),
+//                                     pins? (maps: the map key, numbered in order: [{id, x, y (0-1),
+//                                     label?, sectionId?}])}]
 //                                     (name, mime, bytes, width, height are filled in from the upload;
 //                                     ai: true for a picture our AI map tool drew), aiUse? ("none": made
 //                                     without AI, refused while the module has a file our AI drew; "some").
@@ -59,8 +61,10 @@ const MODULE_LINE_MAX = 1000;
 const MODULE_BLOCKS_MAX = 300;
 const MODULE_FILE_KINDS = ["pdf", "map", "image"];
 const MODULE_GRID_DEFAULT = 150;
-/** Optional parts of a module (sdk MODULE_TOOLS): clues and leads ("paths"), clocks. */
-const MODULE_TOOLS = ["paths", "clocks"];
+/** Optional parts of a module (sdk MODULE_TOOLS): clues and leads ("paths"), clocks, map keys (pins on maps). */
+const MODULE_TOOLS = ["paths", "clocks", "mapkey"];
+/** Numbered pins on one map (its key): each at a point of the picture (0-1 across and down). */
+const MODULE_MAP_PINS_MAX = 100;
 /** What browsing shows of a module (npc_lists.module_card): its details without sections. */
 const MODULE_CARD_FIELDS = ["cover", "blurb", "tierMin", "tierMax", "playersMin", "playersMax", "length", "aiUse"];
 // The author's word on AI-made content: "none" (made without AI) or "some". Left out: not said.
@@ -200,6 +204,20 @@ function module_clean(array $body, array $members, array $files = []): array {
       $clean["gridSize"] = module_int($file["gridSize"] ?? null, 10, 1000) ?? MODULE_GRID_DEFAULT;
       $player = $file["playerFileId"] ?? null;
       if (is_string($player) && $player !== $fileId && isset($files[$player]) && (MODULE_FILE_TYPES[$files[$player]["mime"]]["image"] ?? false)) $clean["playerFileId"] = $player;
+      // The map key: pins numbered by their order. Sections they point to are checked once sections are read.
+      $pins = [];
+      $pinIds = [];
+      foreach (module_list($file["pins"] ?? null, MODULE_MAP_PINS_MAX, "pins on a map") as $pin) {
+        if (!is_numeric($pin["x"] ?? null) || !is_numeric($pin["y"] ?? null)) respond_error(400, "invalid_module", ["message" => "A pin needs x and y (0 to 1)."]);
+        $id = module_id($pin["id"] ?? null);
+        while (isset($pinIds[$id])) $id = module_id(null);
+        $pinIds[$id] = true;
+        $p = ["id" => $id, "x" => round(max(0, min(1, (float)$pin["x"])), 4), "y" => round(max(0, min(1, (float)$pin["y"])), 4)];
+        if (($label = module_text($pin["label"] ?? null, 120)) !== null) $p["label"] = $label;
+        if (is_string($pin["sectionId"] ?? null)) $p["sectionId"] = $pin["sectionId"];
+        $pins[] = $p;
+      }
+      if ($pins) $clean["pins"] = $pins;
     }
     $moduleFiles[$fileId] = $clean;
   }
@@ -291,6 +309,12 @@ function module_clean(array $body, array $members, array $files = []): array {
   }
   unset($section);
   $module["sections"] = $sections;
+  // Pins point only at sections the module has.
+  foreach ($module["files"] ?? [] as $i => $f) {
+    foreach ($f["pins"] ?? [] as $j => $pin) {
+      if (isset($pin["sectionId"]) && !isset($ids[$pin["sectionId"]])) unset($module["files"][$i]["pins"][$j]["sectionId"]);
+    }
+  }
   if (array_key_exists("tools", $body) && $body["tools"] !== null) {
     if (!is_array($body["tools"]) || !array_is_list($body["tools"])) respond_error(400, "invalid_module", ["message" => "Tools must be a list."]);
     $module["tools"] = array_values(array_intersect(MODULE_TOOLS, $body["tools"]));
@@ -375,7 +399,9 @@ function module_used_tools(array $module): array {
     if (!empty($section["leads"])) $paths = true;
     foreach ($section["blocks"] ?? [] as $block) if (($block["type"] ?? null) === "clue") $paths = true;
   }
-  return array_keys(array_filter(["paths" => $paths, "clocks" => !empty($module["clocks"])]));
+  $mapKey = false;
+  foreach ($module["files"] ?? [] as $f) if (!empty($f["pins"])) $mapKey = true;
+  return array_keys(array_filter(["paths" => $paths, "clocks" => !empty($module["clocks"]), "mapkey" => $mapKey]));
 }
 
 /** A stored module in the shape it's served in: sections with blocks, tools filled in. */

@@ -161,6 +161,20 @@ async function run() {
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "maybe", sections: [] } })).status, 400, "only none or some");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "some", files: [{ id: drawn.file.id, kind: "map" }], sections: [] } })).data.list.module.aiUse, "some");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", files: [{ id: book.id }], sections: [] } })).data.list.module.aiUse, "none");
+  // Map keys: pins on maps, numbered by order, pointing at sections the module has; the tool comes on by itself.
+  const keyed = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [{ id: "s1", title: "Dock", blocks: [] }], files: [
+    { id: map.id, kind: "map", pins: [{ id: "p1", x: 0.2, y: 0.3, label: "Crane", sectionId: "s1" }, { id: "p2", x: 2, y: -1, sectionId: "nope" }, { id: "p1", x: 0.5, y: 0.5 }] },
+    { id: book.id, pins: [{ x: 0.1, y: 0.1 }] },
+  ] } });
+  assert.equal(keyed.status, 200, JSON.stringify(keyed.data));
+  const pins = keyed.data.list.module.files[0].pins;
+  assert.deepEqual(pins.slice(0, 2), [{ id: "p1", x: 0.2, y: 0.3, label: "Crane", sectionId: "s1" }, { id: "p2", x: 1, y: 0 }], "clamped; unknown section dropped");
+  assert.notEqual(pins[2].id, "p1", "ids unique");
+  assert.equal(keyed.data.list.module.files[1].pins, undefined, "only maps have keys");
+  assert.ok(keyed.data.list.module.tools.includes("mapkey"));
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [], files: [{ id: map.id, kind: "map", pins: [{ x: "a" }] }] } })).status, 400, "a pin needs x and y");
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [], files: [{ id: map.id, kind: "map", pins: Array.from({ length: 101 }, () => ({ x: 0, y: 0 })) }] } })).status, 400, "up to 100 pins");
+
   // A picture that isn't one fails the job.
   const bad = await A.req("POST", `/npc-lists/${list.id}/map-jobs`, { json: { description: "Somewhere" } });
   await W.req("POST", "/module-map-jobs/claim");
