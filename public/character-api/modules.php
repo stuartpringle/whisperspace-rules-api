@@ -25,6 +25,7 @@ declare(strict_types=1);
 //                                     ai: true for a picture our AI map tool drew), aiNote? (with aiUse "some": what
 //                                     AI was used for, up to 200 characters), aiUse? ("none": made
 //                                     without AI, refused while the module has a file our AI drew; "some"),
+//                                     mature? (true: would be rated 18A / M, Badge Licence 5; kept only when true),
 //                                     style? (the print style, sdk moduleStyle.ts: {name, page {size a4|letter,
 //                                     margin mm, columns 1|2, footer?, notice?, badge?}, accent, roles {<role>: {font, size, color,
 //                                     weight, italic?, uppercase?, lineHeight, spaceBefore, spaceAfter,
@@ -71,7 +72,7 @@ const MODULE_TOOLS = ["paths", "clocks", "mapkey"];
 /** Numbered pins on one map (its key): each at a point of the picture (0-1 across and down). */
 const MODULE_MAP_PINS_MAX = 100;
 /** What browsing shows of a module (npc_lists.module_card): its details without sections. */
-const MODULE_CARD_FIELDS = ["cover", "blurb", "tierMin", "tierMax", "playersMin", "playersMax", "length", "aiUse", "aiNote"];
+const MODULE_CARD_FIELDS = ["cover", "blurb", "tierMin", "tierMax", "playersMin", "playersMax", "length", "aiUse", "aiNote", "mature"];
 // The author's word on AI-made content: "none" (made without AI) or "some". Left out: not said.
 const MODULE_AI_USES = ["none", "some"];
 /** With aiUse "some": what AI was used for (AI use policy), shown beside the label. */
@@ -235,6 +236,8 @@ function module_clean(array $body, array $members, array $files = []): array {
     if (!in_array($aiUse, MODULE_AI_USES, true)) respond_error(400, "invalid_module", ["message" => "aiUse must be one of " . implode(", ", MODULE_AI_USES) . "."]);
     $module["aiUse"] = $aiUse;
   }
+  // Mature (Badge Licence 5: would be rated 18A / M): kept only when true.
+  if (($body["mature"] ?? null) === true) $module["mature"] = true;
   if (($module["aiUse"] ?? null) === "some" && ($aiNote = module_text($body["aiNote"] ?? null, MODULE_AI_NOTE_MAX)) !== null) $module["aiNote"] = $aiNote;
   // "Made without AI" can't stand beside a picture we know our AI drew (a map, or a map's players' version).
   if (($module["aiUse"] ?? null) === "none") {

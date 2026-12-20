@@ -230,6 +230,16 @@ async function run() {
   assert.ok(!(await browse("&ai=none")).includes(list.id), "browsing shows the published version's details");
   assert.equal((await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { label: "2" } })).status, 201);
   assert.ok((await browse("&ai=none")).includes(list.id), "said in a version: listed under made without AI");
+  // Mature: kept only as true; browsing can hide it.
+  const keep = { aiUse: "none", files: [{ id: book.id }, { id: map.id, kind: "map", gridSize: 70, playerFileId: playerMap.id }], sections: [] };
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { ...keep, mature: "yes" } })).data.list.module.mature, undefined, "only true counts");
+  assert.ok((await browse("&mature=hide")).includes(list.id), "not mature: listed when mature is hidden");
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { ...keep, mature: true } })).data.list.module.mature, true);
+  assert.equal((await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { label: "3" } })).status, 201);
+  assert.ok((await browse()).includes(list.id), "mature modules are listed by default");
+  assert.ok(!(await browse("&mature=hide")).includes(list.id), "hidden when mature is hidden");
+  const cards = (await new Client().req("GET", `/community/lists?type=module`)).data.items;
+  assert.equal(cards.find((l) => l.id === list.id).card.mature, true, "the card says mature");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [] } })).status, 200, "the live module drops its files");
   assert.equal((await link(G, map.id)).status, 200, "a follower's version still has them");
   const ago = new Date(Date.now() - 2 * 86400 * 1000).toISOString();
