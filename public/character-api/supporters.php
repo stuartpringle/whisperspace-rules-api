@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 // Who has paid for anything (a module, a subscription, a tip): some limits are higher for them
-// (campaign seats: campaigns.php). Nothing sells yet, so rows come from the marketplace once it
+// (campaign seats: campaigns.php; module file storage and PDF size: module-files.php). Nothing sells yet, so rows come from the marketplace once it
 // takes payments (or a row added by hand). `until` null: no end.
 
 const USER_SUPPORTERS_TABLE = "user_supporters";

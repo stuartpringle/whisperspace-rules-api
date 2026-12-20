@@ -62,9 +62,27 @@ async function run() {
   assert.deepEqual([again.status, again.data.details.received], [409, 5], "a chunk sent twice says where to carry on");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/files/${pid}?offset=5`, { body: Buffer.alloc(16, 66), contentType: "application/octet-stream" })).status, 400, "not past the file's size");
   assert.equal((await A.req("POST", `/npc-lists/${list.id}/files/${pid}/complete`)).status, 409, "incomplete");
-  // Quota: what's stored counts, unfinished uploads included.
-  sql("UPDATE module_files SET bytes = ? WHERE id = ?", 2 * 1024 * 1024 * 1024 - 100, pid);
-  assert.equal((await A.req("POST", `/npc-lists/${list.id}/files`, { json: { name: "b.pdf", mime: "application/pdf", bytes: 10 * 1024 * 1024 } })).status, 413, "quota");
+  // Quota: what's stored counts, unfinished uploads included. Free accounts: 200 MB, PDFs up to
+  // 100 MB; supporters (anyone who has paid): 2 GB, PDFs up to 300 MB.
+  const MB = 1024 * 1024;
+  const startPdf = (bytes) => A.req("POST", `/npc-lists/${list.id}/files`, { json: { name: "b.pdf", mime: "application/pdf", bytes } });
+  const limits = (await A.req("GET", `/npc-lists/${list.id}/files`)).data;
+  assert.deepEqual([limits.quotaBytes, limits.pdfMaxBytes], [200 * MB, 100 * MB], "free limits");
+  const bigFree = await startPdf(101 * MB);
+  assert.deepEqual([bigFree.status, bigFree.data.error, bigFree.data.details?.maxBytes], [413, "file_too_large", 100 * MB], "free PDFs up to 100 MB");
+  sql("UPDATE module_files SET bytes = ? WHERE id = ?", 200 * MB - 100, pid);
+  const full = await startPdf(10 * MB);
+  assert.deepEqual([full.status, full.data.error, full.data.details?.quotaBytes], [413, "quota_exceeded", 200 * MB], "free quota");
+  sql("INSERT INTO user_supporters (user_id, since, until, source) VALUES (?, ?, NULL, 'test')", author.id, new Date().toISOString());
+  const paid = (await A.req("GET", `/npc-lists/${list.id}/files`)).data;
+  assert.deepEqual([paid.quotaBytes, paid.pdfMaxBytes], [2048 * MB, 300 * MB], "supporter limits");
+  assert.equal((await startPdf(301 * MB)).status, 413, "supporters' PDFs up to 300 MB");
+  const roomy = await startPdf(150 * MB);
+  assert.equal(roomy.status, 201, "a supporter's 150 MB PDF fits");
+  sql("DELETE FROM module_files WHERE id = ?", roomy.data.file.id);
+  sql("UPDATE module_files SET bytes = ? WHERE id = ?", 2048 * MB - 100, pid);
+  assert.equal((await startPdf(10 * MB)).status, 413, "supporter quota");
+  sql("DELETE FROM user_supporters WHERE user_id = ?", author.id);
   sql("UPDATE module_files SET bytes = 20 WHERE id = ?", pid);
   const listed = await A.req("GET", `/npc-lists/${list.id}/files`);
   assert.deepEqual(listed.data.items.map((f) => f.name).sort(), ["Dock Job.pdf", "map-players.png", "map.png"], "ready files only");

@@ -94,7 +94,8 @@ function handle_module_map_jobs_owner(PDO $pdo, array $list, array $user, array 
     $aspect = is_string($body["aspect"] ?? null) && isset(MODULE_MAP_ASPECTS[$body["aspect"]]) ? $body["aspect"] : "landscape";
     $title = module_text($body["title"] ?? null, 120) ?? mb_substr($description, 0, 60);
     // Room for the picture in the owner's storage (a generated map is a few MB).
-    if (module_files_used($pdo, $user["id"]) + 20 * 1024 * 1024 > MODULE_FILES_QUOTA) respond_error(413, "quota_exceeded", ["quotaBytes" => MODULE_FILES_QUOTA]);
+    $quota = module_files_quota($pdo, $user["id"]);
+    if (module_files_used($pdo, $user["id"]) + 20 * 1024 * 1024 > $quota) respond_error(413, "quota_exceeded", ["quotaBytes" => $quota]);
     $job = ai_job_new([
       "list_id" => $list["id"],
       "title" => $title,

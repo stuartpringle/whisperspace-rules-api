@@ -12,7 +12,8 @@ declare(strict_types=1);
 // of the module when the module lists it (module["files"], modules.php checks the ids). Versions
 // freeze that list. Files nothing refers to (the live module, any version) are removed a day later.
 //
-//   GET  /npc-lists/:id/files                          the list's files and your storage use   owner
+//   GET  /npc-lists/:id/files                          the list's files, your storage use and   owner
+//                                                       limits: { items, usedBytes, quotaBytes, pdfMaxBytes }
 //   POST /npc-lists/:id/files      { name, mime, bytes }  start an upload: { file, chunkSize }   owner
 //   PUT  /npc-lists/:id/files/:fid?offset=N  (raw body)  the next chunk: { received }            owner
 //   POST /npc-lists/:id/files/:fid/complete             check it and keep it: { file }           owner
@@ -22,7 +23,11 @@ declare(strict_types=1);
 
 const MODULE_FILES_TABLE = "module_files";
 const MODULE_FILE_CHUNK = 4 * 1024 * 1024;
-const MODULE_FILES_QUOTA = 2 * 1024 * 1024 * 1024;
+/** Storage per account: free, and for supporters (anyone who has paid, user_has_paid in supporters.php). */
+const MODULE_FILES_QUOTA = 200 * 1024 * 1024;
+const MODULE_FILES_QUOTA_SUPPORTER = 2 * 1024 * 1024 * 1024;
+/** A PDF on a free account (supporters: MODULE_FILE_TYPES' max). */
+const MODULE_FILE_PDF_MAX = 100 * 1024 * 1024;
 const MODULE_FILES_PER_LIST = 200;
 /** Unreferenced files and unfinished uploads are kept this long (seconds) before they go. */
 const MODULE_FILE_GRACE = 86400;
@@ -40,6 +45,17 @@ const MODULE_FILE_TYPES = [
   "font/ttf" => ["ext" => "ttf", "max" => 5 * 1024 * 1024, "image" => false, "kind" => "font"],
   "font/otf" => ["ext" => "otf", "max" => 5 * 1024 * 1024, "image" => false, "kind" => "font"],
 ];
+
+/** The account's storage in bytes. Over it (files kept from before), nothing new uploads until files go. */
+function module_files_quota(PDO $pdo, string $userId): int {
+  return user_has_paid($pdo, $userId) ? MODULE_FILES_QUOTA_SUPPORTER : MODULE_FILES_QUOTA;
+}
+
+/** The largest file of a type this account may upload. */
+function module_file_max(PDO $pdo, string $userId, string $mime): int {
+  $max = MODULE_FILE_TYPES[$mime]["max"];
+  return $mime === "application/pdf" && !user_has_paid($pdo, $userId) ? min($max, MODULE_FILE_PDF_MAX) : $max;
+}
 
 function module_files_dir(): string {
   $env = getenv("WS_MODULE_FILES_DIR");
@@ -226,7 +242,8 @@ function handle_module_files_owner(PDO $pdo, array $list, array $user, array $ta
       respond(200, [
         "items" => array_values(array_map("module_file_public", module_list_files($pdo, $list["id"]))),
         "usedBytes" => module_files_used($pdo, $user["id"]),
-        "quotaBytes" => MODULE_FILES_QUOTA,
+        "quotaBytes" => module_files_quota($pdo, $user["id"]),
+        "pdfMaxBytes" => module_file_max($pdo, $user["id"], "application/pdf"),
       ]);
     }
     if ($method !== "POST") respond_error(405, "method_not_allowed");
@@ -237,13 +254,15 @@ function handle_module_files_owner(PDO $pdo, array $list, array $user, array $ta
     $type = MODULE_FILE_TYPES[$mime];
     $bytes = $body["bytes"] ?? null;
     if (!is_int($bytes) || $bytes < 1) respond_error(400, "invalid_file", ["message" => "The file's size is missing."]);
-    if ($bytes > $type["max"]) respond_error(413, "file_too_large", ["maxBytes" => $type["max"]]);
+    $max = module_file_max($pdo, $user["id"], $mime);
+    if ($bytes > $max) respond_error(413, "file_too_large", ["maxBytes" => $max]);
     $name = is_string($body["name"] ?? null) ? trim(mb_substr(basename(str_replace("\\", "/", $body["name"])), 0, 200)) : "";
     $name = preg_replace('/[\x00-\x1f\x7f]/u', "", $name) ?: "file." . $type["ext"];
     $count = $pdo->prepare("SELECT COUNT(*) FROM " . MODULE_FILES_TABLE . " WHERE list_id = :id");
     $count->execute([":id" => $list["id"]]);
     if ((int)$count->fetchColumn() >= MODULE_FILES_PER_LIST) respond_error(409, "too_many_files", ["max" => MODULE_FILES_PER_LIST]);
-    if (module_files_used($pdo, $user["id"]) + $bytes > MODULE_FILES_QUOTA) respond_error(413, "quota_exceeded", ["quotaBytes" => MODULE_FILES_QUOTA]);
+    $quota = module_files_quota($pdo, $user["id"]);
+    if (module_files_used($pdo, $user["id"]) + $bytes > $quota) respond_error(413, "quota_exceeded", ["quotaBytes" => $quota]);
     $id = uuid4();
     $pdo->prepare("INSERT INTO " . MODULE_FILES_TABLE . " (id, list_id, user_id, name, mime, bytes, status, created_at) VALUES (:id, :list, :user, :name, :mime, :bytes, 'uploading', :now)")
       ->execute([":id" => $id, ":list" => $list["id"], ":user" => $user["id"], ":name" => $name, ":mime" => $mime, ":bytes" => $bytes, ":now" => gmdate("c")]);
