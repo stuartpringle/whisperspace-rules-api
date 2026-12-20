@@ -2,6 +2,7 @@
   "name": "whisperspace-rules-api",
   "private": true,
   "version": "0.1.0",
+  "license": "UNLICENSED",
   "rulesVersion": "0.2.0",
   "type": "module",
   "scripts": {
