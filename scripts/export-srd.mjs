@@ -5,10 +5,11 @@
 // published ones (public/rules-api/latest); the export refuses any other version than SRD_RULES_VERSION,
 // so a later rules change can't slip into SRD 1.0.
 //
-// Usage: node scripts/export-srd.mjs <output-dir> [--npcs <records.json>] [--site-entry <file.md>]
+// Usage: node scripts/export-srd.mjs <output-dir> [--npcs <records.json>] [--site-entry <file.md>] [--draft]
 //   --npcs        official NPC records (a JSON array of NpcRecordV1) instead of fetching them
 //                 from the live API (GET /character-api/npcs?scope=official, then each record)
 //   --site-entry  also write the site's Statamic entry (creator_licences/srd-1-0.md) with the same text
+//   --draft       mark that entry as a draft (the page says so) until the SRD is published
 //
 // Writes <output-dir>/whisperspace-srd-<version>.md and its pictures under <output-dir>/images/.
 // The text is scrubbed by the REWRITES below; the export stops if a setting name is left in it,
@@ -200,10 +201,11 @@ async function loadSdk() {
 }
 
 function args(argv) {
-  const out = { dir: null, npcs: null, siteEntry: null };
+  const out = { dir: null, npcs: null, siteEntry: null, draft: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--npcs") out.npcs = argv[++i];
     else if (argv[i] === "--site-entry") out.siteEntry = argv[++i];
+    else if (argv[i] === "--draft") out.draft = true;
     else if (!out.dir) out.dir = argv[i];
   }
   return out;
@@ -212,7 +214,7 @@ function args(argv) {
 async function main() {
   const opts = args(process.argv.slice(2));
   if (!opts.dir) {
-    console.error("Usage: node scripts/export-srd.mjs <output-dir> [--npcs <records.json>] [--site-entry <file.md>]");
+    console.error("Usage: node scripts/export-srd.mjs <output-dir> [--npcs <records.json>] [--site-entry <file.md>] [--draft]");
     process.exit(2);
   }
   const meta = readJson(path.join(LATEST_DIR, "meta.json"));
@@ -298,6 +300,7 @@ async function main() {
       "id: 5c2e9a7d-4b1f-4e8a-9d3c-2f6b8a1e0c47",
       `title: '${title}'`,
       `download: /assets/creators/${fileName}`,
+      ...(opts.draft ? ["draft_notice: true"] : []),
       "---",
       markdown.replace(/^# .*\n\n/, ""),
     ].join("\n");
