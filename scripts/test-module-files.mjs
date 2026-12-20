@@ -159,8 +159,14 @@ async function run() {
   assert.deepEqual([noAi.status, noAi.data.error, noAi.data.details?.files], [400, "ai_content", ["the-dock.png"]], JSON.stringify(noAi.data));
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", files: [{ id: map.id, kind: "map", playerFileId: drawn.file.id }], sections: [] } })).status, 400, "players' version too");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "maybe", sections: [] } })).status, 400, "only none or some");
-  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "some", files: [{ id: drawn.file.id, kind: "map" }], sections: [] } })).data.list.module.aiUse, "some");
-  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", files: [{ id: book.id }], sections: [] } })).data.list.module.aiUse, "none");
+  const some = (await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "some", aiNote: "  Two battle maps are AI-generated.  ", files: [{ id: drawn.file.id, kind: "map" }], sections: [] } })).data.list.module;
+  assert.equal(some.aiUse, "some");
+  assert.equal(some.aiNote, "Two battle maps are AI-generated.", "the note is kept, trimmed");
+  const long = (await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "some", aiNote: "x".repeat(500), files: [{ id: drawn.file.id, kind: "map" }], sections: [] } })).data.list.module;
+  assert.ok(long.aiNote.length <= 200, "the note is capped");
+  const none = (await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { aiUse: "none", aiNote: "stray note", files: [{ id: book.id }], sections: [] } })).data.list.module;
+  assert.equal(none.aiUse, "none");
+  assert.equal(none.aiNote, undefined, "no note without AI content");
   // Map keys: pins on maps, numbered by order, pointing at sections the module has; the tool comes on by itself.
   const keyed = await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [{ id: "s1", title: "Dock", blocks: [] }], files: [
     { id: map.id, kind: "map", pins: [{ id: "p1", x: 0.2, y: 0.3, label: "Crane", sectionId: "s1" }, { id: "p2", x: 2, y: -1, sectionId: "nope" }, { id: "p1", x: 0.5, y: 0.5 }] },
@@ -224,6 +230,16 @@ async function run() {
   assert.ok(!(await browse("&ai=none")).includes(list.id), "browsing shows the published version's details");
   assert.equal((await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { label: "2" } })).status, 201);
   assert.ok((await browse("&ai=none")).includes(list.id), "said in a version: listed under made without AI");
+  // Mature: kept only as true; browsing can hide it.
+  const keep = { aiUse: "none", files: [{ id: book.id }, { id: map.id, kind: "map", gridSize: 70, playerFileId: playerMap.id }], sections: [] };
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { ...keep, mature: "yes" } })).data.list.module.mature, undefined, "only true counts");
+  assert.ok((await browse("&mature=hide")).includes(list.id), "not mature: listed when mature is hidden");
+  assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { ...keep, mature: true } })).data.list.module.mature, true);
+  assert.equal((await A.req("POST", `/npc-lists/${list.id}/versions`, { json: { label: "3" } })).status, 201);
+  assert.ok((await browse()).includes(list.id), "mature modules are listed by default");
+  assert.ok(!(await browse("&mature=hide")).includes(list.id), "hidden when mature is hidden");
+  const cards = (await new Client().req("GET", `/community/lists?type=module`)).data.items;
+  assert.equal(cards.find((l) => l.id === list.id).card.mature, true, "the card says mature");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [] } })).status, 200, "the live module drops its files");
   assert.equal((await link(G, map.id)).status, 200, "a follower's version still has them");
   const ago = new Date(Date.now() - 2 * 86400 * 1000).toISOString();

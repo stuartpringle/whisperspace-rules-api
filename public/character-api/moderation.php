@@ -17,7 +17,7 @@ declare(strict_types=1);
 //   POST /admin/reports/resolve       (admin) { type, id, action: hide|restore|promote|dismiss, note? }
 
 const CONTENT_REPORTS_TABLE = "content_reports";
-const REPORT_REASONS = ["offensive", "spam", "broken", "stolen", "other"];
+const REPORT_REASONS = ["offensive", "spam", "broken", "stolen", "ai", "other"];
 const REPORT_NOTE_MAX = 500;
 const REPORT_ACTIONS = ["hide" => "hidden", "restore" => "restored", "promote" => "promoted", "dismiss" => "dismissed"];
 
