@@ -4,13 +4,14 @@
   "type": "module",
   "description": "Cloudflare Email Worker: mail to reports@whisperspace.com becomes an emailed report in the moderation queue.",
   "scripts": {
-    "deploy": "wrangler deploy",
+    "deploy": "./setup.sh",
     "test": "node test/worker.test.mjs"
   },
   "dependencies": {
     "postal-mime": "^4.2.1"
   },
   "devDependencies": {
+    "cf": "^1.2.0",
     "wrangler": "^4.176.0"
   }
 }

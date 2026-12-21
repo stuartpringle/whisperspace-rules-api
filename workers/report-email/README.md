@@ -7,15 +7,15 @@ key. The email becomes an item in the moderation queue and gets the AI first loo
 Attachments are not sent on; the queue notes how many there were. If rules-api can't take the
 email, the Worker refuses it, so the sender is told.
 
-Setup (once, by Stuart):
+Setup and later changes (cf CLI, signed in with `cf auth login`; Node 22 via `.tool-versions`):
 
     cd /hdd/sites/whisperspace/rules-api/workers/report-email
-    npx wrangler login
     ./setup.sh
 
 `setup.sh` creates `WS_REPORT_EMAIL_KEY` in rules-api's `.env` if it's missing, deploys the
-Worker, gives it the same key as a secret (neither is printed), and lists the dashboard step: a
-routing rule for the custom address `reports` with the action "Send to a Worker".
+Worker (`cf deploy`, configured by `cloudflare.config.ts`) with the same key as its secret from a
+private temporary file (never printed), and adds the Email Routing rule for the custom address
+`reports@whisperspace.com` with the action "Send to a Worker" if it isn't there. It is safe to
+run again. Wrangler stays a dev dependency only because `cf deploy` uses it to bundle.
 
 Test: `npm test` (the handler on a sample MIME message, with fetch stubbed).
-Later changes: `npx wrangler deploy` from this folder.
