@@ -194,6 +194,57 @@ function npc_list_delete(PDO $pdo, array $list): void {
   npc_cleanup_media($pdo, $media);
 }
 
+/**
+ * A private copy of one of your lists or modules to start another from: its name with " (copy)",
+ * the same NPCs and homebrew (the entries themselves, not copies), the module as it is now (not its
+ * versions; unpublished) and copies of the files it uses (counted against your storage). Maps our AI
+ * drew stay marked as AI in the copy. Returns the new list's id.
+ */
+function npc_list_duplicate(PDO $pdo, array $list, array $user): string {
+  // A copy of something a moderator hid would come back unhidden.
+  if (!empty($list["hidden_at"])) respond_error(403, "hidden", ["message" => "A moderator hid this, so it can't be copied."]);
+  rate_limit(30, 3600, "npc-list-duplicate", (string)$user["id"]);
+  $refs = module_file_refs(module_decode($list["module"] ?? null));
+  $files = array_filter(module_list_files($pdo, (string)$list["id"]), fn($row) => isset($refs[$row["id"]]));
+  $bytes = array_sum(array_map(fn($row) => (int)$row["bytes"], $files));
+  $quota = module_files_quota($pdo, (string)$user["id"]);
+  if ($files && module_files_used($pdo, (string)$user["id"]) + $bytes > $quota) {
+    respond_error(413, "quota_exceeded", ["quotaBytes" => $quota, "message" => "Copying its files would go over your storage. Delete some files first."]);
+  }
+  // New ids for the copied files; ids are UUIDs, so replacing them in the module's JSON is exact.
+  $fileIds = [];
+  foreach ($files as $row) $fileIds[$row["id"]] = uuid4();
+  $module = isset($list["module"]) && $list["module"] !== "" ? strtr((string)$list["module"], $fileIds) : null;
+  $card = isset($list["module_card"]) && $list["module_card"] !== "" ? strtr((string)$list["module_card"], $fileIds) : null;
+
+  $id = uuid4();
+  $now = gmdate("c");
+  $suffix = " (copy)";
+  $name = mb_substr((string)$list["name"], 0, NPC_LIST_NAME_MAX - mb_strlen($suffix)) . $suffix;
+  $pdo->prepare("INSERT INTO " . NPC_LISTS_TABLE . " (id, owner_user_id, name, description, visibility, published_at, module, module_card, created_at, updated_at) VALUES (:id, :uid, :name, :description, 'private', NULL, :module, :card, :now, :now2)")
+    ->execute([":id" => $id, ":uid" => $user["id"], ":name" => $name, ":description" => $list["description"] ?? null, ":module" => $module, ":card" => $card, ":now" => $now, ":now2" => $now]);
+  $pdo->prepare("INSERT INTO " . NPC_LIST_ITEMS_TABLE . " (list_id, npc_id, added_at) SELECT :new, npc_id, added_at FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :old")
+    ->execute([":new" => $id, ":old" => $list["id"]]);
+  $pdo->prepare("INSERT INTO " . NPC_LIST_HOMEBREW_TABLE . " (list_id, homebrew_id, added_at) SELECT :new, homebrew_id, added_at FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :old")
+    ->execute([":new" => $id, ":old" => $list["id"]]);
+
+  $insertFile = $pdo->prepare("INSERT INTO " . MODULE_FILES_TABLE . " (id, list_id, user_id, name, mime, bytes, width, height, sha256, status, created_at) VALUES (:id, :list, :uid, :name, :mime, :bytes, :w, :h, :sha, 'ready', :now)");
+  $insertAiJob = $pdo->prepare("INSERT INTO " . MODULE_MAP_JOBS_TABLE . " (id, list_id, title, prompt, squares, file_id, status, attempts, requested_by, not_before, created_at, updated_at, finished_at) SELECT :id, :list, title, prompt, squares, :file, 'done', attempts, requested_by, not_before, created_at, :now, finished_at FROM " . MODULE_MAP_JOBS_TABLE . " WHERE list_id = :old AND file_id = :oldfile AND status = 'done'");
+  foreach ($files as $oldId => $row) {
+    $copy = ["id" => $fileIds[$oldId]] + $row;
+    $from = module_file_stored_path($row);
+    $to = module_file_stored_path($copy);
+    // A hard link shares the bytes on disk (each copy is still its own file to delete); else a copy.
+    if (!@link($from, $to) && !@copy($from, $to)) {
+      npc_list_delete($pdo, npc_list_fetch_owned($pdo, $id, (string)$user["id"]));
+      respond_error(500, "storage_unavailable", ["message" => "Couldn't copy the module's files. Try again."]);
+    }
+    $insertFile->execute([":id" => $copy["id"], ":list" => $id, ":uid" => $user["id"], ":name" => $row["name"], ":mime" => $row["mime"], ":bytes" => $row["bytes"], ":w" => $row["width"], ":h" => $row["height"], ":sha" => $row["sha256"], ":now" => $now]);
+    if (!empty($row["ai"])) $insertAiJob->execute([":id" => uuid4(), ":list" => $id, ":file" => $copy["id"], ":now" => $now, ":old" => $list["id"], ":oldfile" => $oldId]);
+  }
+  return $id;
+}
+
 /** A deleted homebrew entry leaves every list. */
 function npc_lists_forget_homebrew(PDO $pdo, string $homebrewId): void {
   $pdo->prepare("DELETE FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE homebrew_id = :hb")->execute([":hb" => $homebrewId]);
@@ -290,6 +341,11 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
       respond(200, ["ok" => true]);
     }
     respond_error(405, "method_not_allowed");
+  }
+
+  if (count($tail) === 3 && $tail[2] === "duplicate") {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    npc_list_respond($pdo, 201, $user, npc_list_duplicate($pdo, $list, $user));
   }
 
   // Modules (modules.php): the module object and its versions.

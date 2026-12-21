@@ -258,6 +258,31 @@ async function run() {
   assert.ok(!(await browse("&mature=hide")).includes(list.id), "hidden when mature is hidden");
   const cards = (await new Client().req("GET", `/community/lists?type=module`)).data.items;
   assert.equal(cards.find((l) => l.id === list.id).card.mature, true, "the card says mature");
+  // Duplicate: a private copy with the same members, its own copies of the files the module uses
+  // (new ids, the module pointing at them), no versions; only your own, and not a hidden one.
+  const at = new Date().toISOString();
+  sql("INSERT INTO module_map_jobs (id, list_id, title, prompt, squares, file_id, status, attempts, requested_by, not_before, created_at, updated_at, finished_at) VALUES ('job-1', ?, 'Docks', 'docks', 20, ?, 'done', 1, ?, ?, ?, ?, ?)", list.id, map.id, author.id, at, at, at, at);
+  const dup = await A.req("POST", `/npc-lists/${list.id}/duplicate`);
+  assert.equal(dup.status, 201, JSON.stringify(dup.data));
+  const copy = dup.data.list;
+  assert.equal(copy.name, "Dock Job (copy)");
+  assert.equal(copy.visibility, "private");
+  const copyIds = [copy.module.files[0].id, copy.module.files[1].id, copy.module.files[1].playerFileId];
+  assert.ok(copyIds.every((id) => id && ![book.id, map.id, playerMap.id].includes(id)), "new file ids");
+  assert.deepEqual(sql("SELECT id FROM module_files WHERE list_id = ? AND status = 'ready'", copy.id).map((r) => r.id).sort(), [...copyIds].sort());
+  assert.equal(readFileSync(join(filesDir, `${copyIds[1]}.png`)).length, png.length, "the bytes came along");
+  const copyFiles = (await A.req("GET", `/npc-lists/${copy.id}/files`)).data.items;
+  assert.equal(copyFiles.find((f) => f.id === copyIds[1]).ai, true, "a map our AI drew is still marked AI in the copy");
+  assert.equal(copyFiles.find((f) => f.id === copyIds[0]).ai, undefined);
+  sql("DELETE FROM module_map_jobs WHERE id = 'job-1'");
+  assert.equal((await A.req("GET", `/npc-lists/${copy.id}/versions`)).data.items.length, 0, "no versions");
+  assert.equal((await G.req("POST", `/npc-lists/${list.id}/duplicate`)).status, 404, "only your own");
+  sql("UPDATE npc_lists SET hidden_at = ? WHERE id = ?", new Date().toISOString(), list.id);
+  assert.equal((await A.req("POST", `/npc-lists/${list.id}/duplicate`)).data.error, "hidden");
+  sql("UPDATE npc_lists SET hidden_at = NULL WHERE id = ?", list.id);
+  assert.equal((await A.req("DELETE", `/npc-lists/${copy.id}`)).status, 200);
+  assert.ok(existsSync(join(filesDir, `${map.id}.png`)), "deleting the copy leaves the original's files");
+
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [] } })).status, 200, "the live module drops its files");
   assert.equal((await link(G, map.id)).status, 200, "a follower's version still has them");
   const ago = new Date(Date.now() - 2 * 86400 * 1000).toISOString();
