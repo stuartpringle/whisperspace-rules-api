@@ -27,13 +27,19 @@ declare(strict_types=1);
 //                                     without AI, refused while the module has a file our AI drew; "some"),
 //                                     mature? (true: would be rated 18A / M, Badge Licence 5; kept only when true),
 //                                     style? (the print style, sdk moduleStyle.ts: {name, page {size a4|letter,
-//                                     margin mm, columns 1|2, footer?, notice?, badge?}, accent, roles {<role>: {font, size, color,
-//                                     weight, italic?, uppercase?, lineHeight, spaceBefore, spaceAfter,
-//                                     background?}}}; checked by module_clean_style).
+//                                     margin mm, columns 1|2, footer?, notice?, badge?, color?, image? {fileId,
+//                                     fit cover|contain|tile, strength 0-100}, firstPageImage? {fileId, fit},
+//                                     frame? {fileId}, coverPage?, sectionBreak? none|page}, accent, roles {<role>:
+//                                     {font, size, color, weight, italic?, uppercase?, lineHeight, spaceBefore,
+//                                     spaceAfter, background?, border? {style none|line|double|dashed|bar|cut, width pt,
+//                                     color|null (accent), radius pt}, borderImage? {fileId, slice %, width pt}}}};
+//                                     pictures are the module's image/map files or "official:<name>"; checked
+//                                     by module_clean_style).
 //                                     A section is {id, title, blocks, leads?}: blocks in order,
 //                                     {id, type: text|readAloud, text}, {id, type: clue, text, to?},
 //                                     {id, type: member, member: {type: npc|homebrew, id}}, {id, type:
-//                                     file, fileId} (one of the module's files);
+//                                     file, fileId, display? banner|page} (one of the module's files; display: how a
+//                                     picture prints, in the column when absent);
 //                                     leads [{to, if?}] (to: a section id). Sections in the older shape
 //                                     (notes, readAloud, items, clues) are taken and turned into blocks,
 //                                     and every module is served with blocks (module_normalise).
@@ -279,6 +285,8 @@ function module_clean(array $body, array $members, array $files = []): array {
         if (!is_string($fileId) || !isset($moduleFiles[$fileId]) || isset($seenMembers["file:{$fileId}"])) continue;
         $seenMembers["file:{$fileId}"] = true;
         $clean = ["id" => $blockId, "type" => "file", "fileId" => $fileId];
+        // How a picture prints: in the column (the default), a banner across the page, or a page of its own.
+        if (in_array($block["display"] ?? null, ["banner", "page"], true)) $clean["display"] = $block["display"];
       } elseif ($type === "member") {
         $memberType = $block["member"]["type"] ?? null;
         $memberId = $block["member"]["id"] ?? null;
@@ -334,8 +342,12 @@ function module_clean(array $body, array $members, array $files = []): array {
   }
   if (array_key_exists("style", $body) && $body["style"] !== null) {
     $fontFiles = [];
-    foreach ($module["files"] ?? [] as $f) if (($f["kind"] ?? null) === "font") $fontFiles[$f["id"]] = true;
-    $module["style"] = module_clean_style($body["style"], $fontFiles);
+    $imageFiles = [];
+    foreach ($module["files"] ?? [] as $f) {
+      if (($f["kind"] ?? null) === "font") $fontFiles[$f["id"]] = true;
+      if (in_array($f["kind"] ?? null, ["image", "map"], true)) $imageFiles[$f["id"]] = true;
+    }
+    $module["style"] = module_clean_style($body["style"], $fontFiles, $imageFiles);
   }
   if (strlen(json_encode($module, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) > MODULE_JSON_MAX) respond_error(413, "module_too_large");
   return $module;
@@ -429,7 +441,7 @@ const MODULE_TEXT_ROLES = ["body", "heading1", "heading2", "heading3", "readAlou
  * from families it doesn't bundle) or "file:<id>" of one of the module's font files; anything
  * else is dropped. 400 when it isn't a style at all.
  */
-function module_clean_style($raw, array $fontFiles): array {
+function module_clean_style($raw, array $fontFiles, array $imageFiles = []): array {
   if (!is_array($raw) || array_is_list($raw)) respond_error(400, "invalid_module", ["message" => "The style must be an object."]);
   $hex = fn($v) => is_string($v) && preg_match('/^#[0-9a-fA-F]{6}$/', $v) ? strtolower($v) : null;
   $num = function ($v, float $lo, float $hi): ?float {
@@ -444,6 +456,26 @@ function module_clean_style($raw, array $fontFiles): array {
   if (in_array($page["columns"] ?? null, [1, 2], true)) $cleanPage["columns"] = $page["columns"];
   // Page furniture (creator kit): footer line, licence notice, badge; on unless turned off.
   foreach (["footer", "notice", "badge"] as $flag) if (is_bool($page[$flag] ?? null)) $cleanPage[$flag] = $page[$flag];
+  // Page art (sdk moduleStyle.ts): paper colour, a background picture, another for page 1, a frame
+  // over every page, a cover page, sections starting on a new page. A picture is one of the
+  // module's image files or "official:<name>" (art the builder ships with).
+  $picture = fn($v) => is_string($v) && (isset($imageFiles[$v]) || preg_match('/^official:[a-z0-9-]{1,40}$/', $v)) ? $v : null;
+  if (array_key_exists("color", $page)) $cleanPage["color"] = $hex($page["color"]);
+  foreach (["image" => ["cover", "contain", "tile"], "firstPageImage" => ["cover", "contain"]] as $key => $fits) {
+    if (!array_key_exists($key, $page)) continue;
+    $art = $page[$key];
+    $fileId = is_array($art) ? $picture($art["fileId"] ?? null) : null;
+    if ($fileId === null) { $cleanPage[$key] = null; continue; }
+    $clean = ["fileId" => $fileId, "fit" => in_array($art["fit"] ?? null, $fits, true) ? $art["fit"] : "cover"];
+    if ($key === "image") $clean["strength"] = (int)($num($art["strength"] ?? null, 0, 100) ?? 100);
+    $cleanPage[$key] = $clean;
+  }
+  if (array_key_exists("frame", $page)) {
+    $fileId = is_array($page["frame"]) ? $picture($page["frame"]["fileId"] ?? null) : null;
+    $cleanPage["frame"] = $fileId === null ? null : ["fileId" => $fileId];
+  }
+  if (is_bool($page["coverPage"] ?? null)) $cleanPage["coverPage"] = $page["coverPage"];
+  if (in_array($page["sectionBreak"] ?? null, ["none", "page"], true)) $cleanPage["sectionBreak"] = $page["sectionBreak"];
   if ($cleanPage) $style["page"] = $cleanPage;
   if (($accent = $hex($raw["accent"] ?? null)) !== null) $style["accent"] = $accent;
   $roles = [];
@@ -461,6 +493,26 @@ function module_clean_style($raw, array $fontFiles): array {
     foreach (["spaceBefore", "spaceAfter"] as $space) if (($v = $num($r[$space] ?? null, 0, 72)) !== null) $c[$space] = $v;
     if (array_key_exists("background", $r) && $r["background"] === null) $c["background"] = null;
     elseif (($v = $hex($r["background"] ?? null)) !== null) $c["background"] = $v;
+    // A box's edge: a style, width and corner (points), a colour or null for the accent; and
+    // optionally a picture stretched around it (border-image: slice in percent, width in points).
+    if (is_array($r["border"] ?? null)) {
+      $b = $r["border"];
+      $clean = [];
+      if (in_array($b["style"] ?? null, ["none", "line", "double", "dashed", "bar", "cut"], true)) $clean["style"] = $b["style"];
+      if (($v = $num($b["width"] ?? null, 0.25, 6)) !== null) $clean["width"] = $v;
+      if (array_key_exists("color", $b)) $clean["color"] = $hex($b["color"]);
+      if (($v = $num($b["radius"] ?? null, 0, 24)) !== null) $clean["radius"] = $v;
+      if ($clean) $c["border"] = $clean;
+    }
+    if (array_key_exists("borderImage", $r)) {
+      $bi = $r["borderImage"];
+      $fileId = is_array($bi) ? $picture($bi["fileId"] ?? null) : null;
+      $c["borderImage"] = $fileId === null ? null : [
+        "fileId" => $fileId,
+        "slice" => $num($bi["slice"] ?? null, 1, 50) ?? 30,
+        "width" => $num($bi["width"] ?? null, 2, 48) ?? 12,
+      ];
+    }
     if ($c) $roles[$role] = $c;
   }
   if ($roles) $style["roles"] = $roles;
