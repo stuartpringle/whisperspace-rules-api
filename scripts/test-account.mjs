@@ -42,7 +42,9 @@ async function run() {
 
   // Google-only accounts (no password yet) set one without a current password.
   const g = await signup("gina@example.com");
+  assert.equal((await signedIn(g.client)).hasPassword, true);
   sql("UPDATE users SET password_hash = NULL WHERE id = ?", g.id);
+  assert.equal((await signedIn(g.client)).hasPassword, false, "Settings shows Set a password");
   assert.equal((await g.client.req("POST", "/auth/password/change", { json: { newPassword: "GinaPassw0rd!" } })).status, 200);
   assert.equal((await login("gina@example.com", "GinaPassw0rd!")).status, 200);
   assert.match(sentMail().at(-1).Subject, /password was set/);

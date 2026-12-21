@@ -1832,7 +1832,10 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       if (!$user) {
         respond(200, ["user" => null, "csrfToken" => $csrf]);
       }
-      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "emailVerified" => $user["email_verified"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null, "suspension" => user_suspension($user)], "csrfToken" => $csrf]);
+      // hasPassword: Settings asks for the current one (accounts made with Google have none until they set one).
+      $hasPassword = $pdo->prepare("SELECT password_hash FROM users WHERE id = :id");
+      $hasPassword->execute([":id" => $user["id"]]);
+      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "emailVerified" => $user["email_verified"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null, "suspension" => user_suspension($user), "hasPassword" => (string)$hasPassword->fetchColumn() !== ""], "csrfToken" => $csrf]);
       break;
 
     case "csrf":
