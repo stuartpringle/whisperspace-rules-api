@@ -9,6 +9,7 @@ declare(strict_types=1);
 // NPCs; the owner's private ones stay hidden.
 //
 //   PUT    /account/display-name                { displayName }   unique (ignoring case and . _ - ' and spaces)
+//   GET    /account/preferences, PATCH { preferences: { key: value | null } }   (account.php)
 //   GET    /community/lists[?q=&sort=popular|new&limit=&offset=&type=module|list&length=]  public lists with at least one visible NPC
 //          (type: only modules, or only plain lists; length: modules of that length, MODULE_LENGTHS;
 //          browsing gives each module's card, not the module itself)
@@ -213,6 +214,7 @@ function handle_account(PDO $pdo, array $tail): void {
     $body = parse_body();
     respond(200, ["displayName" => display_name_set($pdo, $user, $body["displayName"] ?? null)]);
   }
+  if (count($tail) === 2 && $tail[1] === "preferences") account_preferences_route($pdo);
   respond_error(404, "not_found");
 }
 

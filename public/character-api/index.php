@@ -464,6 +464,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_password_resets_table($pdo);
   ensure_oauth_accounts_table($pdo);
   ensure_users_email_verified($pdo);
+  ensure_users_preferences($pdo);
   ensure_npcs_table($pdo);
   ensure_npc_image_tables($pdo);
   ensure_npc_generate_tables($pdo);
@@ -777,6 +778,12 @@ function ensure_password_resets_kind(PDO $pdo): void {
   if (column_exists($pdo, "password_resets", "kind")) return;
   $type = is_mysql_driver(db_driver()) ? "VARCHAR(16)" : "TEXT";
   $pdo->exec("ALTER TABLE password_resets ADD COLUMN kind {$type} NOT NULL DEFAULT 'reset'");
+}
+
+/** users.preferences: the account's settings for its apps, a JSON object (account.php). */
+function ensure_users_preferences(PDO $pdo): void {
+  if (column_exists($pdo, "users", "preferences")) return;
+  $pdo->exec("ALTER TABLE users ADD COLUMN preferences TEXT NULL");
 }
 
 /** password_resets.detail: what a token is for beyond its kind (the new address of an email change). */
@@ -1833,9 +1840,11 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
         respond(200, ["user" => null, "csrfToken" => $csrf]);
       }
       // hasPassword: Settings asks for the current one (accounts made with Google have none until they set one).
-      $hasPassword = $pdo->prepare("SELECT password_hash FROM users WHERE id = :id");
-      $hasPassword->execute([":id" => $user["id"]]);
-      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "emailVerified" => $user["email_verified"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null, "suspension" => user_suspension($user), "hasPassword" => (string)$hasPassword->fetchColumn() !== ""], "csrfToken" => $csrf]);
+      // preferences: what the account chose in its apps (builder Settings, character groups), on every device.
+      $extra = $pdo->prepare("SELECT password_hash, preferences FROM users WHERE id = :id");
+      $extra->execute([":id" => $user["id"]]);
+      $extra = $extra->fetch(PDO::FETCH_ASSOC) ?: [];
+      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "emailVerified" => $user["email_verified"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null, "suspension" => user_suspension($user), "hasPassword" => (string)($extra["password_hash"] ?? "") !== "", "preferences" => (object)account_preferences_decode($extra["preferences"] ?? null)], "csrfToken" => $csrf]);
       break;
 
     case "csrf":

@@ -3,7 +3,46 @@
 //   POST   /auth/password/change {currentPassword?, newPassword}   currentPassword unless the account has none (Google only)
 //   POST   /auth/email/change    {newEmail, password?}             emails a link to the new address; /auth/email/verify finishes it
 //   DELETE /auth/account         {password?} or {confirmEmail}     deletes the account and everything it made
+//   GET    /account/preferences, PATCH /account/preferences { preferences: { key: value | null } }
+//          settings the account's apps keep for it (a JSON object, 8 KB at most); PATCH sets the keys
+//          given (null removes one) and keeps the rest. /auth/session returns them too.
 // Each needs the browser's own session (not a session link) and CSRF; the old address is told about each change.
+
+/** The most a user's preferences may take, as JSON. */
+const ACCOUNT_PREFERENCES_MAX = 8192;
+
+/** The stored preferences as an object ({} when none or unreadable). */
+function account_preferences_decode($raw): array {
+  if (!is_string($raw) || $raw === "") return [];
+  $value = json_decode($raw, true);
+  return is_array($value) && !array_is_list($value) ? $value : [];
+}
+
+function account_preferences_route(PDO $pdo): void {
+  $method = $_SERVER["REQUEST_METHOD"];
+  $user = require_auth($pdo);
+  $read = function () use ($pdo, $user): array {
+    $stmt = $pdo->prepare("SELECT preferences FROM users WHERE id = :id");
+    $stmt->execute([":id" => $user["id"]]);
+    return account_preferences_decode($stmt->fetchColumn());
+  };
+  if ($method === "GET") respond(200, ["preferences" => (object)$read()]);
+  if ($method !== "PATCH") respond_error(405, "method_not_allowed");
+  require_csrf();
+  rate_limit(300, 3600, "account-preferences", (string)$user["id"]);
+  $changes = parse_body()["preferences"] ?? null;
+  if (!is_array($changes) || ($changes && array_is_list($changes))) respond_error(400, "invalid_preferences", ["message" => "preferences must be an object."]);
+  $prefs = $read();
+  foreach ($changes as $key => $value) {
+    if (!is_string($key) || $key === "" || strlen($key) > 64) respond_error(400, "invalid_preferences", ["message" => "Keys are 1 to 64 characters."]);
+    if ($value === null) unset($prefs[$key]);
+    else $prefs[$key] = $value;
+  }
+  $json = json_encode((object)$prefs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+  if ($json === false || strlen($json) > ACCOUNT_PREFERENCES_MAX) respond_error(413, "preferences_too_large", ["message" => "Preferences are limited to 8 KB."]);
+  $pdo->prepare("UPDATE users SET preferences = :p WHERE id = :id")->execute([":p" => $json, ":id" => $user["id"]]);
+  respond(200, ["preferences" => (object)$prefs]);
+}
 
 /** Emailed tokens that move an account to a new address (password_resets.kind 'email-change', detail = the address). */
 const EMAIL_CHANGE_TTL = 86400;

@@ -49,6 +49,20 @@ async function run() {
   assert.equal((await login("gina@example.com", "GinaPassw0rd!")).status, 200);
   assert.match(sentMail().at(-1).Subject, /password was set/);
 
+  // --- Preferences: an object on the account, merged by PATCH, in the session too.
+  assert.equal((await new Client().req("GET", "/account/preferences")).status, 401);
+  assert.deepEqual((await a.client.req("GET", "/account/preferences")).data, { preferences: {} });
+  assert.deepEqual((await signedIn(a.client)).preferences, {});
+  const set1 = await a.client.req("PATCH", "/account/preferences", { json: { preferences: { "builder.landingPage": "builder", characterGroups: ["Campaign Alpha", "NPCs"] } } });
+  assert.equal(set1.status, 200, JSON.stringify(set1.data));
+  const set2 = await a.client.req("PATCH", "/account/preferences", { json: { preferences: { "builder.visibility": "public", "builder.landingPage": null } } });
+  assert.deepEqual(set2.data.preferences, { characterGroups: ["Campaign Alpha", "NPCs"], "builder.visibility": "public" }, "merged; null removes");
+  assert.deepEqual((await signedIn(a.client)).preferences, set2.data.preferences);
+  assert.equal((await a.client.req("PATCH", "/account/preferences", { json: { preferences: ["x"] } })).data.error, "invalid_preferences");
+  assert.equal((await a.client.req("PATCH", "/account/preferences", { json: { preferences: { big: "x".repeat(9000) } } })).status, 413);
+  const noCsrf = new Client(); noCsrf.cookies = new Map([...a.client.cookies].filter(([k]) => k !== "ws_csrf"));
+  assert.equal((await noCsrf.req("PATCH", "/account/preferences", { json: { preferences: {} } })).status, 403, "CSRF");
+
   // --- Email change
   const b = await signup("ben@example.com");
   await signup("taken@example.com");
