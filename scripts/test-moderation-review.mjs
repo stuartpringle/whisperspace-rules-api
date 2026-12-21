@@ -5,7 +5,9 @@
 // through the inbound key and get the same review; admins ask again; suspended accounts can't
 // share and see why; hideShared takes their shared entries down.
 import assert from "node:assert/strict";
-import { startCharacterApi } from "./lib/character-api-test.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ECOSYSTEM, startCharacterApi } from "./lib/character-api-test.mjs";
 
 const inboundKey = "test-inbound-key";
 const { Client, signup, makeAdmin, workerKey, sql, finish } = startCharacterApi("moderation-review", { WS_REPORT_EMAIL_KEY: inboundKey, MAIL_FROM: "Whisperspace <alerts@example.net>" });
@@ -22,6 +24,12 @@ async function run() {
   await fan.client.req("PUT", "/account/display-name", { json: { displayName: "Ceres Fan" } });
   const item = (await gm.client.req("POST", "/homebrew?visibility=public", { json: blaster })).data.item;
   const other = (await gm.client.req("POST", "/homebrew?visibility=public", { json: charm })).data.item;
+  const kit = (await gm.client.req("POST", "/homebrew", { json: { kind: "item", description: "Private notes.", entry: { name: "Secret Kit" } } })).data.item;
+  const guard = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
+  const npc = (await gm.client.req("POST", "/npcs?visibility=public", { json: { ...guard, id: undefined, name: "Dock Boss" } })).data.record;
+  const module = (await gm.client.req("POST", "/npc-lists", { json: { name: "Ceres Job", visibility: "public" } })).data.list;
+  await gm.client.req("PUT", `/npc-lists/${module.id}/npcs/${npc.id}`);
+  await gm.client.req("PUT", `/npc-lists/${module.id}/homebrew/${item.id}`);
 
   // A report queues one review; reporting again while it waits doesn't queue another.
   assert.equal((await fan.client.req("POST", "/reports", { json: { type: "homebrew", id: item.id, reason: "attack", note: "Slurs in the description." } })).status, 201);
@@ -64,6 +72,30 @@ async function run() {
   const retry = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
   assert.equal((await worker.req("POST", `/report-review-jobs/${retry.id}/fail`, { json: { error: "Rate limited", deferSeconds: 120 } })).data.status, "queued");
 
+  // A reported list or module brings its NPCs and homebrew in full, not just their names.
+  await fan.client.req("POST", "/reports", { json: { type: "list", id: module.id, reason: "attack" } });
+  const listJob = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
+  const listContent = JSON.parse(listJob.subject.content);
+  assert.equal(listContent.npcsInList[0].name, "Dock Boss");
+  assert.ok(JSON.stringify(listContent.npcsInList[0]).length > 200, "the NPC's whole record, not just its name");
+  assert.equal(listContent.homebrewInList[0].name, "Ion Blaster");
+  assert.equal(listContent.homebrewInList[0].data.entry.cost, 2400, "the homebrew entry in full");
+  assert.ok(!listJob.subject.content.includes(gm.id), "no owner ids in attached content");
+  await post(listJob.id, { priority: "low", suggestion: "dismiss", summary: "A list.", guidelines: [] });
+
+  // An emailed report that links an entry gets the entry's content (shared ones only).
+  const linkedReport = { from: "worried@example.org", subject: "About a module", text: `I'm reporting: Ceres Job\nPage: https://builder.whisperspace.com/modules/${module.id}\nReference: list ${module.id}\nAlso https://builder.whisperspace.com/x/${kit.id}\n\nWhat's wrong with it: the boss.` };
+  assert.equal((await new Client({ "X-WS-Inbound-Key": inboundKey }).req("POST", "/inbound/report-email", { json: linkedReport })).status, 201);
+  const linkedJob = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
+  assert.equal(linkedJob.subject.linked.length, 2, "the module once (named twice) and the private kit");
+  assert.deepEqual([linkedJob.subject.linked[0].type, linkedJob.subject.linked[0].name], ["list", "Ceres Job"]);
+  assert.ok(linkedJob.subject.linked[0].content.includes("Dock Boss"), "the linked module's NPCs too");
+  assert.deepEqual(linkedJob.subject.linked[1], { type: "homebrew", shared: false }, "private: no name, no content");
+  assert.ok(!JSON.stringify(linkedJob).includes("Private notes") && !JSON.stringify(linkedJob).includes("Secret Kit"), "nothing private reaches the AI");
+  await post(linkedJob.id, { priority: "low", suggestion: "dismiss", summary: "An email.", guidelines: [] });
+  const linkedEmailId = sql("SELECT subject_id AS id FROM report_review_jobs WHERE id = ?", linkedJob.id)[0].id;
+  assert.equal((await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: linkedEmailId, action: "dismissed" } })).status, 200);
+
   // Emailed reports: the inbound key only; the sender's address reaches admins, never the AI.
   const inbound = (key, json) => new Client(key ? { "X-WS-Inbound-Key": key } : {}).req("POST", "/inbound/report-email", { json });
   const email = { from: "worried@example.org", fromName: "Worried GM", subject: "Module with nudity", text: "The module \"Neon Nights\" has a nude portrait on page 3." };
@@ -95,7 +127,7 @@ async function run() {
   assert.equal((await suspend({ userId: admin.id, days: 7 })).data.error, "admin_account");
   const suspended = await suspend({ userId: gm.id, days: 30, reason: "Slurs in shared gear.", hideShared: true });
   assert.equal(suspended.status, 200, JSON.stringify(suspended.data));
-  assert.equal(suspended.data.hidden, 2, "both shared entries hidden");
+  assert.equal(suspended.data.hidden, 4, "every shared entry hidden (two homebrew, the NPC, the module)");
   assert.ok(suspended.data.user.suspension.until, "an end date");
   const share = await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "item", entry: { name: "New Thing" } } });
   assert.deepEqual([share.status, share.data.error], [403, "account_suspended"]);

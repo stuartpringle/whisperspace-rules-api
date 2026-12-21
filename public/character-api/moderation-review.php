@@ -104,7 +104,8 @@ function report_review_rank(?array $review): int {
 // ---- what the worker reads -----------------------------------------------------------
 
 /** A shared entry's own content: its row without account details, timestamps or ids, JSON columns decoded. */
-function report_review_entry_content(PDO $pdo, string $type, array $row): array {
+/** A database row as the AI reads it: no ids, owners or timestamps; JSON columns decoded. */
+function report_review_clean_row(array $row): array {
   $skip = ["id", "owner_user_id", "created_at", "updated_at", "hidden_at", "published_at", "source_id", "source_npc_id", "card", "search_text"];
   $content = [];
   foreach ($row as $column => $value) {
@@ -115,15 +116,60 @@ function report_review_entry_content(PDO $pdo, string $type, array $row): array 
     }
     $content[$column] = $value;
   }
+  return $content;
+}
+
+/** An entry's content for the AI; a list or module brings its NPCs and homebrew in full. */
+function report_review_entry_content(PDO $pdo, string $type, array $row): array {
+  $content = report_review_clean_row($row);
   if ($type === "list") {
-    $npcs = $pdo->prepare("SELECT n.name FROM " . NPC_LIST_ITEMS_TABLE . " i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = :id");
+    $npcs = $pdo->prepare("SELECT n.* FROM " . NPC_LIST_ITEMS_TABLE . " i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = :id ORDER BY n.name");
     $npcs->execute([":id" => $row["id"]]);
-    $content["npcsInList"] = $npcs->fetchAll(PDO::FETCH_COLUMN) ?: [];
-    $gear = $pdo->prepare("SELECT hb.name FROM " . NPC_LIST_HOMEBREW_TABLE . " lh JOIN homebrew hb ON hb.id = lh.homebrew_id WHERE lh.list_id = :id");
+    $content["npcsInList"] = array_map("report_review_clean_row", $npcs->fetchAll(PDO::FETCH_ASSOC) ?: []);
+    $gear = $pdo->prepare("SELECT hb.* FROM " . NPC_LIST_HOMEBREW_TABLE . " lh JOIN " . HOMEBREW_TABLE . " hb ON hb.id = lh.homebrew_id WHERE lh.list_id = :id ORDER BY hb.name");
     $gear->execute([":id" => $row["id"]]);
-    $content["homebrewInList"] = $gear->fetchAll(PDO::FETCH_COLUMN) ?: [];
+    $content["homebrewInList"] = array_map("report_review_clean_row", $gear->fetchAll(PDO::FETCH_ASSOC) ?: []);
   }
   return $content;
+}
+
+/** A shared entry as the worker sees it, its content cut to $max characters. */
+function report_review_entry_subject(PDO $pdo, string $type, array $row, int $max = REPORT_REVIEW_CONTENT_MAX): array {
+  $json = json_encode(report_review_entry_content($pdo, $type, $row), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: "{}";
+  $truncated = mb_strlen($json) > $max;
+  return [
+    "type" => $type,
+    "name" => $row["name"] ?? null,
+    "visibility" => $row["visibility"] ?? null,
+    "hidden" => !empty($row["hidden_at"]),
+    "content" => $truncated ? mb_substr($json, 0, $max) : $json,
+    "truncated" => $truncated,
+  ];
+}
+
+/**
+ * The entries an emailed report points at (a Whisperspace link or the "Reference:" line the
+ * builder's email fills in): any id in the email that names an NPC, homebrew entry, list or
+ * module. Shared ones come with their content; anything else is only marked as not shared, so
+ * nothing private reaches the AI. At most REPORT_REVIEW_EMAIL_LINKS, sharing the content limit.
+ */
+const REPORT_REVIEW_EMAIL_LINKS = 3;
+function report_review_email_links(PDO $pdo, string $text): array {
+  preg_match_all('/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', $text, $m);
+  $ids = array_slice(array_values(array_unique(array_map("strtolower", $m[0]))), 0, REPORT_REVIEW_EMAIL_LINKS);
+  $found = [];
+  foreach ($ids as $id) {
+    foreach (moderation_targets() as $type => $target) {
+      $row = moderation_fetch_target($pdo, $target, $id);
+      if (!$row) continue;
+      $found[] = [$type, $row];
+      break;
+    }
+  }
+  $max = intdiv(REPORT_REVIEW_CONTENT_MAX, max(1, count($found)));
+  return array_map(fn(array $f) => ($f[1]["visibility"] ?? "") === "public"
+    ? report_review_entry_subject($pdo, $f[0], $f[1], $max)
+    : ["type" => $f[0], "shared" => false], $found);
 }
 
 /** The subject as the worker sees it, or null when it no longer exists. */
@@ -131,22 +177,13 @@ function report_review_subject(PDO $pdo, string $type, string $id): ?array {
   if ($type === "email") {
     $email = report_email_fetch($pdo, $id);
     if (!$email) return null;
-    return ["type" => "email", "subject" => $email["subject"], "text" => $email["body"], "receivedAt" => $email["created_at"]];
+    return ["type" => "email", "subject" => $email["subject"], "text" => $email["body"], "receivedAt" => $email["created_at"],
+      "linked" => report_review_email_links($pdo, ($email["subject"] ?? "") . "\n" . $email["body"])];
   }
   $targets = moderation_targets();
   if (!isset($targets[$type])) return null;
   $row = moderation_fetch_target($pdo, $targets[$type], $id);
-  if (!$row) return null;
-  $json = json_encode(report_review_entry_content($pdo, $type, $row), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: "{}";
-  $truncated = mb_strlen($json) > REPORT_REVIEW_CONTENT_MAX;
-  return [
-    "type" => $type,
-    "name" => $row["name"] ?? null,
-    "visibility" => $row["visibility"] ?? null,
-    "hidden" => !empty($row["hidden_at"]),
-    "content" => $truncated ? mb_substr($json, 0, REPORT_REVIEW_CONTENT_MAX) : $json,
-    "truncated" => $truncated,
-  ];
+  return $row ? report_review_entry_subject($pdo, $type, $row) : null;
 }
 
 /** The open reports on an entry: reason, note and date only. */
