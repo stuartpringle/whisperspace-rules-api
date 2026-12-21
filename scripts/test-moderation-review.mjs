@@ -83,18 +83,35 @@ async function run() {
   assert.ok(!listJob.subject.content.includes(gm.id), "no owner ids in attached content");
   await post(listJob.id, { priority: "low", suggestion: "dismiss", summary: "A list.", guidelines: [] });
 
-  // An emailed report that links an entry gets the entry's content (shared ones only).
-  const linkedReport = { from: "worried@example.org", subject: "About a module", text: `I'm reporting: Ceres Job\nPage: https://builder.whisperspace.com/modules/${module.id}\nReference: list ${module.id}\nAlso https://builder.whisperspace.com/x/${kit.id}\n\nWhat's wrong with it: the boss.` };
-  assert.equal((await new Client({ "X-WS-Inbound-Key": inboundKey }).req("POST", "/inbound/report-email", { json: linkedReport })).status, 201);
-  const linkedJob = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
-  assert.equal(linkedJob.subject.linked.length, 2, "the module once (named twice) and the private kit");
-  assert.deepEqual([linkedJob.subject.linked[0].type, linkedJob.subject.linked[0].name], ["list", "Ceres Job"]);
-  assert.ok(linkedJob.subject.linked[0].content.includes("Dock Boss"), "the linked module's NPCs too");
-  assert.deepEqual(linkedJob.subject.linked[1], { type: "homebrew", shared: false }, "private: no name, no content");
-  assert.ok(!JSON.stringify(linkedJob).includes("Private notes") && !JSON.stringify(linkedJob).includes("Secret Kit"), "nothing private reaches the AI");
-  await post(linkedJob.id, { priority: "low", suggestion: "dismiss", summary: "An email.", guidelines: [] });
-  const linkedEmailId = sql("SELECT subject_id AS id FROM report_review_jobs WHERE id = ?", linkedJob.id)[0].id;
-  assert.equal((await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: linkedEmailId, action: "dismissed" } })).status, 200);
+  // An emailed report that names a shared entry is filed on it: it shows on the entry's card,
+  // joins the entry's review (text only, never the sender) and closes with the entry's reports.
+  const mail = (json) => new Client({ "X-WS-Inbound-Key": inboundKey }).req("POST", "/inbound/report-email", { json });
+  const filedText = `I'm reporting: Ceres Job\nPage: https://builder.whisperspace.com/modules/${module.id}\nReference: list ${module.id}\n\nWhat's wrong with it: the boss.`;
+  assert.equal((await mail({ from: "worried@example.org", subject: "About a module", text: filedText })).status, 201);
+  const filedJob = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
+  assert.deepEqual([filedJob.subject.type, filedJob.subject.name], ["list", "Ceres Job"], "the entry's review, not a separate one");
+  const emailed = filedJob.reports.find((r) => r.reason === "email");
+  assert.ok(emailed && emailed.note.includes("the boss"), "the email's text is one of the entry's reports");
+  assert.ok(!JSON.stringify(filedJob).includes("worried@example.org"), "never the sender");
+  await post(filedJob.id, { priority: "normal", suggestion: "look_closer", summary: "A module.", guidelines: [] });
+  let reports = (await admin.client.req("GET", "/admin/reports")).data;
+  const card = reports.items.find((e) => e.id === module.id);
+  assert.deepEqual(card.emails.map((e) => [e.from, e.subject]), [["worried@example.org", "About a module"]], "on the entry's card");
+  assert.ok(!reports.emails.some((e) => e.subject === "About a module"), "not also in the emailed reports list");
+  assert.equal(reports.emailOpenCount, 0);
+  assert.equal((await admin.client.req("POST", "/admin/reports/resolve", { json: { type: "list", id: module.id, action: "dismiss" } })).status, 200);
+  assert.ok(sql("SELECT resolved_at FROM report_emails WHERE subject = ?", "About a module")[0].resolved_at, "closed with the entry's reports");
+  // An email that names only a private entry stays its own item; the AI is told it isn't shared, nothing more.
+  assert.equal((await mail({ from: "worried@example.org", subject: "A kit", text: `This is bad: https://builder.whisperspace.com/x/${kit.id}` })).status, 201);
+  const lone = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
+  assert.equal(lone.subject.type, "email");
+  assert.deepEqual(lone.subject.linked, [{ type: "homebrew", shared: false }], "private: no name, no content");
+  assert.ok(!JSON.stringify(lone).includes("Private notes") && !JSON.stringify(lone).includes("Secret Kit"), "nothing private reaches the AI");
+  await post(lone.id, { priority: "low", suggestion: "dismiss", summary: "An email.", guidelines: [] });
+  reports = (await admin.client.req("GET", "/admin/reports")).data;
+  const loneEmail = reports.emails.find((e) => e.subject === "A kit");
+  assert.ok(loneEmail, "in the emailed reports list");
+  assert.equal((await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: loneEmail.id, action: "dismissed" } })).status, 200);
 
   // Emailed reports: the inbound key only; the sender's address reaches admins, never the AI.
   const inbound = (key, json) => new Client(key ? { "X-WS-Inbound-Key": key } : {}).req("POST", "/inbound/report-email", { json });

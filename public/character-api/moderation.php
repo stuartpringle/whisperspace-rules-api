@@ -167,9 +167,16 @@ function moderation_queue(PDO $pdo): array {
   $where = $status === "open" ? "resolved_at IS NULL" : "resolved_at IS NOT NULL";
   $limit = max(1, min(100, (int)($_GET["limit"] ?? 50)));
   $offset = max(0, (int)($_GET["offset"] ?? 0));
-  // The entries with the newest activity first, then all their reports.
-  $order = $status === "open" ? "MAX(created_at)" : "MAX(resolved_at)";
-  $stmt = $pdo->query("SELECT target_type, target_id FROM content_reports WHERE {$where} GROUP BY target_type, target_id ORDER BY {$order} DESC LIMIT {$limit} OFFSET {$offset}");
+  // The entries with the newest activity first (reports and the emails filed on them), then all
+  // their reports.
+  $at = $status === "open" ? "created_at" : "resolved_at";
+  $stmt = $pdo->query(<<<SQL
+SELECT target_type, target_id FROM (
+  SELECT target_type, target_id, {$at} AS at FROM content_reports WHERE {$where}
+  UNION ALL
+  SELECT target_type, target_id, {$at} AS at FROM report_emails WHERE {$where} AND target_id IS NOT NULL
+) activity GROUP BY target_type, target_id ORDER BY MAX(at) DESC LIMIT {$limit} OFFSET {$offset}
+SQL);
   $keys = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 
   $targets = moderation_targets();
@@ -201,6 +208,7 @@ function moderation_queue(PDO $pdo): array {
       "resolvedAt" => $r["resolved_at"],
       "resolution" => $r["resolution"],
     ], $e["reports"]),
+    "emails" => array_map("report_email_public", report_emails_for_entry($pdo, $e["key"]["target_type"], $e["key"]["target_id"], $status)),
   ], $entries);
   // Open entries: critical and high first (within this page), then the newest activity.
   if ($status === "open") {
@@ -235,6 +243,7 @@ function moderation_resolve(PDO $pdo, array $admin, bool $hasValidApiKey): void 
 
   $pdo->prepare("UPDATE content_reports SET resolved_at = :now, resolution = :resolution, resolved_by_user_id = :admin WHERE target_type = :type AND target_id = :id AND resolved_at IS NULL")
     ->execute([":now" => $now, ":resolution" => REPORT_ACTIONS[$action], ":admin" => $admin["id"] ?? null, ":type" => $type, ":id" => $id]);
+  report_emails_resolve_for_entry($pdo, $type, $id, $action === "dismiss" ? "dismissed" : "handled", $admin["id"] ?? null);
   $after = moderation_fetch_target($pdo, $target, $id);
   respond(200, ["type" => $type, "id" => $id, "target" => moderation_target_summary($type, $after, $after ? user_display_names($pdo, [$after["owner_user_id"] ?? null]) : [])]);
 }
@@ -251,10 +260,16 @@ function handle_admin_reports(PDO $pdo, array $tail, bool $hasValidApiKey): void
   $method = $_SERVER["REQUEST_METHOD"];
   if (count($tail) === 2) {
     if ($method !== "GET") respond_error(405, "method_not_allowed");
-    $open = $pdo->query("SELECT COUNT(*) FROM (SELECT 1 FROM content_reports WHERE resolved_at IS NULL GROUP BY target_type, target_id) open_entries");
+    $open = $pdo->query(<<<'SQL'
+SELECT COUNT(*) FROM (
+  SELECT target_type, target_id FROM content_reports WHERE resolved_at IS NULL
+  UNION
+  SELECT target_type, target_id FROM report_emails WHERE resolved_at IS NULL AND target_id IS NOT NULL
+) open_entries
+SQL);
     $openCount = (int)$open->fetchColumn();
     $status = ($_GET["status"] ?? "open") === "closed" ? "closed" : "open";
-    $emailsOpen = (int)$pdo->query("SELECT COUNT(*) FROM report_emails WHERE resolved_at IS NULL")->fetchColumn();
+    $emailsOpen = (int)$pdo->query("SELECT COUNT(*) FROM report_emails WHERE resolved_at IS NULL AND target_id IS NULL")->fetchColumn();
     respond(200, ["items" => moderation_queue($pdo), "openCount" => $openCount, "emails" => report_email_queue($pdo, $status, 50), "emailOpenCount" => $emailsOpen]);
   }
   if (count($tail) === 3 && in_array($tail[2], ["resolve", "review", "email-resolve"], true)) {

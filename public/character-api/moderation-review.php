@@ -147,14 +147,8 @@ function report_review_entry_subject(PDO $pdo, string $type, array $row, int $ma
   ];
 }
 
-/**
- * The entries an emailed report points at (a Whisperspace link or the "Reference:" line the
- * builder's email fills in): any id in the email that names an NPC, homebrew entry, list or
- * module. Shared ones come with their content; anything else is only marked as not shared, so
- * nothing private reaches the AI. At most REPORT_REVIEW_EMAIL_LINKS, sharing the content limit.
- */
-const REPORT_REVIEW_EMAIL_LINKS = 3;
-function report_review_email_links(PDO $pdo, string $text): array {
+/** [type, row] for each NPC, homebrew entry, list or module an email names by id (links, Reference lines). */
+function report_email_named_entries(PDO $pdo, string $text): array {
   preg_match_all('/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', $text, $m);
   $ids = array_slice(array_values(array_unique(array_map("strtolower", $m[0]))), 0, REPORT_REVIEW_EMAIL_LINKS);
   $found = [];
@@ -166,6 +160,19 @@ function report_review_email_links(PDO $pdo, string $text): array {
       break;
     }
   }
+  return $found;
+}
+
+/**
+ * The entries an emailed report points at (a Whisperspace link or the "Reference:" line the
+ * builder's email fills in): any id in the email that names an NPC, homebrew entry, list or
+ * module. Shared ones come with their content; anything else is only marked as not shared, so
+ * nothing private reaches the AI. At most REPORT_REVIEW_EMAIL_LINKS, sharing the content limit.
+ */
+const REPORT_REVIEW_EMAIL_LINKS = 3;
+const REPORT_REVIEW_EMAIL_NOTE_MAX = 5000;
+function report_review_email_links(PDO $pdo, string $text): array {
+  $found = report_email_named_entries($pdo, $text);
   $max = intdiv(REPORT_REVIEW_CONTENT_MAX, max(1, count($found)));
   return array_map(fn(array $f) => ($f[1]["visibility"] ?? "") === "public"
     ? report_review_entry_subject($pdo, $f[0], $f[1], $max)
@@ -191,7 +198,12 @@ function report_review_reports(PDO $pdo, string $type, string $id): array {
   if ($type === "email") return [];
   $stmt = $pdo->prepare("SELECT reason, note, created_at FROM content_reports WHERE target_type = :type AND target_id = :id AND resolved_at IS NULL ORDER BY created_at ASC");
   $stmt->execute([":type" => $type, ":id" => $id]);
-  return array_map(fn(array $r) => ["reason" => $r["reason"], "note" => $r["note"], "createdAt" => $r["created_at"]], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+  $reports = array_map(fn(array $r) => ["reason" => $r["reason"], "note" => $r["note"], "createdAt" => $r["created_at"]], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+  // Emailed reports about this entry: their subject and text, never the sender.
+  foreach (report_emails_for_entry($pdo, $type, $id, "open") as $email) {
+    $reports[] = ["reason" => "email", "note" => mb_substr(trim(($email["subject"] ? $email["subject"] . "\n\n" : "") . $email["body"]), 0, REPORT_REVIEW_EMAIL_NOTE_MAX), "createdAt" => $email["created_at"]];
+  }
+  return $reports;
 }
 
 // ---- the worker's answer -------------------------------------------------------------

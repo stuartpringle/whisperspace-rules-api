@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 // Reports by email: mail to reports@whisperspace.com goes through Cloudflare Email Routing to a
-// small Worker (rules-api/workers/report-email), which posts it here. Each email becomes an item
-// in the moderation queue, gets the same AI first look as a report (moderation-review.php), and
-// is closed by an admin as handled or dismissed.
+// small Worker (rules-api/workers/report-email), which posts it here. An email that names a shared
+// entry (a link or the builder's Reference line) is filed on that entry: it shows on the entry's
+// queue card, joins the entry's AI review, and closes when the entry's reports are resolved.
+// Any other email is its own item in the queue with its own AI look, closed as handled or
+// dismissed.
 //
 //   POST /inbound/report-email   Worker only (X-WS-Inbound-Key = WS_REPORT_EMAIL_KEY)
 //                                { from, fromName?, subject?, text }
@@ -39,6 +41,54 @@ CREATE TABLE IF NOT EXISTS report_emails (
 SQL
   );
   create_index_if_missing($pdo, REPORT_EMAILS_TABLE, "idx_report_emails_open", "resolved_at");
+  if (!column_exists($pdo, REPORT_EMAILS_TABLE, "target_id")) {
+    $pdo->exec("ALTER TABLE report_emails ADD COLUMN target_type {$short} NULL");
+    $pdo->exec("ALTER TABLE report_emails ADD COLUMN target_id {$key} NULL");
+    // Once, when the columns arrive: file the open emails that already name a shared entry.
+    foreach ($pdo->query("SELECT id, subject, body FROM report_emails WHERE resolved_at IS NULL")->fetchAll(PDO::FETCH_ASSOC) ?: [] as $email) {
+      report_email_link_entry($pdo, $email["id"], ($email["subject"] ?? "") . "\n" . $email["body"]);
+    }
+  }
+}
+
+/** Files an email on the first shared entry it names; returns [type, id] or null. */
+function report_email_link_entry(PDO $pdo, string $emailId, string $text): ?array {
+  foreach (report_email_named_entries($pdo, $text) as [$type, $row]) {
+    if (($row["visibility"] ?? "") !== "public") continue;
+    $pdo->prepare("UPDATE report_emails SET target_type = :type, target_id = :target WHERE id = :id")
+      ->execute([":type" => $type, ":target" => $row["id"], ":id" => $emailId]);
+    return [$type, $row["id"]];
+  }
+  return null;
+}
+
+/** The emails filed on an entry ("open" or "closed"), oldest first. */
+function report_emails_for_entry(PDO $pdo, string $type, string $id, string $status): array {
+  $where = $status === "open" ? "resolved_at IS NULL" : "resolved_at IS NOT NULL";
+  $stmt = $pdo->prepare("SELECT * FROM report_emails WHERE target_type = :type AND target_id = :id AND {$where} ORDER BY created_at ASC");
+  $stmt->execute([":type" => $type, ":id" => $id]);
+  return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+}
+
+/** An email as admins see it (sender included); review only for emails that are their own item. */
+function report_email_public(array $r, ?array $review = null): array {
+  return [
+    "id" => $r["id"],
+    "from" => $r["from_address"],
+    "fromName" => $r["from_name"],
+    "subject" => $r["subject"],
+    "text" => $r["body"],
+    "createdAt" => $r["created_at"],
+    "resolvedAt" => $r["resolved_at"],
+    "resolution" => $r["resolution"],
+    "review" => $review,
+  ];
+}
+
+/** Closes the open emails filed on an entry along with its reports. */
+function report_emails_resolve_for_entry(PDO $pdo, string $type, string $id, string $resolution, ?string $adminId): void {
+  $pdo->prepare("UPDATE report_emails SET resolved_at = :now, resolution = :resolution, resolved_by_user_id = :admin WHERE target_type = :type AND target_id = :id AND resolved_at IS NULL")
+    ->execute([":now" => gmdate("c"), ":resolution" => $resolution, ":admin" => $adminId, ":type" => $type, ":id" => $id]);
 }
 
 function report_email_fetch(PDO $pdo, string $id): ?array {
@@ -91,8 +141,12 @@ SQL
   ]);
   $today = $pdo->prepare("SELECT COUNT(*) FROM report_emails WHERE created_at >= :since");
   $today->execute([":since" => gmdate("c", time() - 86400)]);
+  $entry = report_email_link_entry($pdo, $id, $subject . "\n" . $text);
   // Our own mail (an alert sent to this address) is kept but never reviewed, so it can't loop.
-  if (!report_email_from_us($from) && (int)$today->fetchColumn() <= REPORT_EMAIL_REVIEWS_PER_DAY) report_review_enqueue($pdo, "email", $id);
+  // An email filed on an entry joins that entry's review; any other gets its own.
+  if (!report_email_from_us($from) && (int)$today->fetchColumn() <= REPORT_EMAIL_REVIEWS_PER_DAY) {
+    $entry ? report_review_enqueue($pdo, $entry[0], $entry[1]) : report_review_enqueue($pdo, "email", $id);
+  }
   respond(201, ["ok" => true, "id" => $id]);
 }
 
@@ -100,19 +154,10 @@ SQL
 function report_email_queue(PDO $pdo, string $status, int $limit): array {
   $where = $status === "open" ? "resolved_at IS NULL" : "resolved_at IS NOT NULL";
   $order = $status === "open" ? "created_at" : "resolved_at";
-  $rows = $pdo->query("SELECT * FROM report_emails WHERE {$where} ORDER BY {$order} DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  // Emails filed on an entry show on that entry's card instead.
+  $rows = $pdo->query("SELECT * FROM report_emails WHERE {$where} AND target_id IS NULL ORDER BY {$order} DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC) ?: [];
   $reviews = report_reviews_for($pdo, array_map(fn(array $r) => ["email", $r["id"]], $rows));
-  return array_map(fn(array $r) => [
-    "id" => $r["id"],
-    "from" => $r["from_address"],
-    "fromName" => $r["from_name"],
-    "subject" => $r["subject"],
-    "text" => $r["body"],
-    "createdAt" => $r["created_at"],
-    "resolvedAt" => $r["resolved_at"],
-    "resolution" => $r["resolution"],
-    "review" => $reviews["email:" . $r["id"]] ?? null,
-  ], $rows);
+  return array_map(fn(array $r) => report_email_public($r, $reviews["email:" . $r["id"]] ?? null), $rows);
 }
 
 function report_email_resolve(PDO $pdo, array $admin): void {
