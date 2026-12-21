@@ -131,6 +131,8 @@ VALUES (:id, :type, :target, :uid, :reason, :note, :now)
 SQL
   )->execute([":id" => uuid4(), ":type" => $type, ":target" => $row["id"], ":uid" => $user["id"], ":reason" => $reason, ":note" => $note, ":now" => gmdate("c")]);
   report_review_enqueue($pdo, $type, $row["id"]);
+  // A thank-you to a confirmed address (an unconfirmed one may not be theirs; the page thanks them anyway).
+  if (!empty($user["email_verified"]) && !empty($user["email"])) report_ack_send((string)$user["email"], (string)($row["name"] ?? ""));
   respond(201, ["ok" => true]);
 }
 
@@ -150,7 +152,7 @@ function moderation_target_summary(string $type, ?array $row, array $authors): ?
   ];
   if ($type === "homebrew") $summary["kind"] = $row["kind"];
   if ($type === "npc") $summary += ["tier" => (int)$row["tier"], "npcType" => $row["type"]];
-  if ($type === "list") $summary["description"] = $row["description"] ?? null;
+  if ($type === "list") $summary += ["description" => $row["description"] ?? null, "isModule" => !empty($row["module"])];
   return $summary;
 }
 

@@ -1446,6 +1446,9 @@ function send_account_email(string $to, string $subject, string $html, string $t
   if ($reply) $payload["ReplyTo"] = $reply;
   $stream = getenv("POSTMARK_MESSAGE_STREAM");
   if ($stream) $payload["MessageStream"] = $stream;
+  // Tests: written to a file instead of sent (scripts/lib/character-api-test.mjs sets it).
+  $capture = getenv("WS_MAIL_CAPTURE_FILE");
+  if ($capture) return file_put_contents($capture, json_encode($payload) . "\n", FILE_APPEND | LOCK_EX) !== false;
   return send_postmark_email($payload);
 }
 

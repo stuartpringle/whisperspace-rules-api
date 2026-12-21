@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { ECOSYSTEM, startCharacterApi } from "./lib/character-api-test.mjs";
 
 const inboundKey = "test-inbound-key";
-const { Client, signup, makeAdmin, workerKey, sql, finish } = startCharacterApi("moderation-review", { WS_REPORT_EMAIL_KEY: inboundKey, MAIL_FROM: "Whisperspace <alerts@example.net>" });
+const { Client, signup, makeAdmin, workerKey, sql, sentMail, finish } = startCharacterApi("moderation-review", { WS_REPORT_EMAIL_KEY: inboundKey, MAIL_FROM: "Whisperspace <alerts@example.net>" });
 const blaster = { kind: "weapon", entry: { name: "Ion Blaster", damage: 4, cost: 2400 } };
 const charm = { kind: "item", entry: { name: "Lucky Charm" } };
 
@@ -31,10 +31,14 @@ async function run() {
   await gm.client.req("PUT", `/npc-lists/${module.id}/npcs/${npc.id}`);
   await gm.client.req("PUT", `/npc-lists/${module.id}/homebrew/${item.id}`);
 
+  // Thank-you emails: a new report from a confirmed address gets one; an unconfirmed address none.
+  const thanks = () => sentMail().filter((m) => m.Subject === "Thanks for your report");
+  sql("UPDATE users SET email_verified_at = ? WHERE id = ?", new Date().toISOString(), fan.id);
   // A report queues one review; reporting again while it waits doesn't queue another.
   assert.equal((await fan.client.req("POST", "/reports", { json: { type: "homebrew", id: item.id, reason: "attack", note: "Slurs in the description." } })).status, 201);
   assert.equal((await fan.client.req("POST", "/reports", { json: { type: "homebrew", id: item.id, reason: "attack", note: "Slurs in the name too." } })).status, 200);
   assert.equal(sql("SELECT COUNT(*) AS n FROM report_review_jobs WHERE subject_id = ?", item.id)[0].n, 1);
+  assert.deepEqual(thanks().map((m) => [m.To, m.TextBody.includes("“Ion Blaster”")]), [["fan@example.com", true]], "one thank-you (updating the report sends none)");
 
   // Only the worker claims; it sees the content and the reports, not who sent or wrote them.
   assert.equal((await fan.client.req("POST", "/report-review-jobs/claim")).status, 401);
@@ -87,7 +91,9 @@ async function run() {
   // joins the entry's review (text only, never the sender) and closes with the entry's reports.
   const mail = (json) => new Client({ "X-WS-Inbound-Key": inboundKey }).req("POST", "/inbound/report-email", { json });
   const filedText = `I'm reporting: Ceres Job\nPage: https://builder.whisperspace.com/modules/${module.id}\nReference: list ${module.id}\n\nWhat's wrong with it: the boss.`;
-  assert.equal((await mail({ from: "worried@example.org", subject: "About a module", text: filedText })).status, 201);
+  const before = thanks().length;
+  assert.equal((await mail({ from: "worried@example.org", subject: "About a module", text: filedText, autoReplyOk: true })).status, 201);
+  assert.deepEqual(thanks().slice(before).map((m) => [m.To, m.TextBody.includes("“Ceres Job”")]), [["worried@example.org", true]], "the sender is thanked, naming the entry");
   const filedJob = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
   assert.deepEqual([filedJob.subject.type, filedJob.subject.name], ["list", "Ceres Job"], "the entry's review, not a separate one");
   const emailed = filedJob.reports.find((r) => r.reason === "email");
@@ -102,7 +108,8 @@ async function run() {
   assert.equal((await admin.client.req("POST", "/admin/reports/resolve", { json: { type: "list", id: module.id, action: "dismiss" } })).status, 200);
   assert.ok(sql("SELECT resolved_at FROM report_emails WHERE subject = ?", "About a module")[0].resolved_at, "closed with the entry's reports");
   // An email that names only a private entry stays its own item; the AI is told it isn't shared, nothing more.
-  assert.equal((await mail({ from: "worried@example.org", subject: "A kit", text: `This is bad: https://builder.whisperspace.com/x/${kit.id}` })).status, 201);
+  assert.equal((await mail({ from: "worried@example.org", subject: "A kit", text: `This is bad: https://builder.whisperspace.com/x/${kit.id}`, autoReplyOk: true })).status, 201);
+  assert.equal(thanks().length, before + 1, "once a day per address");
   const lone = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
   assert.equal(lone.subject.type, "email");
   assert.deepEqual(lone.subject.linked, [{ type: "homebrew", shared: false }], "private: no name, no content");
@@ -111,7 +118,15 @@ async function run() {
   reports = (await admin.client.req("GET", "/admin/reports")).data;
   const loneEmail = reports.emails.find((e) => e.subject === "A kit");
   assert.ok(loneEmail, "in the emailed reports list");
+  assert.deepEqual(loneEmail.about.map((a) => [a.type, a.id, a.name, a.visibility]), [["homebrew", kit.id, "Secret Kit", "private"]], "admins get a link to what it names");
+  assert.equal(card.target.isModule, false, "a plain list");
   assert.equal((await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: loneEmail.id, action: "dismissed" } })).status, 200);
+  assert.equal((await mail({ from: "spoofed@example.org", subject: "Hi", text: "Unverified sender." })).status, 201);
+  assert.equal(thanks().length, before + 1, "no thank-you unless the Worker says a reply is safe");
+  const extraJob = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
+  await post(extraJob.id, { priority: "low", suggestion: "dismiss", summary: "Hi.", guidelines: [] });
+  const extra = (await admin.client.req("GET", "/admin/reports")).data.emails.find((e) => e.subject === "Hi");
+  await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: extra.id, action: "dismissed" } });
 
   // Emailed reports: the inbound key only; the sender's address reaches admins, never the AI.
   const inbound = (key, json) => new Client(key ? { "X-WS-Inbound-Key": key } : {}).req("POST", "/inbound/report-email", { json });
@@ -131,8 +146,9 @@ async function run() {
   assert.equal((await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: received.data.id, action: "handled" } })).status, 200);
   assert.equal((await admin.client.req("GET", "/admin/reports")).data.emailOpenCount, 0);
   // Our own mail (an alert sent to reports@) is kept but never reviewed, so alerts can't loop.
-  const ours = await inbound(inboundKey, { from: "ALERTS@example.net", subject: "A report needs a look", text: "Critical: see the queue." });
+  const ours = await inbound(inboundKey, { from: "ALERTS@example.net", subject: "A report needs a look", text: "Critical: see the queue.", autoReplyOk: true });
   assert.equal(ours.status, 201);
+  assert.ok(!sentMail().some((m) => m.To.toLowerCase() === "alerts@example.net" && m.Subject === "Thanks for your report"), "never thanks our own mail");
   assert.equal((await worker.req("POST", "/report-review-jobs/claim")).data.job, null, "no review for our own mail");
   assert.equal((await admin.client.req("GET", "/admin/reports")).data.emailOpenCount, 1);
   assert.equal((await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: ours.data.id, action: "dismissed" } })).status, 200);

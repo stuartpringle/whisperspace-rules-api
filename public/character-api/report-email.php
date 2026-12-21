@@ -10,7 +10,12 @@ declare(strict_types=1);
 // dismissed.
 //
 //   POST /inbound/report-email   Worker only (X-WS-Inbound-Key = WS_REPORT_EMAIL_KEY)
-//                                { from, fromName?, subject?, text }
+//                                { from, fromName?, subject?, text, autoReplyOk? }
+//
+// Everyone who reports gets a short thank-you (report_ack_send): signed-in reporters at their
+// confirmed address, emailed reports at the sender when the Worker says a reply is safe
+// (autoReplyOk: the sender's domain authenticated the mail and it isn't automated mail), at most
+// once a day per address, and never to our own sender.
 //   POST /admin/reports/email-resolve   (admin, moderation.php) { id, action: handled|dismissed }
 
 const REPORT_EMAILS_TABLE = "report_emails";
@@ -19,6 +24,20 @@ const REPORT_EMAIL_SUBJECT_MAX = 300;
 const REPORT_EMAIL_ACTIONS = ["handled", "dismissed"];
 // Emails past this many a day still reach the queue, without the AI look (spam can't run up the bill).
 const REPORT_EMAIL_REVIEWS_PER_DAY = 40;
+const REPORT_ACK_GUIDELINES_URL = "https://whisperspace.com/community-guidelines";
+
+/** Thanks someone for a report; $what names the entry ("" when we don't know). True if sent. */
+function report_ack_send(string $to, string $what): bool {
+  $about = $what !== "" ? "“{$what}”" : "what you reported";
+  $lines = [
+    "Thanks for telling us about {$about}. A moderator will look at it against our community guidelines: " . REPORT_ACK_GUIDELINES_URL,
+    "An AI tool reads each report first and writes notes for the moderator; a person makes every decision.",
+    "We never tell creators who reported their work, and we don't usually write back with the outcome. If you have more to add, email reports@whisperspace.com.",
+    "Whisperspace",
+  ];
+  $html = implode("", array_map(fn(string $line) => "<p>" . preg_replace('~(https://\S+)~', '<a href="$1">$1</a>', htmlspecialchars($line, ENT_QUOTES)) . "</p>", $lines));
+  return send_account_email($to, "Thanks for your report", $html, implode("\n\n", $lines));
+}
 
 function ensure_report_email_schema(PDO $pdo): void {
   $mysql = is_mysql_driver(db_driver());
@@ -41,6 +60,7 @@ CREATE TABLE IF NOT EXISTS report_emails (
 SQL
   );
   create_index_if_missing($pdo, REPORT_EMAILS_TABLE, "idx_report_emails_open", "resolved_at");
+  if (!column_exists($pdo, REPORT_EMAILS_TABLE, "ack_sent_at")) $pdo->exec("ALTER TABLE report_emails ADD COLUMN ack_sent_at {$time} NULL");
   if (!column_exists($pdo, REPORT_EMAILS_TABLE, "target_id")) {
     $pdo->exec("ALTER TABLE report_emails ADD COLUMN target_type {$short} NULL");
     $pdo->exec("ALTER TABLE report_emails ADD COLUMN target_id {$key} NULL");
@@ -142,22 +162,42 @@ SQL
   $today = $pdo->prepare("SELECT COUNT(*) FROM report_emails WHERE created_at >= :since");
   $today->execute([":since" => gmdate("c", time() - 86400)]);
   $entry = report_email_link_entry($pdo, $id, $subject . "\n" . $text);
+  $ours = report_email_from_us($from);
   // Our own mail (an alert sent to this address) is kept but never reviewed, so it can't loop.
   // An email filed on an entry joins that entry's review; any other gets its own.
-  if (!report_email_from_us($from) && (int)$today->fetchColumn() <= REPORT_EMAIL_REVIEWS_PER_DAY) {
+  if (!$ours && (int)$today->fetchColumn() <= REPORT_EMAIL_REVIEWS_PER_DAY) {
     $entry ? report_review_enqueue($pdo, $entry[0], $entry[1]) : report_review_enqueue($pdo, "email", $id);
   }
+  if (!$ours && ($body["autoReplyOk"] ?? false) === true) report_email_ack($pdo, $id, $from, $entry);
   respond(201, ["ok" => true, "id" => $id]);
 }
 
 /** The emailed reports for the admin queue (open or closed), newest first, each with its review. */
+/** Thanks the sender of an emailed report, at most once a day per address. */
+function report_email_ack(PDO $pdo, string $id, string $from, ?array $entry): void {
+  $recent = $pdo->prepare("SELECT COUNT(*) FROM report_emails WHERE LOWER(from_address) = LOWER(:from) AND ack_sent_at >= :since");
+  $recent->execute([":from" => $from, ":since" => gmdate("c", time() - 86400)]);
+  if ((int)$recent->fetchColumn() > 0) return;
+  $name = "";
+  if ($entry) $name = (string)(moderation_fetch_target($pdo, moderation_targets()[$entry[0]], $entry[1])["name"] ?? "");
+  if (report_ack_send($from, $name)) {
+    $pdo->prepare("UPDATE report_emails SET ack_sent_at = :now WHERE id = :id")->execute([":now" => gmdate("c"), ":id" => $id]);
+  }
+}
+
+/** What an email names, for the admin's links (private entries included: admins see them). */
+function report_email_about(PDO $pdo, array $r): array {
+  return array_map(fn(array $f) => ["type" => $f[0], "id" => $f[1]["id"]] + moderation_target_summary($f[0], $f[1], []),
+    report_email_named_entries($pdo, ($r["subject"] ?? "") . "\n" . $r["body"]));
+}
+
 function report_email_queue(PDO $pdo, string $status, int $limit): array {
   $where = $status === "open" ? "resolved_at IS NULL" : "resolved_at IS NOT NULL";
   $order = $status === "open" ? "created_at" : "resolved_at";
   // Emails filed on an entry show on that entry's card instead.
   $rows = $pdo->query("SELECT * FROM report_emails WHERE {$where} AND target_id IS NULL ORDER BY {$order} DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC) ?: [];
   $reviews = report_reviews_for($pdo, array_map(fn(array $r) => ["email", $r["id"]], $rows));
-  return array_map(fn(array $r) => report_email_public($r, $reviews["email:" . $r["id"]] ?? null), $rows);
+  return array_map(fn(array $r) => report_email_public($r, $reviews["email:" . $r["id"]] ?? null) + ["about" => report_email_about($pdo, $r)], $rows);
 }
 
 function report_email_resolve(PDO $pdo, array $admin): void {
