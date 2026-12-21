@@ -29,7 +29,11 @@ declare(strict_types=1);
 // (require_can_share); hideShared also hides everything it shares now.
 
 const CONTENT_REPORTS_TABLE = "content_reports";
-const REPORT_REASONS = ["offensive", "spam", "broken", "stolen", "ai", "other"];
+// The community guidelines' sections, named for what the content does (Stuart's wording rule,
+// codex-shared/wording-check.sh). Reports from before 20 Dec 2026 used a reason that is now
+// "other" (moderation_retire_old_reasons).
+const REPORT_REASONS = ["attack", "private_info", "sexual", "illegal", "spam", "broken", "stolen", "ai", "other"];
+const REPORT_RETIRED_REASONS = ["offensive"]; // wording-check: allow (a retired id)
 const REPORT_NOTE_MAX = 500;
 const REPORT_ACTIONS = ["hide" => "hidden", "restore" => "restored", "promote" => "promoted", "dismiss" => "dismissed"];
 const SUSPENSION_MAX_DAYS = 365;
@@ -103,6 +107,7 @@ function moderation_report(PDO $pdo): void {
   if (!$row || ($row["visibility"] ?? "") !== "public") respond_error(404, "not_found");
   if (($row["owner_user_id"] ?? null) === $user["id"]) respond_error(400, "own_content", ["message" => "That's yours."]);
   $reason = $body["reason"] ?? null;
+  if (is_string($reason) && in_array($reason, REPORT_RETIRED_REASONS, true)) $reason = "other"; // builder pages loaded before the change
   if (!is_string($reason) || !in_array($reason, REPORT_REASONS, true)) respond_error(400, "invalid_reason", ["allowed" => REPORT_REASONS]);
   $note = $body["note"] ?? null;
   if ($note !== null && !is_string($note)) respond_error(400, "invalid_note");
@@ -149,7 +154,14 @@ function moderation_target_summary(string $type, ?array $row, array $authors): ?
   return $summary;
 }
 
+/** Reports filed under a retired reason become "other" (their notes keep the details). */
+function moderation_retire_old_reasons(PDO $pdo): void {
+  $marks = implode(", ", array_fill(0, count(REPORT_RETIRED_REASONS), "?"));
+  $pdo->prepare("UPDATE content_reports SET reason = 'other' WHERE reason IN ({$marks})")->execute(REPORT_RETIRED_REASONS);
+}
+
 function moderation_queue(PDO $pdo): array {
+  moderation_retire_old_reasons($pdo);
   $status = $_GET["status"] ?? "open";
   if (!in_array($status, ["open", "closed"], true)) respond_error(400, "invalid_status", ["allowed" => ["open", "closed"]]);
   $where = $status === "open" ? "resolved_at IS NULL" : "resolved_at IS NOT NULL";

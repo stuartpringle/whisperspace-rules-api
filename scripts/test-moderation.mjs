@@ -36,10 +36,11 @@ async function run() {
   assert.equal((await report(gm, { type: "homebrew", id: item.id, reason: "spam" })).data.error, "own_content");
   assert.equal((await report(fan, { type: "homebrew", id: item.id, reason: "broken", note: "Damage 4 for 2400 is far too cheap." })).status, 201);
   assert.equal((await report(fan, { type: "homebrew", id: item.id, reason: "broken", note: "Way too cheap." })).status, 200, "reporting again updates your report");
-  assert.equal((await report(troll, { type: "homebrew", id: item.id, reason: "offensive" })).status, 201);
+  assert.equal((await report(troll, { type: "homebrew", id: item.id, reason: "attack" })).status, 201);
   assert.equal((await report(fan, { type: "npc", id: npc.id, reason: "stolen" })).status, 201);
   assert.equal((await report(fan, { type: "list", id: list.id, reason: "spam" })).status, 201);
   assert.equal((await report(troll, { type: "npc", id: npc.id, reason: "ai", note: "The portrait is AI-made but not labelled." })).status, 201, "breaks the AI policy is a reason");
+  assert.equal((await report(troll, { type: "list", id: list.id, reason: "offensive" })).status, 201, "a retired reason is filed as other"); // wording-check: allow
 
   // The queue: admins only, one entry per reported thing, reporters by display name (never email).
   assert.equal((await fan.client.req("GET", "/admin/reports")).status, 403);
@@ -48,7 +49,8 @@ async function run() {
   assert.equal(queue.data.openCount, 3);
   const entry = queue.data.items.find((e) => e.type === "homebrew");
   assert.deepEqual([entry.target.name, entry.target.author, entry.target.kind, entry.target.hidden], ["Ion Blaster", "Sela Vance", "weapon", false]);
-  assert.deepEqual(entry.reports.map((r) => [r.reason, r.reporter]).sort(), [["broken", "Ceres Fan"], ["offensive", null]]);
+  assert.deepEqual(entry.reports.map((r) => [r.reason, r.reporter]).sort(), [["attack", null], ["broken", "Ceres Fan"]]);
+  assert.deepEqual(queue.data.items.find((e) => e.type === "list").reports.map((r) => r.reason).sort(), ["other", "spam"], "the retired reason was stored as other");
   assert.equal(entry.reports.find((r) => r.reason === "broken").note, "Way too cheap.");
   assert.ok(!JSON.stringify(queue.data).includes("@example.com"), "no emails in the queue");
 

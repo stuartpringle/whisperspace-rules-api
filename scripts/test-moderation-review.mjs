@@ -24,8 +24,8 @@ async function run() {
   const other = (await gm.client.req("POST", "/homebrew?visibility=public", { json: charm })).data.item;
 
   // A report queues one review; reporting again while it waits doesn't queue another.
-  assert.equal((await fan.client.req("POST", "/reports", { json: { type: "homebrew", id: item.id, reason: "offensive", note: "Slurs in the description." } })).status, 201);
-  assert.equal((await fan.client.req("POST", "/reports", { json: { type: "homebrew", id: item.id, reason: "offensive", note: "Slurs in the name too." } })).status, 200);
+  assert.equal((await fan.client.req("POST", "/reports", { json: { type: "homebrew", id: item.id, reason: "attack", note: "Slurs in the description." } })).status, 201);
+  assert.equal((await fan.client.req("POST", "/reports", { json: { type: "homebrew", id: item.id, reason: "attack", note: "Slurs in the name too." } })).status, 200);
   assert.equal(sql("SELECT COUNT(*) AS n FROM report_review_jobs WHERE subject_id = ?", item.id)[0].n, 1);
 
   // Only the worker claims; it sees the content and the reports, not who sent or wrote them.
@@ -36,7 +36,7 @@ async function run() {
   assert.equal(job.subject.type, "homebrew");
   assert.equal(job.subject.name, "Ion Blaster");
   assert.ok(job.subject.content.includes("2400"), "the entry's own content");
-  assert.deepEqual(job.reports.map((r) => [r.reason, r.note]), [["offensive", "Slurs in the name too."]]);
+  assert.deepEqual(job.reports.map((r) => [r.reason, r.note]), [["attack", "Slurs in the name too."]]);
   const seen = JSON.stringify(job);
   for (const leak of ["@example.com", "Ceres Fan", "Sela Vance", gm.id, fan.id]) assert.ok(!seen.includes(leak), `no ${leak} in the job`);
   assert.equal((await worker.req("POST", "/report-review-jobs/claim")).data.job, null, "nothing else waiting");
