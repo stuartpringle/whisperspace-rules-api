@@ -384,6 +384,13 @@ function homebrew_clean_ambush($value, array &$errors): ?array {
 }
 
 /** Media files an entry's row refers to (a handout's image). */
+/** Deletes a homebrew entry: it leaves every list, and its pictures go unless something else uses them. */
+function homebrew_delete_row(PDO $pdo, array $row): void {
+  $pdo->prepare("DELETE FROM homebrew WHERE id = :id")->execute([":id" => $row["id"]]);
+  npc_lists_forget_homebrew($pdo, $row["id"]);
+  npc_cleanup_media($pdo, homebrew_media_files($row));
+}
+
 function homebrew_media_files(array $row): array {
   preg_match_all('#/npc-media/([a-f0-9]{32}\.webp)#', (string)($row["data"] ?? ""), $m);
   return $m[1] ?? [];
@@ -730,9 +737,7 @@ function handle_homebrew(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     require_csrf_unless_api_key($hasValidApiKey);
     if (!content_can_edit($row, $user, $hasValidApiKey)) respond_error(403, "forbidden");
     if ($method === "PUT") homebrew_update($pdo, $row, $user, $hasValidApiKey);
-    $pdo->prepare("DELETE FROM homebrew WHERE id = :id")->execute([":id" => $row["id"]]);
-    npc_lists_forget_homebrew($pdo, $row["id"]);
-    npc_cleanup_media($pdo, homebrew_media_files($row));
+    homebrew_delete_row($pdo, $row);
     respond(200, ["ok" => true]);
   }
 

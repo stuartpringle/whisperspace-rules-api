@@ -351,6 +351,26 @@ function campaign_save_state(PDO $pdo, array $row, array $state, array $fields =
  * writing at once both land). $change gets the state and returns it changed (or responds with an
  * error); returns the saved state.
  */
+/** Deletes a campaign and its memberships (the characters in it stay their owners'). */
+function campaign_delete(PDO $pdo, string $id): void {
+  $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :id")->execute([":id" => $id]);
+  $pdo->prepare("DELETE FROM " . CAMPAIGNS_TABLE . " WHERE id = :id")->execute([":id" => $id]);
+}
+
+/** A player leaves (or is removed): their seat stays, open (the GM may still run them, or someone takes it), with a GM-held character only. */
+function campaign_remove_member(PDO $pdo, array $row, string $target): void {
+  $owner = (string)$row["owner_user_id"];
+  campaign_update($pdo, $row, function (array $state) use ($target, $owner, $pdo) {
+    foreach ($state["seats"] as $i => $seat) {
+      if (($seat["userId"] ?? null) !== $target) continue;
+      unset($state["seats"][$i]["userId"]);
+      if (isset($seat["characterId"]) && !campaign_owns_character($pdo, $seat["characterId"], $owner)) unset($state["seats"][$i]["characterId"], $state["seats"][$i]["pregenId"]);
+    }
+    return $state;
+  });
+  $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND user_id = :u")->execute([":c" => $row["id"], ":u" => $target]);
+}
+
 function campaign_update(PDO $pdo, array $row, callable $change): array {
   for ($attempt = 0; $attempt < 3; $attempt++) {
     $row = campaign_row($pdo, $row["id"]);
@@ -501,8 +521,7 @@ function handle_campaigns(PDO $pdo, array $tail): void {
     }
     if ($method === "DELETE") {
       $requireGm();
-      $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :id")->execute([":id" => $row["id"]]);
-      $pdo->prepare("DELETE FROM " . CAMPAIGNS_TABLE . " WHERE id = :id")->execute([":id" => $row["id"]]);
+      campaign_delete($pdo, (string)$row["id"]);
       respond(200, ["ok" => true]);
     }
     respond_error(405, "method_not_allowed");
@@ -691,16 +710,7 @@ function handle_campaigns(PDO $pdo, array $tail): void {
     if ($method !== "DELETE") respond_error(405, "method_not_allowed");
     $target = (string)$tail[3];
     if (!$gm && $target !== $uid) respond_error(403, "gm_only");
-    // Their seat stays, open (the GM may still run them, or someone takes it), with a GM-held character only.
-    campaign_update($pdo, $row, function (array $state) use ($target, $owner, $pdo) {
-      foreach ($state["seats"] as $i => $seat) {
-        if (($seat["userId"] ?? null) !== $target) continue;
-        unset($state["seats"][$i]["userId"]);
-        if (isset($seat["characterId"]) && !campaign_owns_character($pdo, $seat["characterId"], $owner)) unset($state["seats"][$i]["characterId"], $state["seats"][$i]["pregenId"]);
-      }
-      return $state;
-    });
-    $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND user_id = :u")->execute([":c" => $row["id"], ":u" => $target]);
+    campaign_remove_member($pdo, $row, $target);
     respond(200, ["ok" => true]);
   }
 

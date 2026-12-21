@@ -752,6 +752,7 @@ SQL
 );
     create_index_if_missing($pdo, "password_resets", "idx_password_resets_token", "token_hash");
     ensure_password_resets_kind($pdo);
+    ensure_password_resets_detail($pdo);
     return;
   }
   $pdo->exec(<<<'SQL'
@@ -768,6 +769,7 @@ SQL
 );
   create_index_if_missing($pdo, "password_resets", "idx_password_resets_token", "token_hash");
   ensure_password_resets_kind($pdo);
+  ensure_password_resets_detail($pdo);
 }
 
 /** password_resets also holds email confirmation links: kind 'reset' or 'verify'. */
@@ -775,6 +777,13 @@ function ensure_password_resets_kind(PDO $pdo): void {
   if (column_exists($pdo, "password_resets", "kind")) return;
   $type = is_mysql_driver(db_driver()) ? "VARCHAR(16)" : "TEXT";
   $pdo->exec("ALTER TABLE password_resets ADD COLUMN kind {$type} NOT NULL DEFAULT 'reset'");
+}
+
+/** password_resets.detail: what a token is for beyond its kind (the new address of an email change). */
+function ensure_password_resets_detail(PDO $pdo): void {
+  if (column_exists($pdo, "password_resets", "detail")) return;
+  $type = is_mysql_driver(db_driver()) ? "VARCHAR(320)" : "TEXT";
+  $pdo->exec("ALTER TABLE password_resets ADD COLUMN detail {$type} NULL");
 }
 
 /**
@@ -1500,11 +1509,14 @@ function require_good_password(string $password): void {
   if ($problem) respond_error(400, $problem, ["minLength" => PASSWORD_MIN_LENGTH, "maxLength" => PASSWORD_MAX_LENGTH]);
 }
 
-/** Stores a one-use emailed token: kind 'reset' (password reset) or 'verify' (email confirmation). */
-function create_user_token(PDO $pdo, string $userId, string $token, string $kind, int $ttl): void {
+/**
+ * Stores a one-use emailed token: kind 'reset' (password reset), 'verify' (email confirmation) or
+ * 'email-change' (account.php; detail is the new address).
+ */
+function create_user_token(PDO $pdo, string $userId, string $token, string $kind, int $ttl, ?string $detail = null): void {
   $stmt = $pdo->prepare(<<<'SQL'
-INSERT INTO password_resets (id, user_id, token_hash, kind, created_at, expires_at)
-VALUES (:id, :user_id, :token_hash, :kind, :created_at, :expires_at)
+INSERT INTO password_resets (id, user_id, token_hash, kind, detail, created_at, expires_at)
+VALUES (:id, :user_id, :token_hash, :kind, :detail, :created_at, :expires_at)
 SQL
   );
   $stmt->execute([
@@ -1512,6 +1524,7 @@ SQL
     ":user_id" => $userId,
     ":token_hash" => hash_token($token),
     ":kind" => $kind,
+    ":detail" => $detail,
     ":created_at" => gmdate("c"),
     ":expires_at" => gmdate("c", time() + $ttl),
   ]);
@@ -1891,6 +1904,10 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
           if (!send_password_reset_email($email, $token)) error_log("character-api: password reset email failed");
         });
       }
+      if ($tail[2] === "change") {
+        if ($method !== "POST") respond_error(405, "method_not_allowed");
+        account_change_password($pdo);
+      }
       if ($tail[2] === "reset") {
         if ($method !== "POST") respond_error(405, "method_not_allowed");
         $body = parse_body();
@@ -1928,10 +1945,13 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
         $token = parse_body()["token"] ?? "";
         if (!is_string($token) || $token === "") respond_error(400, "missing_fields");
         $row = consume_user_token($pdo, $token, "verify");
+        // Or the link that moves the account to a new address (account.php), which responds itself.
+        if (!$row && account_confirm_email_change($pdo, $token)) exit;
         if (!$row) respond_error(400, "invalid_token");
         mark_email_verified($pdo, (string)$row["user_id"]);
         respond(200, ["ok" => true]);
       }
+      if (($tail[2] ?? "") === "change") account_change_email($pdo);
       if (($tail[2] ?? "") === "resend") {
         require_csrf();
         $user = require_auth($pdo);
@@ -1941,6 +1961,12 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
         respond(200, ["ok" => true]);
       }
       respond_error(404, "not_found");
+      break;
+
+    case "account":
+      if (isset($tail[2])) respond_error(404, "not_found");
+      if ($method !== "DELETE") respond_error(405, "method_not_allowed");
+      account_delete($pdo);
       break;
 
     case "oauth":
@@ -2470,6 +2496,9 @@ if (count($tail) === 0) {
       "GET /character-api/auth/csrf",
       "POST /character-api/auth/password/request",
       "POST /character-api/auth/password/reset",
+      "POST /character-api/auth/password/change",
+      "POST /character-api/auth/email/change",
+      "DELETE /character-api/auth/account",
       "GET /character-api/auth/oauth/google",
       "POST /character-api/auth/obr-room-capability",
       "GET /character-api/characters",
@@ -2526,6 +2555,7 @@ require_once __DIR__ . "/integrations.php";
 require_once __DIR__ . "/session-link.php";
 require_once __DIR__ . "/supporters.php";
 require_once __DIR__ . "/campaigns.php";
+require_once __DIR__ . "/account.php";
 
 if ($tail[0] === "npc-media") {
   handle_npc_media($tail);

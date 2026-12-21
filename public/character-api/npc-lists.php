@@ -174,6 +174,26 @@ function npc_list_add_homebrew(PDO $pdo, string $listId, string $homebrewId): vo
   npc_list_touch($pdo, $listId);
 }
 
+/**
+ * Deletes a list or module with its versions, memberships, follows, files and map jobs; media its
+ * module and versions referred to (covers, version copies of pictures) goes unless something else uses it.
+ * The NPCs and homebrew in it stay.
+ */
+function npc_list_delete(PDO $pdo, array $list): void {
+  $media = homebrew_media_files(["data" => (string)($list["module"] ?? "")]);
+  $snaps = $pdo->prepare("SELECT snapshot FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE list_id = :id");
+  $snaps->execute([":id" => $list["id"]]);
+  foreach ($snaps->fetchAll(PDO::FETCH_COLUMN) ?: [] as $snapshot) $media = array_merge($media, homebrew_media_files(["data" => (string)$snapshot]));
+  $pdo->prepare("DELETE FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
+  $pdo->prepare("DELETE FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
+  $pdo->prepare("DELETE FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
+  npc_list_forget_follows($pdo, $list["id"]);
+  module_files_sweep($pdo, $list["id"], true);
+  $pdo->prepare("DELETE FROM " . MODULE_MAP_JOBS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
+  $pdo->prepare("DELETE FROM " . NPC_LISTS_TABLE . " WHERE id = :id")->execute([":id" => $list["id"]]);
+  npc_cleanup_media($pdo, $media);
+}
+
 /** A deleted homebrew entry leaves every list. */
 function npc_lists_forget_homebrew(PDO $pdo, string $homebrewId): void {
   $pdo->prepare("DELETE FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE homebrew_id = :hb")->execute([":hb" => $homebrewId]);
@@ -266,19 +286,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }
     if ($method === "DELETE") {
-      // Media its module and versions referred to (covers, version copies of pictures).
-      $media = homebrew_media_files(["data" => (string)($list["module"] ?? "")]);
-      $snaps = $pdo->prepare("SELECT snapshot FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE list_id = :id");
-      $snaps->execute([":id" => $list["id"]]);
-      foreach ($snaps->fetchAll(PDO::FETCH_COLUMN) ?: [] as $snapshot) $media = array_merge($media, homebrew_media_files(["data" => (string)$snapshot]));
-      $pdo->prepare("DELETE FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
-      $pdo->prepare("DELETE FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
-      $pdo->prepare("DELETE FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
-      npc_list_forget_follows($pdo, $list["id"]);
-      module_files_sweep($pdo, $list["id"], true);
-      $pdo->prepare("DELETE FROM " . MODULE_MAP_JOBS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
-      $pdo->prepare("DELETE FROM " . NPC_LISTS_TABLE . " WHERE id = :id")->execute([":id" => $list["id"]]);
-      npc_cleanup_media($pdo, $media);
+      npc_list_delete($pdo, $list);
       respond(200, ["ok" => true]);
     }
     respond_error(405, "method_not_allowed");

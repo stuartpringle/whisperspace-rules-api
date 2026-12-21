@@ -186,6 +186,14 @@ function npc_image_files(array $record): array {
 const NPC_MEDIA_REFERENCES = ["npcs" => "data", "homebrew" => "data", "npc_lists" => "module", "npc_list_versions" => "snapshot"];
 
 /** Delete media files that nothing references any more (copies and versions share files). */
+/** Deletes an NPC: it leaves every list, and its pictures go unless something else uses them. */
+function npc_delete_row(PDO $pdo, array $row): void {
+  $files = npc_image_files(npc_decode($row));
+  $pdo->prepare("DELETE FROM npcs WHERE id = :id")->execute([":id" => $row["id"]]);
+  npc_lists_forget_npc($pdo, $row["id"]);
+  npc_cleanup_media($pdo, $files);
+}
+
 function npc_cleanup_media(PDO $pdo, array $files): void {
   foreach (array_unique($files) as $file) {
     $count = 0;
@@ -647,10 +655,7 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     require_csrf_unless_api_key($hasValidApiKey);
     if (!content_can_edit($row, $user, $hasValidApiKey)) respond_error(403, "forbidden");
     if ($method === "PUT") npc_update($pdo, $row, $user, $hasValidApiKey);
-    $files = npc_image_files(npc_decode($row));
-    $pdo->prepare("DELETE FROM npcs WHERE id = :id")->execute([":id" => $row["id"]]);
-    npc_lists_forget_npc($pdo, $row["id"]);
-    npc_cleanup_media($pdo, $files);
+    npc_delete_row($pdo, $row);
     respond(200, ["ok" => true]);
   }
 
