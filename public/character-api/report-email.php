@@ -60,6 +60,13 @@ function report_email_line($value, int $max): string {
   return mb_substr(trim(preg_replace("/[\\x00-\\x1F\\x7F]+/u", " ", is_string($value) ? $value : "") ?? ""), 0, $max);
 }
 
+/** True for mail Whisperspace sent itself (MAIL_FROM), such as a moderation alert sent to reports@. */
+function report_email_from_us(string $from): bool {
+  $ours = (string)getenv("MAIL_FROM");
+  if (preg_match('/<([^>]+)>/', $ours, $m)) $ours = $m[1];
+  return $ours !== "" && strcasecmp(trim($ours), $from) === 0;
+}
+
 function report_email_receive(PDO $pdo): void {
   if (!has_valid_report_email_key()) respond_error(401, "inbound_key_required");
   if ($_SERVER["REQUEST_METHOD"] !== "POST") respond_error(405, "method_not_allowed");
@@ -84,7 +91,8 @@ SQL
   ]);
   $today = $pdo->prepare("SELECT COUNT(*) FROM report_emails WHERE created_at >= :since");
   $today->execute([":since" => gmdate("c", time() - 86400)]);
-  if ((int)$today->fetchColumn() <= REPORT_EMAIL_REVIEWS_PER_DAY) report_review_enqueue($pdo, "email", $id);
+  // Our own mail (an alert sent to this address) is kept but never reviewed, so it can't loop.
+  if (!report_email_from_us($from) && (int)$today->fetchColumn() <= REPORT_EMAIL_REVIEWS_PER_DAY) report_review_enqueue($pdo, "email", $id);
   respond(201, ["ok" => true, "id" => $id]);
 }
 

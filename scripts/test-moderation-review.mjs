@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { startCharacterApi } from "./lib/character-api-test.mjs";
 
 const inboundKey = "test-inbound-key";
-const { Client, signup, makeAdmin, workerKey, sql, finish } = startCharacterApi("moderation-review", { WS_REPORT_EMAIL_KEY: inboundKey });
+const { Client, signup, makeAdmin, workerKey, sql, finish } = startCharacterApi("moderation-review", { WS_REPORT_EMAIL_KEY: inboundKey, MAIL_FROM: "Whisperspace <alerts@example.net>" });
 const blaster = { kind: "weapon", entry: { name: "Ion Blaster", damage: 4, cost: 2400 } };
 const charm = { kind: "item", entry: { name: "Lucky Charm" } };
 
@@ -81,6 +81,12 @@ async function run() {
   assert.deepEqual([withEmail.emails[0].from, withEmail.emails[0].review.result.priority], ["worried@example.org", "critical"]);
   assert.equal((await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: received.data.id, action: "handled" } })).status, 200);
   assert.equal((await admin.client.req("GET", "/admin/reports")).data.emailOpenCount, 0);
+  // Our own mail (an alert sent to reports@) is kept but never reviewed, so alerts can't loop.
+  const ours = await inbound(inboundKey, { from: "ALERTS@example.net", subject: "A report needs a look", text: "Critical: see the queue." });
+  assert.equal(ours.status, 201);
+  assert.equal((await worker.req("POST", "/report-review-jobs/claim")).data.job, null, "no review for our own mail");
+  assert.equal((await admin.client.req("GET", "/admin/reports")).data.emailOpenCount, 1);
+  assert.equal((await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: ours.data.id, action: "dismissed" } })).status, 200);
 
   // Suspension: admins only; no sharing while it lasts (private work goes on); the session says why.
   const suspend = (json) => admin.client.req("POST", "/admin/users/suspend", { json });
