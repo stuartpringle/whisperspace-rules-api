@@ -395,13 +395,15 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     $remove = npc_list_bulk_ids($body["remove"] ?? null);
     $added = 0;
     $skipped = [];
-    $pdo->beginTransaction();
+    $rows = [];
     foreach ($add as $npcId) {
       $row = npc_fetch_row($pdo, $npcId);
-      if (!$row || !content_can_view($row, $user, false)) {
-        $skipped[] = $npcId;
-        continue;
-      }
+      if (!$row || !content_can_view($row, $user, false)) $skipped[] = $npcId;
+      else $rows[] = $row;
+    }
+    foreach ($rows as $row) list_require_ai_free_addition($pdo, $list, "npc", $row);
+    $pdo->beginTransaction();
+    foreach ($rows as $row) {
       if (npc_list_add($pdo, $list["id"], $row["id"])) $added++;
     }
     $removed = 0;
@@ -422,6 +424,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     if ($method === "PUT") {
       $row = npc_fetch_row($pdo, $npcId);
       if (!$row || !content_can_view($row, $user, false)) respond_error(404, "not_found");
+      list_require_ai_free_addition($pdo, $list, "npc", $row);
       npc_list_add($pdo, $list["id"], $row["id"]);
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }
@@ -465,6 +468,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     if ($method === "PUT") {
       $row = homebrew_fetch_row($pdo, $homebrewId);
       if (!$row || !content_can_view($row, $user, false)) respond_error(404, "not_found");
+      list_require_ai_free_addition($pdo, $list, "homebrew", $row);
       npc_list_add_homebrew($pdo, $list["id"], $row["id"]);
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }

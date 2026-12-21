@@ -240,6 +240,7 @@ function moderation_resolve(PDO $pdo, array $admin, bool $hasValidApiKey): void 
     $pdo->prepare("UPDATE {$table} SET visibility = 'public', hidden_at = NULL WHERE id = :id")->execute([":id" => $id]);
   } elseif ($action === "promote") {
     if (!$target["promote"]) respond_error(400, "not_promotable", ["message" => "Lists can't be official."]);
+    content_require_ai_free_for_official($pdo, $type, $row);
     $pdo->prepare("UPDATE {$table} SET visibility = 'official', hidden_at = NULL WHERE id = :id")->execute([":id" => $id]);
   }
 

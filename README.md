@@ -474,7 +474,9 @@ Endpoints (writes need a session plus `X-CSRF-Token`, or the API key):
 - `POST|DELETE /character-api/npcs/:id/images/portrait|token`: raw image body (PNG/JPEG/WebP/GIF, 7 MB, 16 MP max; 30 uploads/hour/IP). Portraits fit within 800px. Tokens become round tokens: the centre square, max 512px, masked to a circle with transparent corners and a gunmetal ring (`npc_frame_token`); `?frame=0` instead pads an already-finished token to a square. AI-generated tokens are always framed. Everything is re-encoded to WebP and never upscaled.
 - `GET /character-api/npc-media/:file`: serves stored images (`Cache-Control: immutable`).
 
-Responses are `{ "record": NpcRecordV1, "meta": { visibility, owned, editable, sourceNpcId } }`.
+Responses are `{ "record": NpcRecordV1, "meta": { visibility, owned, editable, sourceNpcId, aiMade? } }`.
+
+AI use (`public/character-api/content-ai.php`): a record's `aiUse: "some"` and `aiNote` (max 200) are its author's word that AI was used; homebrew takes the same two fields. `meta.aiMade` `{ statBlock?, pictures? }` is what the API itself knows: table `ai_made` records NPCs drafted by `POST /npcs/generate` (copies keep the mark) and picture files drawn by image jobs (backfilled once from the job tables when the table is created). Summaries carry both. Nothing with AI can be made official (`409 ai_content`, also on moderator promote), and a module whose `aiUse` is `none` can't be saved while its list holds AI content (`400 ai_content`, `details.names`) or have any added (`409 ai_content`).
 
 Images only change through the image routes: `images` sent with a create/update is ignored, so records cannot point at external URLs. Files are content-addressed under `storage/npc-media/` (override with `WS_NPC_MEDIA_DIR`; gitignored, outside `dist/` so rebuilds keep them), shared between copies, and deleted once no NPC references them. Image URLs use `WS_CHARACTER_API_PUBLIC_URL` when set, otherwise the request host.
 

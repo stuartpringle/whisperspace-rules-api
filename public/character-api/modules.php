@@ -815,6 +815,10 @@ function handle_module_owner(PDO $pdo, array $list, array $user, array $tail): v
     $body = parse_body();
     $previous = module_decode($list["module"] ?? null);
     $module = array_key_exists("module", $body) && $body["module"] === null ? null : module_clean($body, module_member_ids($pdo, $list["id"]), module_list_files($pdo, $list["id"]));
+    // "Made without AI" can't stand beside NPCs or homebrew made with AI either (content-ai.php).
+    if (($module["aiUse"] ?? null) === "none" && ($names = list_ai_member_names($pdo, $list["id"]))) {
+      respond_error(400, "ai_content", ["message" => "This module holds things made with AI (" . implode(", ", array_slice($names, 0, 5)) . (count($names) > 5 ? ", …" : "") . "), so it can't say it was made without AI.", "names" => $names]);
+    }
     $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET module = :module, updated_at = :now WHERE id = :id")
       ->execute([":module" => $module === null ? null : json_encode($module, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":now" => gmdate("c"), ":id" => $list["id"]]);
     module_card_refresh($pdo, $list["id"]);

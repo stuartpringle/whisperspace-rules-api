@@ -485,6 +485,8 @@ function handle_npc_image_jobs(PDO $pdo, array $tail): void {
     // npc_process_image ends the request on a bad image; mark the job failed first so it doesn't sit "running".
     npc_image_job_update($pdo, $id, ["status" => "failed", "error" => "The generated image could not be processed.", "finished_at" => gmdate("c")]);
     $updated = npc_apply_image($pdo, $row, $job["kind"], $bytes);
+    $drawn = npc_media_file_from_url(npc_decode($updated)["images"][$job["kind"]] ?? null);
+    if ($drawn !== null) ai_made_mark($pdo, "media", $drawn);
     npc_image_job_update($pdo, $id, ["status" => "done", "error" => null, "finished_at" => gmdate("c")]);
     // A portrait for a new NPC: now its token, drawn from this portrait.
     $next = $job["next_prompt"] ?? null;
