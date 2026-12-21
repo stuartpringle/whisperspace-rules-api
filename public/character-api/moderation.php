@@ -15,11 +15,25 @@ declare(strict_types=1);
 //   POST /reports                     { type: npc|homebrew|list, id, reason, note? }
 //   GET  /admin/reports?status=open|closed&limit=&offset=   (admin) reports grouped by entry
 //   POST /admin/reports/resolve       (admin) { type, id, action: hide|restore|promote|dismiss, note? }
+//   POST /admin/reports/review        (admin) { type: npc|homebrew|list|email, id }: ask the AI again
+//   POST /admin/reports/email-resolve (admin) { id, action: handled|dismissed } (report-email.php)
+//
+// Each new or updated report queues the AI first look (moderation-review.php); the queue shows the
+// newest review of each entry and puts high and critical ones first.
+//
+// Accounts (community guidelines: serious cases are suspended for up to a year, or closed):
+//   GET  /admin/users/suspended       (admin) accounts suspended now
+//   POST /admin/users/suspend         (admin) { userId, days: 1-365 | null (closed, no end date), reason?, hideShared? }
+//   POST /admin/users/unsuspend       (admin) { userId }
+// A suspended account can still sign in, play and export, and can't share anything
+// (require_can_share); hideShared also hides everything it shares now.
 
 const CONTENT_REPORTS_TABLE = "content_reports";
 const REPORT_REASONS = ["offensive", "spam", "broken", "stolen", "ai", "other"];
 const REPORT_NOTE_MAX = 500;
 const REPORT_ACTIONS = ["hide" => "hidden", "restore" => "restored", "promote" => "promoted", "dismiss" => "dismissed"];
+const SUSPENSION_MAX_DAYS = 365;
+const SUSPENSION_REASON_MAX = 500;
 
 /** What can be reported: type => table, and whether it can become official. */
 function moderation_targets(): array {
@@ -36,6 +50,9 @@ function ensure_moderation_schema(PDO $pdo): void {
   $short = $mysql ? "VARCHAR(16)" : "TEXT";
   $time = $mysql ? "VARCHAR(40)" : "TEXT";
   $note = $mysql ? "VARCHAR(" . REPORT_NOTE_MAX . ")" : "TEXT";
+  foreach (["suspended_at" => $time, "suspended_until" => $time, "suspended_reason" => $note] as $column => $type) {
+    if (!column_exists($pdo, "users", $column)) $pdo->exec("ALTER TABLE users ADD COLUMN {$column} {$type} NULL");
+  }
   foreach (moderation_targets() as $target) {
     if (!column_exists($pdo, $target["table"], "hidden_at")) {
       $pdo->exec("ALTER TABLE {$target["table"]} ADD COLUMN hidden_at {$time} NULL");
@@ -100,6 +117,7 @@ function moderation_report(PDO $pdo): void {
   if ($existing !== false) {
     $pdo->prepare("UPDATE content_reports SET reason = :reason, note = :note WHERE id = :id")
       ->execute([":reason" => $reason, ":note" => $note, ":id" => $existing]);
+    report_review_enqueue($pdo, $type, $row["id"]);
     respond(200, ["ok" => true]);
   }
   $pdo->prepare(<<<'SQL'
@@ -107,6 +125,7 @@ INSERT INTO content_reports (id, target_type, target_id, reporter_user_id, reaso
 VALUES (:id, :type, :target, :uid, :reason, :note, :now)
 SQL
   )->execute([":id" => uuid4(), ":type" => $type, ":target" => $row["id"], ":uid" => $user["id"], ":reason" => $reason, ":note" => $note, ":now" => gmdate("c")]);
+  report_review_enqueue($pdo, $type, $row["id"]);
   respond(201, ["ok" => true]);
 }
 
@@ -121,6 +140,7 @@ function moderation_target_summary(string $type, ?array $row, array $authors): ?
     "hidden" => !empty($row["hidden_at"]),
     "hiddenAt" => $row["hidden_at"] ?? null,
     "author" => $authors[$row["owner_user_id"] ?? ""] ?? null,
+    "authorId" => $row["owner_user_id"] ?? null,
     "updatedAt" => $row["updated_at"] ?? null,
   ];
   if ($type === "homebrew") $summary["kind"] = $row["kind"];
@@ -153,11 +173,13 @@ function moderation_queue(PDO $pdo): array {
     foreach ($reportRows as $r) $owners[] = $r["reporter_user_id"];
   }
   $names = user_display_names($pdo, $owners);
+  $reviews = report_reviews_for($pdo, array_map(fn(array $e) => [$e["key"]["target_type"], $e["key"]["target_id"]], $entries));
 
-  return array_map(fn(array $e) => [
+  $items = array_map(fn(array $e) => [
     "type" => $e["key"]["target_type"],
     "id" => $e["key"]["target_id"],
     "target" => moderation_target_summary($e["key"]["target_type"], $e["row"], $names),
+    "review" => $reviews[$e["key"]["target_type"] . ":" . $e["key"]["target_id"]] ?? null,
     "reports" => array_map(fn(array $r) => [
       "id" => $r["id"],
       "reason" => $r["reason"],
@@ -168,6 +190,12 @@ function moderation_queue(PDO $pdo): array {
       "resolution" => $r["resolution"],
     ], $e["reports"]),
   ], $entries);
+  // Open entries: critical and high first (within this page), then the newest activity.
+  if ($status === "open") {
+    $order = array_flip(array_keys($items));
+    uksort($items, fn($a, $b) => [report_review_rank($items[$a]["review"]), $order[$a]] <=> [report_review_rank($items[$b]["review"]), $order[$b]]);
+  }
+  return array_values($items);
 }
 
 function moderation_resolve(PDO $pdo, array $admin, bool $hasValidApiKey): void {
@@ -212,11 +240,109 @@ function handle_admin_reports(PDO $pdo, array $tail, bool $hasValidApiKey): void
   if (count($tail) === 2) {
     if ($method !== "GET") respond_error(405, "method_not_allowed");
     $open = $pdo->query("SELECT COUNT(*) FROM (SELECT 1 FROM content_reports WHERE resolved_at IS NULL GROUP BY target_type, target_id) open_entries");
-    respond(200, ["items" => moderation_queue($pdo), "openCount" => (int)$open->fetchColumn()]);
+    $openCount = (int)$open->fetchColumn();
+    $status = ($_GET["status"] ?? "open") === "closed" ? "closed" : "open";
+    $emailsOpen = (int)$pdo->query("SELECT COUNT(*) FROM report_emails WHERE resolved_at IS NULL")->fetchColumn();
+    respond(200, ["items" => moderation_queue($pdo), "openCount" => $openCount, "emails" => report_email_queue($pdo, $status, 50), "emailOpenCount" => $emailsOpen]);
   }
-  if (count($tail) === 3 && $tail[2] === "resolve") {
+  if (count($tail) === 3 && in_array($tail[2], ["resolve", "review", "email-resolve"], true)) {
     if ($method !== "POST") respond_error(405, "method_not_allowed");
-    moderation_resolve($pdo, $admin, $hasValidApiKey);
+    if ($tail[2] === "resolve") moderation_resolve($pdo, $admin, $hasValidApiKey);
+    require_csrf_unless_api_key($hasValidApiKey);
+    if ($tail[2] === "email-resolve") report_email_resolve($pdo, $admin);
+    moderation_review_again($pdo, $admin);
+  }
+  respond_error(404, "not_found");
+}
+
+/** POST /admin/reports/review: queue a fresh AI look at an entry or an emailed report. */
+function moderation_review_again(PDO $pdo, array $admin): void {
+  $body = parse_body();
+  $type = $body["type"] ?? null;
+  $id = (string)($body["id"] ?? "");
+  if ($type === "email") {
+    if (!report_email_fetch($pdo, $id)) respond_error(404, "not_found");
+  } else {
+    [$type, $target] = moderation_target_type($type);
+    if (!moderation_fetch_target($pdo, $target, $id)) respond_error(404, "not_found");
+  }
+  report_review_enqueue($pdo, $type, $id, $admin["id"] ?? null);
+  $review = report_reviews_for($pdo, [[$type, $id]])["{$type}:{$id}"] ?? null;
+  respond(200, ["review" => $review]);
+}
+
+// ---- suspended accounts ----------------------------------------------------------------
+
+/** The account's suspension now ({ since, until: null when closed with no end date, reason }), or null. */
+function user_suspension(?array $user): ?array {
+  if (!$user || empty($user["suspended_at"])) return null;
+  $until = $user["suspended_until"] ?? null;
+  if ($until && strtotime((string)$until) <= time()) return null;
+  return ["since" => $user["suspended_at"], "until" => $until ?: null, "reason" => $user["suspended_reason"] ?? null];
+}
+
+function suspension_message(array $suspension): string {
+  return $suspension["until"]
+    ? "Your account is suspended until " . gmdate("j F Y", (int)strtotime($suspension["until"])) . ", so you can't share for now."
+    : "Your account can no longer share on Whisperspace.";
+}
+
+function admin_fetch_user(PDO $pdo, string $id): array {
+  $stmt = $pdo->prepare("SELECT id, display_name, is_admin, suspended_at, suspended_until, suspended_reason FROM users WHERE id = :id");
+  $stmt->execute([":id" => $id]);
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  if (!$row) respond_error(404, "user_not_found");
+  return $row;
+}
+
+function admin_user_public(array $row): array {
+  return ["id" => $row["id"], "displayName" => $row["display_name"] ?? null, "suspension" => user_suspension($row)];
+}
+
+function handle_admin_users(PDO $pdo, array $tail, bool $hasValidApiKey): void {
+  require_admin($pdo, $hasValidApiKey);
+  $method = $_SERVER["REQUEST_METHOD"];
+  $action = $tail[2] ?? null;
+  if (count($tail) !== 3) respond_error(404, "not_found");
+
+  if ($action === "suspended") {
+    if ($method !== "GET") respond_error(405, "method_not_allowed");
+    $rows = $pdo->query("SELECT id, display_name, suspended_at, suspended_until, suspended_reason FROM users WHERE suspended_at IS NOT NULL ORDER BY suspended_at DESC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $active = array_values(array_filter($rows, fn(array $r) => user_suspension($r) !== null));
+    respond(200, ["users" => array_map("admin_user_public", $active)]);
+  }
+  if ($method !== "POST") respond_error(405, "method_not_allowed");
+  require_csrf_unless_api_key($hasValidApiKey);
+  $body = parse_body();
+  $user = admin_fetch_user($pdo, (string)($body["userId"] ?? ""));
+
+  if ($action === "suspend") {
+    if (!empty($user["is_admin"])) respond_error(400, "admin_account", ["message" => "Admins can't be suspended."]);
+    $days = $body["days"] ?? null;
+    if ($days !== null && (!is_int($days) || $days < 1 || $days > SUSPENSION_MAX_DAYS)) {
+      respond_error(400, "invalid_days", ["message" => "Suspend for 1 to " . SUSPENSION_MAX_DAYS . " days, or null to close the account to sharing."]);
+    }
+    $reason = is_string($body["reason"] ?? null) ? mb_substr(trim($body["reason"]), 0, SUSPENSION_REASON_MAX) : "";
+    $now = time();
+    $pdo->prepare("UPDATE users SET suspended_at = :since, suspended_until = :until, suspended_reason = :reason WHERE id = :id")->execute([
+      ":since" => gmdate("c", $now),
+      ":until" => $days === null ? null : gmdate("c", $now + $days * 86400),
+      ":reason" => $reason !== "" ? $reason : null,
+      ":id" => $user["id"],
+    ]);
+    $hidden = 0;
+    if (!empty($body["hideShared"])) {
+      foreach (moderation_targets() as $target) {
+        $stmt = $pdo->prepare("UPDATE {$target["table"]} SET visibility = 'private', hidden_at = :now WHERE owner_user_id = :uid AND visibility = 'public'");
+        $stmt->execute([":now" => gmdate("c", $now), ":uid" => $user["id"]]);
+        $hidden += $stmt->rowCount();
+      }
+    }
+    respond(200, ["user" => admin_user_public(admin_fetch_user($pdo, $user["id"])), "hidden" => $hidden]);
+  }
+  if ($action === "unsuspend") {
+    $pdo->prepare("UPDATE users SET suspended_at = NULL, suspended_until = NULL, suspended_reason = NULL WHERE id = :id")->execute([":id" => $user["id"]]);
+    respond(200, ["user" => admin_user_public(admin_fetch_user($pdo, $user["id"]))]);
   }
   respond_error(404, "not_found");
 }

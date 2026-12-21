@@ -1,0 +1,16 @@
+{
+  "name": "whisperspace-report-email",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Email Worker: mail to reports@whisperspace.com becomes an emailed report in the moderation queue.",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "test": "node test/worker.test.mjs"
+  },
+  "dependencies": {
+    "postal-mime": "^4.2.1"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  }
+}

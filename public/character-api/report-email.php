@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+// Reports by email: mail to reports@whisperspace.com goes through Cloudflare Email Routing to a
+// small Worker (rules-api/workers/report-email), which posts it here. Each email becomes an item
+// in the moderation queue, gets the same AI first look as a report (moderation-review.php), and
+// is closed by an admin as handled or dismissed.
+//
+//   POST /inbound/report-email   Worker only (X-WS-Inbound-Key = WS_REPORT_EMAIL_KEY)
+//                                { from, fromName?, subject?, text }
+//   POST /admin/reports/email-resolve   (admin, moderation.php) { id, action: handled|dismissed }
+
+const REPORT_EMAILS_TABLE = "report_emails";
+const REPORT_EMAIL_BODY_MAX = 20000;
+const REPORT_EMAIL_SUBJECT_MAX = 300;
+const REPORT_EMAIL_ACTIONS = ["handled", "dismissed"];
+// Emails past this many a day still reach the queue, without the AI look (spam can't run up the bill).
+const REPORT_EMAIL_REVIEWS_PER_DAY = 40;
+
+function ensure_report_email_schema(PDO $pdo): void {
+  $mysql = is_mysql_driver(db_driver());
+  $key = $mysql ? "VARCHAR(36)" : "TEXT";
+  $short = $mysql ? "VARCHAR(16)" : "TEXT";
+  $time = $mysql ? "VARCHAR(40)" : "TEXT";
+  $line = $mysql ? "VARCHAR(320)" : "TEXT";
+  $pdo->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS report_emails (
+  id {$key} PRIMARY KEY,
+  from_address {$line} NOT NULL,
+  from_name {$line} NULL,
+  subject {$line} NULL,
+  body TEXT NOT NULL,
+  created_at {$time} NOT NULL,
+  resolved_at {$time} NULL,
+  resolution {$short} NULL,
+  resolved_by_user_id {$key} NULL
+)
+SQL
+  );
+  create_index_if_missing($pdo, REPORT_EMAILS_TABLE, "idx_report_emails_open", "resolved_at");
+}
+
+function report_email_fetch(PDO $pdo, string $id): ?array {
+  $stmt = $pdo->prepare("SELECT * FROM report_emails WHERE id = :id");
+  $stmt->execute([":id" => $id]);
+  $row = $stmt->fetch(PDO::FETCH_ASSOC);
+  return $row ?: null;
+}
+
+function has_valid_report_email_key(): bool {
+  $expected = trim((string)(getenv("WS_REPORT_EMAIL_KEY") ?: ""));
+  $headers = function_exists("getallheaders") ? array_change_key_case(getallheaders(), CASE_LOWER) : [];
+  $provided = trim((string)($headers["x-ws-inbound-key"] ?? ($_SERVER["HTTP_X_WS_INBOUND_KEY"] ?? "")));
+  return $expected !== "" && $provided !== "" && hash_equals($expected, $provided);
+}
+
+/** One line of text: control characters out, trimmed, cut to $max. */
+function report_email_line($value, int $max): string {
+  return mb_substr(trim(preg_replace("/[\\x00-\\x1F\\x7F]+/u", " ", is_string($value) ? $value : "") ?? ""), 0, $max);
+}
+
+function report_email_receive(PDO $pdo): void {
+  if (!has_valid_report_email_key()) respond_error(401, "inbound_key_required");
+  if ($_SERVER["REQUEST_METHOD"] !== "POST") respond_error(405, "method_not_allowed");
+  $body = parse_body();
+  $from = report_email_line($body["from"] ?? null, 320);
+  if ($from === "" || !filter_var($from, FILTER_VALIDATE_EMAIL)) respond_error(400, "invalid_from");
+  $text = trim(str_replace("\0", "", is_string($body["text"] ?? null) ? $body["text"] : ""));
+  $subject = report_email_line($body["subject"] ?? null, REPORT_EMAIL_SUBJECT_MAX);
+  if ($text === "" && $subject === "") respond_error(400, "empty_email");
+  $id = uuid4();
+  $pdo->prepare(<<<'SQL'
+INSERT INTO report_emails (id, from_address, from_name, subject, body, created_at)
+VALUES (:id, :from, :name, :subject, :body, :now)
+SQL
+  )->execute([
+    ":id" => $id,
+    ":from" => $from,
+    ":name" => report_email_line($body["fromName"] ?? null, 320) ?: null,
+    ":subject" => $subject ?: null,
+    ":body" => mb_substr($text, 0, REPORT_EMAIL_BODY_MAX),
+    ":now" => gmdate("c"),
+  ]);
+  $today = $pdo->prepare("SELECT COUNT(*) FROM report_emails WHERE created_at >= :since");
+  $today->execute([":since" => gmdate("c", time() - 86400)]);
+  if ((int)$today->fetchColumn() <= REPORT_EMAIL_REVIEWS_PER_DAY) report_review_enqueue($pdo, "email", $id);
+  respond(201, ["ok" => true, "id" => $id]);
+}
+
+/** The emailed reports for the admin queue (open or closed), newest first, each with its review. */
+function report_email_queue(PDO $pdo, string $status, int $limit): array {
+  $where = $status === "open" ? "resolved_at IS NULL" : "resolved_at IS NOT NULL";
+  $order = $status === "open" ? "created_at" : "resolved_at";
+  $rows = $pdo->query("SELECT * FROM report_emails WHERE {$where} ORDER BY {$order} DESC LIMIT {$limit}")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  $reviews = report_reviews_for($pdo, array_map(fn(array $r) => ["email", $r["id"]], $rows));
+  return array_map(fn(array $r) => [
+    "id" => $r["id"],
+    "from" => $r["from_address"],
+    "fromName" => $r["from_name"],
+    "subject" => $r["subject"],
+    "text" => $r["body"],
+    "createdAt" => $r["created_at"],
+    "resolvedAt" => $r["resolved_at"],
+    "resolution" => $r["resolution"],
+    "review" => $reviews["email:" . $r["id"]] ?? null,
+  ], $rows);
+}
+
+function report_email_resolve(PDO $pdo, array $admin): void {
+  $body = parse_body();
+  $id = (string)($body["id"] ?? "");
+  $action = $body["action"] ?? null;
+  if (!is_string($action) || !in_array($action, REPORT_EMAIL_ACTIONS, true)) respond_error(400, "invalid_action", ["allowed" => REPORT_EMAIL_ACTIONS]);
+  if (!report_email_fetch($pdo, $id)) respond_error(404, "not_found");
+  $pdo->prepare("UPDATE report_emails SET resolved_at = :now, resolution = :resolution, resolved_by_user_id = :admin WHERE id = :id")
+    ->execute([":now" => gmdate("c"), ":resolution" => $action, ":admin" => $admin["id"] ?? null, ":id" => $id]);
+  respond(200, ["ok" => true]);
+}

@@ -477,6 +477,8 @@ function apply_migrations(PDO $pdo): void {
   ensure_campaign_tables($pdo);
   ensure_homebrew_table($pdo);
   ensure_moderation_schema($pdo);
+  ensure_report_review_schema($pdo);
+  ensure_report_email_schema($pdo);
   ensure_session_links_table($pdo);
 }
 
@@ -1138,7 +1140,8 @@ function current_user(PDO $pdo): ?array {
   if ($token === "") return $cached = null;
   $hash = hash_token($token);
   $stmt = $pdo->prepare(<<<'SQL'
-SELECT us.id AS session_id, us.user_id, us.revoked_at, us.expires_at, u.email, u.is_admin, u.display_name, u.email_verified_at
+SELECT us.id AS session_id, us.user_id, us.revoked_at, us.expires_at, u.email, u.is_admin, u.display_name, u.email_verified_at,
+  u.suspended_at, u.suspended_until, u.suspended_reason
 FROM user_sessions us
 JOIN users u ON u.id = us.user_id
 WHERE us.token_hash = :hash
@@ -1157,6 +1160,9 @@ SQL
     "is_admin" => (bool)$row["is_admin"],
     "display_name" => $row["display_name"] ?? null,
     "email_verified" => !empty($row["email_verified_at"]),
+    "suspended_at" => $row["suspended_at"] ?? null,
+    "suspended_until" => $row["suspended_until"] ?? null,
+    "suspended_reason" => $row["suspended_reason"] ?? null,
   ];
   return $cached;
 }
@@ -1810,7 +1816,7 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       if (!$user) {
         respond(200, ["user" => null, "csrfToken" => $csrf]);
       }
-      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "emailVerified" => $user["email_verified"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null], "csrfToken" => $csrf]);
+      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "emailVerified" => $user["email_verified"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null, "suspension" => user_suspension($user)], "csrfToken" => $csrf]);
       break;
 
     case "csrf":
@@ -2135,6 +2141,7 @@ function handle_characters(PDO $pdo, array $tail): void {
 
 function handle_admin_routes(PDO $pdo, array $tail, bool $hasValidApiKey): void {
   if (($tail[1] ?? null) === "reports") handle_admin_reports($pdo, $tail, $hasValidApiKey);
+  if (($tail[1] ?? null) === "users") handle_admin_users($pdo, $tail, $hasValidApiKey);
   if (!isset($tail[1]) || $tail[1] !== "characters") {
     respond_error(404, "not_found");
   }
@@ -2510,6 +2517,8 @@ require_once __DIR__ . "/module-files.php";
 require_once __DIR__ . "/module-map-jobs.php";
 require_once __DIR__ . "/homebrew.php";
 require_once __DIR__ . "/moderation.php";
+require_once __DIR__ . "/moderation-review.php";
+require_once __DIR__ . "/report-email.php";
 require_once __DIR__ . "/integrations.php";
 require_once __DIR__ . "/session-link.php";
 require_once __DIR__ . "/supporters.php";
@@ -2584,6 +2593,12 @@ if ($tail[0] === "homebrew") {
 }
 if ($tail[0] === "reports") {
   handle_reports($pdo, $tail);
+}
+if ($tail[0] === "report-review-jobs") {
+  handle_report_review_jobs($pdo, $tail);
+}
+if ($tail[0] === "inbound" && ($tail[1] ?? null) === "report-email" && count($tail) === 2) {
+  report_email_receive($pdo);
 }
 if ($tail[0] === "integration-tokens") {
   handle_integration_tokens($pdo, $tail);

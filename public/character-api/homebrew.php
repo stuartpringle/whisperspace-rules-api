@@ -647,7 +647,7 @@ function homebrew_create(PDO $pdo, bool $hasValidApiKey): void {
   $body = parse_body();
   $visibility = content_requested_visibility($body, "private");
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "gear");
-  if ($visibility === "public") require_display_name($user);
+  if ($visibility === "public") require_can_share($user);
   $clean = homebrew_clean_body($body);
   rate_limit(120, 3600, "homebrew-write");
   homebrew_require_room($pdo, $user);
@@ -659,7 +659,7 @@ function homebrew_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKe
   $body = parse_body();
   $visibility = content_requested_visibility($body, $row["visibility"]);
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "gear");
-  if ($visibility === "public" && $row["visibility"] !== "public") require_display_name($user);
+  if ($visibility === "public" && $row["visibility"] !== "public") require_can_share($user);
   content_require_shareable($row, $visibility, $user, $hasValidApiKey);
   $clean = homebrew_clean_body($body);
   rate_limit(120, 3600, "homebrew-write");

@@ -103,8 +103,14 @@ function display_name_set(PDO $pdo, array $user, $raw): string {
 }
 
 /** Sharing needs a display name: a 409 the builder answers by asking for one. */
-function require_display_name(?array $user): void {
+/**
+ * Before anything is shared (made public): a suspended account can't share (moderation.php), and a
+ * shared entry is credited to a display name, so one must be set.
+ */
+function require_can_share(?array $user): void {
   if ($user === null) return; // API-key callers (no user) aren't credited.
+  $suspension = user_suspension($user);
+  if ($suspension) respond_error(403, "account_suspended", ["message" => suspension_message($suspension), "until" => $suspension["until"]]);
   if (trim((string)($user["display_name"] ?? "")) === "") {
     respond_error(409, "display_name_required", ["message" => "Choose a display name before sharing (Settings → Account)."]);
   }

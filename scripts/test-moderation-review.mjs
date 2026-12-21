@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+// AI first look and accounts regression test: a report queues a review, the worker claims it
+// (seeing the content and the reports' reasons, never who reported or who wrote it), posts a
+// result, and the admin queue shows it with high and critical first; emailed reports arrive
+// through the inbound key and get the same review; admins ask again; suspended accounts can't
+// share and see why; hideShared takes their shared entries down.
+import assert from "node:assert/strict";
+import { startCharacterApi } from "./lib/character-api-test.mjs";
+
+const inboundKey = "test-inbound-key";
+const { Client, signup, makeAdmin, workerKey, sql, finish } = startCharacterApi("moderation-review", { WS_REPORT_EMAIL_KEY: inboundKey });
+const blaster = { kind: "weapon", entry: { name: "Ion Blaster", damage: 4, cost: 2400 } };
+const charm = { kind: "item", entry: { name: "Lucky Charm" } };
+
+async function run() {
+  const worker = new Client({ Authorization: `Bearer ${workerKey}` });
+  const gm = await signup("gm@example.com");
+  const fan = await signup("fan@example.com");
+  const admin = await signup("admin@example.com");
+  makeAdmin(admin.id);
+  await gm.client.req("PUT", "/account/display-name", { json: { displayName: "Sela Vance" } });
+  await fan.client.req("PUT", "/account/display-name", { json: { displayName: "Ceres Fan" } });
+  const item = (await gm.client.req("POST", "/homebrew?visibility=public", { json: blaster })).data.item;
+  const other = (await gm.client.req("POST", "/homebrew?visibility=public", { json: charm })).data.item;
+
+  // A report queues one review; reporting again while it waits doesn't queue another.
+  assert.equal((await fan.client.req("POST", "/reports", { json: { type: "homebrew", id: item.id, reason: "offensive", note: "Slurs in the description." } })).status, 201);
+  assert.equal((await fan.client.req("POST", "/reports", { json: { type: "homebrew", id: item.id, reason: "offensive", note: "Slurs in the name too." } })).status, 200);
+  assert.equal(sql("SELECT COUNT(*) AS n FROM report_review_jobs WHERE subject_id = ?", item.id)[0].n, 1);
+
+  // Only the worker claims; it sees the content and the reports, not who sent or wrote them.
+  assert.equal((await fan.client.req("POST", "/report-review-jobs/claim")).status, 401);
+  const claim = await worker.req("POST", "/report-review-jobs/claim");
+  assert.equal(claim.status, 200, JSON.stringify(claim.data));
+  const job = claim.data.job;
+  assert.equal(job.subject.type, "homebrew");
+  assert.equal(job.subject.name, "Ion Blaster");
+  assert.ok(job.subject.content.includes("2400"), "the entry's own content");
+  assert.deepEqual(job.reports.map((r) => [r.reason, r.note]), [["offensive", "Slurs in the name too."]]);
+  const seen = JSON.stringify(job);
+  for (const leak of ["@example.com", "Ceres Fan", "Sela Vance", gm.id, fan.id]) assert.ok(!seen.includes(leak), `no ${leak} in the job`);
+  assert.equal((await worker.req("POST", "/report-review-jobs/claim")).data.job, null, "nothing else waiting");
+
+  // The result is checked, stored and shown in the queue.
+  const post = (id, result) => worker.req("POST", `/report-review-jobs/${id}/result`, { json: { result } });
+  assert.equal((await post(job.id, { priority: "urgent", suggestion: "hide", summary: "x" })).data.error, "invalid_priority");
+  const result = { priority: "high", suggestion: "hide", summary: "A weapon whose description uses a slur.", assessment: "Breaks Treat people decently.", guidelines: ["Treat people decently"], model: "claude-opus-5-5" };
+  assert.equal((await post(job.id, result)).status, 200);
+  assert.equal((await post(job.id, result)).status, 409, "a finished job takes no second result");
+
+  // A second, low-priority entry: the queue lists high first even though it's older.
+  await fan.client.req("POST", "/reports", { json: { type: "homebrew", id: other.id, reason: "spam" } });
+  const low = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
+  await post(low.id, { priority: "low", suggestion: "dismiss", summary: "A plain item; nothing wrong found.", guidelines: [] });
+  const queue = (await admin.client.req("GET", "/admin/reports")).data;
+  assert.deepEqual(queue.items.map((e) => [e.target.name, e.review.result.priority]), [["Ion Blaster", "high"], ["Lucky Charm", "low"]]);
+  assert.equal(queue.items[0].review.result.summary, result.summary);
+  assert.equal(queue.items[0].target.authorId, gm.id, "admins get the author's id, for suspending");
+
+  // Ask again: queues a fresh review (admin only).
+  assert.equal((await fan.client.req("POST", "/admin/reports/review", { json: { type: "homebrew", id: item.id } })).status, 403);
+  const again = await admin.client.req("POST", "/admin/reports/review", { json: { type: "homebrew", id: item.id } });
+  assert.equal(again.data.review.status, "queued");
+  const retry = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
+  assert.equal((await worker.req("POST", `/report-review-jobs/${retry.id}/fail`, { json: { error: "Rate limited", deferSeconds: 120 } })).data.status, "queued");
+
+  // Emailed reports: the inbound key only; the sender's address reaches admins, never the AI.
+  const inbound = (key, json) => new Client(key ? { "X-WS-Inbound-Key": key } : {}).req("POST", "/inbound/report-email", { json });
+  const email = { from: "worried@example.org", fromName: "Worried GM", subject: "Module with nudity", text: "The module \"Neon Nights\" has a nude portrait on page 3." };
+  assert.equal((await inbound(null, email)).status, 401);
+  assert.equal((await inbound("wrong", email)).status, 401);
+  assert.equal((await inbound(inboundKey, { ...email, from: "not an address" })).data.error, "invalid_from");
+  const received = await inbound(inboundKey, email);
+  assert.equal(received.status, 201, JSON.stringify(received.data));
+  const emailJob = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
+  assert.deepEqual([emailJob.subject.type, emailJob.subject.subject], ["email", "Module with nudity"]);
+  assert.ok(!JSON.stringify(emailJob).includes("worried@example.org"), "the AI never sees the sender");
+  await post(emailJob.id, { priority: "critical", suggestion: "look_closer", summary: "Says a module shows nudity.", guidelines: ["Sexual content"] });
+  const withEmail = (await admin.client.req("GET", "/admin/reports")).data;
+  assert.equal(withEmail.emailOpenCount, 1);
+  assert.deepEqual([withEmail.emails[0].from, withEmail.emails[0].review.result.priority], ["worried@example.org", "critical"]);
+  assert.equal((await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: received.data.id, action: "handled" } })).status, 200);
+  assert.equal((await admin.client.req("GET", "/admin/reports")).data.emailOpenCount, 0);
+
+  // Suspension: admins only; no sharing while it lasts (private work goes on); the session says why.
+  const suspend = (json) => admin.client.req("POST", "/admin/users/suspend", { json });
+  assert.equal((await fan.client.req("POST", "/admin/users/suspend", { json: { userId: gm.id, days: 7 } })).status, 403);
+  assert.equal((await suspend({ userId: gm.id, days: 400 })).data.error, "invalid_days");
+  assert.equal((await suspend({ userId: admin.id, days: 7 })).data.error, "admin_account");
+  const suspended = await suspend({ userId: gm.id, days: 30, reason: "Slurs in shared gear.", hideShared: true });
+  assert.equal(suspended.status, 200, JSON.stringify(suspended.data));
+  assert.equal(suspended.data.hidden, 2, "both shared entries hidden");
+  assert.ok(suspended.data.user.suspension.until, "an end date");
+  const share = await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "item", entry: { name: "New Thing" } } });
+  assert.deepEqual([share.status, share.data.error], [403, "account_suspended"]);
+  assert.match(share.data.details.message, /suspended until/);
+  assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "item", entry: { name: "Private Thing" } } })).status, 201, "private work goes on");
+  assert.equal((await gm.client.req("POST", "/npc-lists", { json: { name: "Shared List", visibility: "public" } })).data.error, "account_suspended");
+  assert.ok((await gm.client.req("GET", "/auth/session")).data.user.suspension.until);
+  assert.deepEqual((await admin.client.req("GET", "/admin/users/suspended")).data.users.map((u) => u.displayName), ["Sela Vance"]);
+
+  // Closed (no end date), then lifted.
+  assert.equal((await suspend({ userId: gm.id, days: null })).data.user.suspension.until, null);
+  assert.equal((await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "item", entry: { name: "New Thing" } } })).data.details.message, "Your account can no longer share on Whisperspace.");
+  assert.equal((await admin.client.req("POST", "/admin/users/unsuspend", { json: { userId: gm.id } })).data.user.suspension, null);
+  assert.equal((await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "item", entry: { name: "New Thing" } } })).status, 201);
+  assert.equal((await gm.client.req("GET", "/auth/session")).data.user.suspension, null);
+}
+
+finish(run, "Moderation review and accounts regression test passed");

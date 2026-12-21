@@ -236,7 +236,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     if ($method === "POST") {
       rate_limit(60, 3600, "npc-list-create");
       $fields = npc_list_fields(parse_body(), false);
-      if ($fields["visibility"] === "public") require_display_name($user);
+      if ($fields["visibility"] === "public") require_can_share($user);
       $now = gmdate("c");
       $id = uuid4();
       $pdo->prepare("INSERT INTO " . NPC_LISTS_TABLE . " (id, owner_user_id, name, description, visibility, published_at, created_at, updated_at) VALUES (:id, :uid, :name, :description, :visibility, :published, :now, :now2)")
@@ -253,7 +253,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     if ($method === "PUT") {
       $fields = npc_list_fields(parse_body(), true);
       if (($fields["visibility"] ?? null) === "public" && ($list["visibility"] ?? "private") !== "public") {
-        require_display_name($user);
+        require_can_share($user);
         content_require_shareable($list, "public", $user, false);
         if (empty($list["published_at"])) $fields["published_at"] = gmdate("c");
       }

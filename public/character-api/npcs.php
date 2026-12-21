@@ -515,7 +515,7 @@ function npc_create(PDO $pdo, bool $hasValidApiKey): void {
   $body = parse_body();
   $visibility = content_requested_visibility($body, "private");
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "NPCs");
-  if ($visibility === "public") require_display_name($user);
+  if ($visibility === "public") require_can_share($user);
   $now = gmdate("c");
   $body["id"] = is_string($body["id"] ?? null) && $body["id"] !== "" ? $body["id"] : uuid4();
   if (!preg_match('/^[A-Za-z0-9_-]{1,36}$/', $body["id"])) {
@@ -539,7 +539,7 @@ function npc_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): v
   if (($body["id"] ?? $row["id"]) !== $row["id"]) respond_error(400, "id_mismatch");
   $visibility = content_requested_visibility($body, $row["visibility"]);
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "NPCs");
-  if ($visibility === "public" && $row["visibility"] !== "public") require_display_name($user);
+  if ($visibility === "public" && $row["visibility"] !== "public") require_can_share($user);
   content_require_shareable($row, $visibility, $user, $hasValidApiKey);
 
   $ifUnmod = get_if_unmodified_since();
