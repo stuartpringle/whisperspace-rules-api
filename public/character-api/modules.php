@@ -282,7 +282,7 @@ function module_clean(array $body, array $members, array $files = []): array {
       } elseif ($type === "member") {
         $memberType = $block["member"]["type"] ?? null;
         $memberId = $block["member"]["id"] ?? null;
-        if (!in_array($memberType, ["npc", "homebrew"], true) || !is_string($memberId) || !isset($members[$memberType][$memberId])) continue;
+        if (!in_array($memberType, ["npc", "homebrew", "official"], true) || !is_string($memberId) || !isset($members[$memberType][$memberId])) continue;
         if (isset($seenMembers["{$memberType}:{$memberId}"]) || count($seenMembers) >= MODULE_SECTION_ITEMS_MAX) continue;
         $seenMembers["{$memberType}:{$memberId}"] = true;
         $clean = ["id" => $blockId, "type" => "member", "member" => ["type" => $memberType, "id" => $memberId]];
@@ -367,9 +367,9 @@ function module_card_refresh(PDO $pdo, string $listId): void {
     ->execute([":card" => $card === null ? null : json_encode((object)$card, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":id" => $listId]);
 }
 
-/** Member ids of a list: ["npc" => [id => true], "homebrew" => [id => true]]. */
+/** Member ids of a list: ["npc" => [id => true], "homebrew" => [id => true], "official" => [key => true]]. */
 function module_member_ids(PDO $pdo, string $listId): array {
-  $out = ["npc" => [], "homebrew" => []];
+  $out = ["npc" => [], "homebrew" => [], "official" => array_fill_keys(npc_list_official_keys($pdo, $listId), true)];
   $stmt = $pdo->prepare("SELECT npc_id FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :id");
   $stmt->execute([":id" => $listId]);
   foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $id) $out["npc"][$id] = true;
@@ -552,9 +552,9 @@ function module_publish(PDO $pdo, array $list, array $user): void {
   $label = module_text($body["label"] ?? null, 40) ?? (string)$number;
 
   $publishable = module_publishable($pdo, $list);
-  ["npcs" => $npcRows, "homebrew" => $homebrewRows, "module" => $module, "skipped" => $skipped] = $publishable;
+  ["npcs" => $npcRows, "homebrew" => $homebrewRows, "official" => $officialKeys, "module" => $module, "skipped" => $skipped] = $publishable;
   // A module of files alone (the PDF and its maps) is worth publishing too.
-  if (!$npcRows && !$homebrewRows && empty($module["files"])) {
+  if (!$npcRows && !$homebrewRows && !$officialKeys && empty($module["files"])) {
     respond_error(400, "module_empty", ["message" => "Nothing in it others can see yet: add files, or make its NPCs and homebrew public.", "skipped" => $skipped]);
   }
   $snapshot = json_encode([
@@ -562,6 +562,7 @@ function module_publish(PDO $pdo, array $list, array $user): void {
     "module" => $module,
     "npcs" => $npcRows,
     "homebrew" => $homebrewRows,
+    "official" => $officialKeys,
   ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
   if (strlen($snapshot) > MODULE_SNAPSHOT_MAX) respond_error(413, "module_too_large", ["message" => "This module is too large to publish (8 MB)."]);
   $id = uuid4();
@@ -619,14 +620,15 @@ function module_list_fields(PDO $pdo, array $listRow, ?array $user): array {
     $snapshot = module_snapshot($pdo, $versionId);
     $module = $snapshot["module"] ?? null;
     if ($module !== null) {
-      $included = ["npc" => array_flip(array_column($snapshot["npcs"] ?? [], "id")), "homebrew" => array_flip(array_column($snapshot["homebrew"] ?? [], "id"))];
+      $included = ["npc" => array_flip(array_column($snapshot["npcs"] ?? [], "id")), "homebrew" => array_flip(array_column($snapshot["homebrew"] ?? [], "id")), "official" => array_flip($snapshot["official"] ?? [])];
       $module = module_prune($module, $included);
     }
-    return ["module" => $module, "version" => $snapshot["version"] ?? null, "latestVersion" => module_latest_version($pdo, $listRow["id"])];
+    return ["module" => $module, "version" => $snapshot["version"] ?? null, "latestVersion" => module_latest_version($pdo, $listRow["id"]), "official" => array_values($snapshot["official"] ?? [])];
   }
   $module = module_decode($listRow["module"] ?? null);
-  if ($module !== null) $module = module_prune($module, module_member_ids($pdo, $listRow["id"]));
-  return ["module" => $module, "version" => null, "latestVersion" => module_latest_version($pdo, $listRow["id"])];
+  $members = module_member_ids($pdo, $listRow["id"]);
+  if ($module !== null) $module = module_prune($module, $members);
+  return ["module" => $module, "version" => null, "latestVersion" => module_latest_version($pdo, $listRow["id"]), "official" => array_keys($members["official"])];
 }
 
 /** A member row's content for comparing versions: its data without timestamps (a re-save isn't a change). */
@@ -656,6 +658,11 @@ function module_diff(array $from, array $to): array {
       if (!isset($new[$id])) $out["removed"][] = $describe($row);
     }
   }
+  // Official entries: added and taken out (the rules data has their contents).
+  $oldKeys = $from["official"] ?? [];
+  $newKeys = $to["official"] ?? [];
+  foreach (array_diff($newKeys, $oldKeys) as $key) $out["added"][] = ["type" => "official", "id" => $key, "name" => $key];
+  foreach (array_diff($oldKeys, $newKeys) as $key) $out["removed"][] = ["type" => "official", "id" => $key, "name" => $key];
   // The module itself (details, story, clocks, sections); its members are compared above.
   // Normalised first: a version saved before blocks isn't "changed" just by its shape.
   $out["sectionsChanged"] = json_encode(module_normalise($from["module"] ?? [])) !== json_encode(module_normalise($to["module"] ?? []));
@@ -681,10 +688,12 @@ function module_publishable(PDO $pdo, array $list): array {
   $npcRows = $npcs->fetchAll(PDO::FETCH_ASSOC) ?: [];
   $homebrewRows = $homebrew->fetchAll(PDO::FETCH_ASSOC) ?: [];
   $members = module_member_ids($pdo, $list["id"]);
-  $included = ["npc" => array_flip(array_column($npcRows, "id")), "homebrew" => array_flip(array_column($homebrewRows, "id"))];
+  // Official entries are everyone's: always published.
+  $included = ["npc" => array_flip(array_column($npcRows, "id")), "homebrew" => array_flip(array_column($homebrewRows, "id")), "official" => $members["official"]];
   return [
     "npcs" => $npcRows,
     "homebrew" => $homebrewRows,
+    "official" => array_keys($members["official"]),
     "module" => module_prune(module_decode($list["module"] ?? null) ?? ["sections" => []], $included),
     "skipped" => count($members["npc"]) + count($members["homebrew"]) - count($npcRows) - count($homebrewRows),
   ];

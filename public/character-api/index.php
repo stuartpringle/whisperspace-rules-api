@@ -2033,26 +2033,55 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
   }
 }
 
+/** The user's own characters (admins too: everyone's are under GET /admin/characters). */
 function list_characters_for_user(PDO $pdo, array $user): array {
-  if ($user["is_admin"]) {
-    $stmt = $pdo->query("SELECT id, name, data, updated_at, owner_user_id, visibility FROM characters ORDER BY updated_at DESC");
-    return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-  }
   $stmt = $pdo->prepare("SELECT id, name, data, updated_at, owner_user_id, visibility FROM characters WHERE owner_user_id = :uid ORDER BY updated_at DESC");
   $stmt->execute([":uid" => $user["id"]]);
   return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 }
 
+/** Character pictures must be this API's media (uploaded through POST /characters/media). */
+function character_image_errors(array $body): array {
+  $images = $body["images"] ?? null;
+  if (!is_array($images)) return [];
+  $errors = [];
+  foreach (["portrait", "token"] as $kind) {
+    if (isset($images[$kind]) && !npc_media_url_is_ours($images[$kind])) $errors[] = "images.{$kind} must be a picture uploaded here";
+  }
+  return $errors;
+}
+
+/** Deletes a character; its pictures go unless something else (a copy, a pregen) uses them. */
+function character_delete_row(PDO $pdo, string $id, string $data): void {
+  $record = json_decode($data, true);
+  $files = npc_image_files(["images" => is_array($record["images"] ?? null) ? $record["images"] : []]);
+  $pdo->prepare("DELETE FROM characters WHERE id = :id")->execute([":id" => $id]);
+  if ($files) npc_cleanup_media($pdo, $files);
+}
+
 function handle_characters(PDO $pdo, array $tail): void {
   $method = $_SERVER["REQUEST_METHOD"];
+  // POST /characters/media?kind=portrait|token[&frame=0] (raw image body): a character's picture,
+  // stored and sized as NPC pictures are (tokens get the round frame unless frame=0); returns its
+  // URL for the record's images.portrait / images.token.
+  if (count($tail) === 2 && $tail[1] === "media") {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    require_csrf();
+    $user = require_auth($pdo);
+    rate_limit(60, 3600, "character-media", (string)$user["id"]);
+    $kind = (string)($_GET["kind"] ?? "portrait");
+    if (!in_array($kind, ["portrait", "token"], true)) respond_error(400, "invalid_kind", ["message" => "kind is portrait or token."]);
+    $file = npc_store_image(npc_process_image(read_upload_body(), $kind, ($_GET["frame"] ?? "1") !== "0"));
+    respond(201, ["url" => npc_media_base_url() . "/npc-media/" . $file]);
+  }
   if (count($tail) === 1) {
     if ($method === "GET") {
       $user = require_auth($pdo);
       $rows = list_characters_for_user($pdo, $user);
       $list = [];
       foreach ($rows as $row) {
-        // Defense-in-depth: list endpoint must never emit non-owner rows for non-admin users.
-        if (!$user["is_admin"] && ($row["owner_user_id"] ?? null) !== $user["id"]) {
+        // Defense-in-depth: the list never emits another user's rows.
+        if (($row["owner_user_id"] ?? null) !== $user["id"]) {
           continue;
         }
         $decoded = json_decode($row["data"] ?? "", true);
@@ -2076,7 +2105,7 @@ function handle_characters(PDO $pdo, array $tail): void {
       $visibility = get_visibility_param() ?? $body["visibility"] ?? "private";
       unset($body["visibility"]);
       $visibility = $visibility === "public" ? "public" : "private";
-      $errors = validate_record($body);
+      $errors = array_merge(validate_record($body), character_image_errors($body));
       if ($errors) {
         respond_error(400, "validation_failed", $errors);
       }
@@ -2138,8 +2167,7 @@ function handle_characters(PDO $pdo, array $tail): void {
     respond_error(403, "forbidden");
   }
   if ($method === "DELETE") {
-    $stmt = $pdo->prepare("DELETE FROM characters WHERE id = :id");
-    $stmt->execute([":id" => $id]);
+    character_delete_row($pdo, $id, (string)$row["data"]);
     respond(200, ["ok" => true]);
   }
   rate_limit(600, 3600, "character-write", (string)$user["id"]);
@@ -2165,7 +2193,7 @@ function handle_characters(PDO $pdo, array $tail): void {
   $body["createdAt"] = $body["createdAt"] ?? ($record["createdAt"] ?? $now);
   $body["updatedAt"] = $now;
   $body["id"] = $id;
-  $errors = validate_record($body);
+  $errors = array_merge(validate_record($body), character_image_errors($body));
   if ($errors) {
     respond_error(400, "validation_failed", $errors);
   }
@@ -2177,6 +2205,10 @@ function handle_characters(PDO $pdo, array $tail): void {
     ":updated" => $body["updatedAt"],
     ":visibility" => $visibility,
   ]);
+  // A replaced or removed picture goes unless something else uses it.
+  $before = npc_image_files(["images" => is_array($record["images"] ?? null) ? $record["images"] : []]);
+  $after = npc_image_files(["images" => is_array($body["images"] ?? null) ? $body["images"] : []]);
+  if ($gone = array_diff($before, $after)) npc_cleanup_media($pdo, $gone);
   respond(200, $body);
 }
 
@@ -2188,10 +2220,34 @@ function handle_admin_routes(PDO $pdo, array $tail, bool $hasValidApiKey): void 
   }
   $user = require_admin($pdo, $hasValidApiKey);
   $method = $_SERVER["REQUEST_METHOD"];
+  // GET /admin/characters[?q=&limit=&offset=]: every user's characters, newest first, each with its
+  // owner by display name (never email); q matches the character's name, the owner's display name,
+  // or exactly the owner's email (to find someone's characters for support). count: how many match.
   if ($method === "GET") {
-    $stmt = $pdo->query("SELECT id, name, created_at, updated_at FROM characters ORDER BY updated_at DESC");
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    respond(200, ["count" => count($rows), "items" => $rows ?: []]);
+    $where = "1 = 1";
+    $params = [];
+    $q = trim((string)($_GET["q"] ?? ""));
+    if ($q !== "") {
+      $where = "(LOWER(c.name) LIKE :like OR LOWER(COALESCE(u.display_name, '')) LIKE :like2 OR LOWER(COALESCE(u.email, '')) = :email)";
+      $like = "%" . strtolower(addcslashes($q, "%_\\")) . "%";
+      $params = [":like" => $like, ":like2" => $like, ":email" => strtolower($q)];
+    }
+    $limit = max(1, min(200, (int)($_GET["limit"] ?? 100)));
+    $offset = max(0, (int)($_GET["offset"] ?? 0));
+    $from = " FROM characters c LEFT JOIN users u ON u.id = c.owner_user_id WHERE {$where}";
+    $count = $pdo->prepare("SELECT COUNT(*)" . $from);
+    $count->execute($params);
+    $stmt = $pdo->prepare("SELECT c.id, c.name, c.visibility, c.created_at, c.updated_at, c.owner_user_id, u.display_name" . $from . " ORDER BY c.updated_at DESC LIMIT {$limit} OFFSET {$offset}");
+    $stmt->execute($params);
+    $items = array_map(fn(array $r) => [
+      "id" => $r["id"],
+      "name" => $r["name"],
+      "visibility" => $r["visibility"],
+      "created_at" => $r["created_at"],
+      "updated_at" => $r["updated_at"],
+      "owner" => $r["owner_user_id"] ? ["id" => $r["owner_user_id"], "displayName" => $r["display_name"]] : null,
+    ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+    respond(200, ["count" => (int)$count->fetchColumn(), "items" => $items]);
   }
   if ($method === "DELETE") {
     require_csrf_unless_api_key($hasValidApiKey);

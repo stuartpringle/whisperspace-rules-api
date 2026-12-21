@@ -183,7 +183,7 @@ function npc_image_files(array $record): array {
 }
 
 /** Where media files are referred to (table => column): NPCs, homebrew, module covers, module versions. */
-const NPC_MEDIA_REFERENCES = ["npcs" => "data", "homebrew" => "data", "npc_lists" => "module", "npc_list_versions" => "snapshot"];
+const NPC_MEDIA_REFERENCES = ["npcs" => "data", "homebrew" => "data", "npc_lists" => "module", "npc_list_versions" => "snapshot", "characters" => "data"];
 
 /** Delete media files that nothing references any more (copies and versions share files). */
 /** Deletes an NPC: it leaves every list, and its pictures go unless something else uses them. */

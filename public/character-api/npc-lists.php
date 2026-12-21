@@ -22,10 +22,20 @@ declare(strict_types=1);
 //   PUT    /npc-lists/:id/homebrew/:homebrewId   add it
 //   DELETE /npc-lists/:id/homebrew/:homebrewId   remove it
 //   GET    /homebrew?list=<id>          (homebrew.php) the list's homebrew
+// And official rules entries (official gear, feats, loot tables), by key "<kind>:<id>" (the rules
+// data's id; OFFICIAL_ITEM_KEY), any list may hold; lists carry `official` (the keys, the viewer's
+// version for a module others follow), module sections use them as {type: "official", id: key}:
+//   GET    /npc-lists?official=<key>    whether each of the user's lists holds it
+//   PUT    /npc-lists/:id/official/:key add it (up to NPC_LIST_OFFICIAL_MAX)
+//   DELETE /npc-lists/:id/official/:key take it out
 
 const NPC_LISTS_TABLE = "npc_lists";
 const NPC_LIST_ITEMS_TABLE = "npc_list_items";
 const NPC_LIST_HOMEBREW_TABLE = "npc_list_homebrew";
+/** Official rules entries in a list, by key "<kind>:<id>" (OFFICIAL_ITEM_KEY): they live in the rules data, not as rows. */
+const NPC_LIST_OFFICIAL_TABLE = "npc_list_official";
+const NPC_LIST_OFFICIAL_MAX = 500;
+const OFFICIAL_ITEM_KEY = '/^(weapon|armour|item|cyberware|narcotic|rig|software|feat|nanomancy|empathy|loottable):[A-Za-z0-9_.-]{1,80}$/';
 const NPC_LIST_BULK_MAX = 500;
 const NPC_LIST_NAME_MAX = 80;
 const NPC_LIST_DESCRIPTION_MAX = 500;
@@ -65,6 +75,15 @@ CREATE TABLE IF NOT EXISTS {$q(NPC_LIST_HOMEBREW_TABLE)} (
 )
 SQL
   );
+  $pdo->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS {$q(NPC_LIST_OFFICIAL_TABLE)} (
+  list_id {$key} NOT NULL,
+  item_key {$short} NOT NULL,
+  added_at {$time} NOT NULL,
+  PRIMARY KEY (list_id, item_key)
+)
+SQL
+  );
   create_index_if_missing($pdo, NPC_LIST_HOMEBREW_TABLE, "idx_npc_list_homebrew_item", "homebrew_id");
   create_index_if_missing($pdo, NPC_LISTS_TABLE, "idx_npc_lists_owner", "owner_user_id");
   create_index_if_missing($pdo, NPC_LIST_ITEMS_TABLE, "idx_npc_list_items_npc", "npc_id");
@@ -86,7 +105,7 @@ function npc_list_fetch_owned(PDO $pdo, string $listId, string $userId): array {
 
 /**
  * The user's lists, each with how many NPCs and homebrew entries it holds (that they can still
- * see). $contains = ["npc" => id] or ["homebrew" => id] adds whether each list holds that one.
+ * see). $contains = ["npc" => id], ["homebrew" => id] or ["official" => key] adds whether each list holds that one.
  */
 function npc_lists_for_user(PDO $pdo, array $user, ?array $contains = null): array {
   $isAdmin = (bool)($user["is_admin"] ?? false);
@@ -107,6 +126,9 @@ function npc_lists_for_user(PDO $pdo, array $user, ?array $contains = null): arr
   } elseif (isset($contains["homebrew"])) {
     $sql .= ", (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " c WHERE c.list_id = l.id AND c.homebrew_id = :homebrew) AS has_item";
     $params[":homebrew"] = $contains["homebrew"];
+  } elseif (isset($contains["official"])) {
+    $sql .= ", (SELECT COUNT(*) FROM " . NPC_LIST_OFFICIAL_TABLE . " c WHERE c.list_id = l.id AND c.item_key = :official) AS has_item";
+    $params[":official"] = $contains["official"];
   }
   $sql .= " FROM " . NPC_LISTS_TABLE . " l WHERE l.owner_user_id = :owner ORDER BY l.name ASC";
   $stmt = $pdo->prepare($sql);
@@ -187,6 +209,7 @@ function npc_list_delete(PDO $pdo, array $list): void {
   $pdo->prepare("DELETE FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
   $pdo->prepare("DELETE FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
   $pdo->prepare("DELETE FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
+  $pdo->prepare("DELETE FROM " . NPC_LIST_OFFICIAL_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
   npc_list_forget_follows($pdo, $list["id"]);
   module_files_sweep($pdo, $list["id"], true);
   $pdo->prepare("DELETE FROM " . MODULE_MAP_JOBS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
@@ -227,6 +250,8 @@ function npc_list_duplicate(PDO $pdo, array $list, array $user): string {
     ->execute([":new" => $id, ":old" => $list["id"]]);
   $pdo->prepare("INSERT INTO " . NPC_LIST_HOMEBREW_TABLE . " (list_id, homebrew_id, added_at) SELECT :new, homebrew_id, added_at FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :old")
     ->execute([":new" => $id, ":old" => $list["id"]]);
+  $pdo->prepare("INSERT INTO " . NPC_LIST_OFFICIAL_TABLE . " (list_id, item_key, added_at) SELECT :new, item_key, added_at FROM " . NPC_LIST_OFFICIAL_TABLE . " WHERE list_id = :old")
+    ->execute([":new" => $id, ":old" => $list["id"]]);
 
   $insertFile = $pdo->prepare("INSERT INTO " . MODULE_FILES_TABLE . " (id, list_id, user_id, name, mime, bytes, width, height, sha256, status, created_at) VALUES (:id, :list, :uid, :name, :mime, :bytes, :w, :h, :sha, 'ready', :now)");
   $insertAiJob = $pdo->prepare("INSERT INTO " . MODULE_MAP_JOBS_TABLE . " (id, list_id, title, prompt, squares, file_id, status, attempts, requested_by, not_before, created_at, updated_at, finished_at) SELECT :id, :list, title, prompt, squares, :file, 'done', attempts, requested_by, not_before, created_at, :now, finished_at FROM " . MODULE_MAP_JOBS_TABLE . " WHERE list_id = :old AND file_id = :oldfile AND status = 'done'");
@@ -243,6 +268,13 @@ function npc_list_duplicate(PDO $pdo, array $list, array $user): string {
     if (!empty($row["ai"])) $insertAiJob->execute([":id" => uuid4(), ":list" => $id, ":file" => $copy["id"], ":now" => $now, ":old" => $list["id"], ":oldfile" => $oldId]);
   }
   return $id;
+}
+
+/** A list's official entries ("<kind>:<id>"), oldest first. */
+function npc_list_official_keys(PDO $pdo, string $listId): array {
+  $stmt = $pdo->prepare("SELECT item_key FROM " . NPC_LIST_OFFICIAL_TABLE . " WHERE list_id = :id ORDER BY added_at, item_key");
+  $stmt->execute([":id" => $listId]);
+  return $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
 }
 
 /** A deleted homebrew entry leaves every list. */
@@ -301,7 +333,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
 
   if (count($tail) === 1) {
     if ($method === "GET") {
-      $contains = isset($_GET["npc"]) ? ["npc" => (string)$_GET["npc"]] : (isset($_GET["homebrew"]) ? ["homebrew" => (string)$_GET["homebrew"]] : null);
+      $contains = isset($_GET["npc"]) ? ["npc" => (string)$_GET["npc"]] : (isset($_GET["homebrew"]) ? ["homebrew" => (string)$_GET["homebrew"]] : (isset($_GET["official"]) ? ["official" => (string)$_GET["official"]] : null));
       respond(200, ["items" => npc_lists_for_user($pdo, $user, $contains), "following" => npc_lists_followed($pdo, $user)]);
     }
     if ($method === "POST") {
@@ -396,6 +428,32 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     if ($method === "DELETE") {
       $pdo->prepare("DELETE FROM " . NPC_LIST_ITEMS_TABLE . " WHERE list_id = :list AND npc_id = :npc")
         ->execute([":list" => $list["id"], ":npc" => $npcId]);
+      npc_list_touch($pdo, $list["id"]);
+      npc_list_respond($pdo, 200, $user, $list["id"]);
+    }
+    respond_error(405, "method_not_allowed");
+  }
+
+  // Official rules entries (weapons, armour, items, feats ...): PUT adds, DELETE takes out. The key
+  // isn't checked against the rules data (it changes); clients show one they can't find as missing.
+  if (count($tail) === 4 && $tail[2] === "official") {
+    $key = rawurldecode((string)$tail[3]);
+    if (!preg_match(OFFICIAL_ITEM_KEY, $key)) respond_error(400, "invalid_official_key", ["message" => "An official entry is <kind>:<id>, as the rules data names it."]);
+    if ($method === "PUT") {
+      $exists = $pdo->prepare("SELECT 1 FROM " . NPC_LIST_OFFICIAL_TABLE . " WHERE list_id = :list AND item_key = :key");
+      $exists->execute([":list" => $list["id"], ":key" => $key]);
+      if (!$exists->fetchColumn()) {
+        $count = $pdo->prepare("SELECT COUNT(*) FROM " . NPC_LIST_OFFICIAL_TABLE . " WHERE list_id = :list");
+        $count->execute([":list" => $list["id"]]);
+        if ((int)$count->fetchColumn() >= NPC_LIST_OFFICIAL_MAX) respond_error(409, "list_full", ["message" => "Up to " . NPC_LIST_OFFICIAL_MAX . " official entries in a list."]);
+        $pdo->prepare("INSERT INTO " . NPC_LIST_OFFICIAL_TABLE . " (list_id, item_key, added_at) VALUES (:list, :key, :now)")
+          ->execute([":list" => $list["id"], ":key" => $key, ":now" => gmdate("c")]);
+        npc_list_touch($pdo, $list["id"]);
+      }
+      npc_list_respond($pdo, 200, $user, $list["id"]);
+    }
+    if ($method === "DELETE") {
+      $pdo->prepare("DELETE FROM " . NPC_LIST_OFFICIAL_TABLE . " WHERE list_id = :list AND item_key = :key")->execute([":list" => $list["id"], ":key" => $key]);
       npc_list_touch($pdo, $list["id"]);
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }

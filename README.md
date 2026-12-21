@@ -366,7 +366,7 @@ Endpoints:
   - Returns JSON schema for `CharacterRecordV1`.
 - `GET /character-api/characters`
   - Requires authenticated session (`ws_session` cookie).
-  - Returns owner-scoped array of `{ id, name, updatedAt, visibility, tags }` for the current account only (admins still receive all records).
+  - Returns owner-scoped array of `{ id, name, updatedAt, visibility, tags }` for the current account only (admins too, since 2026-12-21: everyone's are under `GET /admin/characters`).
   - This endpoint does not include other users' public records; public sharing is handled by direct `GET /character-api/characters/:id`.
   - Enforcement is defense-in-depth: owner scoping is applied in query selection and re-checked before rows are emitted.
 - `POST /character-api/characters`
@@ -375,6 +375,8 @@ Endpoints:
 - `GET /character-api/characters/:id`
   - Returns full sheet.
   - Access policy: owner/admin always allowed; non-owners allowed only when character visibility is `public`.
+- `POST /character-api/characters/media?kind=portrait|token[&frame=0]` (raw PNG/JPEG/WebP/GIF body, session + CSRF, 60/hour) → `201 { url }`
+  - A character's picture, processed and stored as NPC pictures are (portrait up to 800px; token 512px square with the round frame unless `frame=0`). The sheet keeps them in `images: { portrait?, token? }`; only this API's media URLs are accepted (`400 validation_failed`). Replacing or removing one, or deleting the character, deletes pictures nothing else uses; the media sweep keeps files characters refer to.
 - `PUT /character-api/characters/:id`
   - Body: full sheet. Uses `If-Unmodified-Since` to detect conflicts.
   - On conflict: `409` with `{ error: "conflict", current: <sheet> }`.
@@ -409,8 +411,8 @@ Auth/session hygiene:
 - Lightweight observability counters/logs are emitted for OBR guest issuance, room-capability issuance, and OBR instance write/delete outcomes; counters persist in temp storage (`/tmp/whisperspace_character_api_observability.json`) and sampled events are logged with `[ws][character-api]`.
 
 Admin endpoints:
-- `GET /character-api/admin/characters`
-  - Returns `{ count, items: [{ id, name, created_at, updated_at }] }`.
+- `GET /character-api/admin/characters[?q=&limit=&offset=]`
+  - Returns `{ count, items: [{ id, name, visibility, created_at, updated_at, owner: { id, displayName } | null }] }`, newest first (limit up to 200, default 100; count = how many match). `q` matches the character's name or the owner's display name (part of either), or the owner's email exactly; emails are never returned. Admins remove one with `DELETE /character-api/characters/:id`.
 - `DELETE /character-api/admin/characters?confirm=1`
   - Deletes all characters. Returns `{ ok: true, deleted }`.
 
@@ -506,6 +508,7 @@ A user's own groupings of NPCs, e.g. one per campaign (`public/character-api/npc
 - `POST /character-api/npc-lists { name, description? }` → `201 { list }`; `PUT /character-api/npc-lists/:id { name?, description? }` → `{ list }`; `DELETE /character-api/npc-lists/:id`.
 - `POST /character-api/npc-lists/:id/duplicate` (owner) → `201 { list }`: a private copy named "<name> (copy)" with the same NPCs and homebrew (the entries, not copies), the module as it is now (no versions, unpublished), and copies of the files it uses under new ids (hard-linked on disk; counted against storage: `413 quota_exceeded`). Maps our AI drew stay marked AI. A list a moderator hid: `403 hidden`.
 - `PUT|DELETE /character-api/npc-lists/:id/npcs/:npcId` → `{ list }` (add is idempotent).
+- Lists hold official rules entries too (2026-12-21, table `npc_list_official`): `PUT|DELETE /character-api/npc-lists/:id/official/:key` → `{ list }`, key `<kind>:<id>` (kinds weapon, armour, item, cyberware, narcotic, rig, software, feat, nanomancy, empathy, loottable; the rules data's id; `400 invalid_official_key`; up to 500, `409 list_full`). `GET /npc-lists?official=<key>` sets `contains`; lists carry `official: [keys]` (a followed module's are its version's). Module sections use them as `{ type: "official", id: key }`; versions snapshot them and the changes list them. Lists of official entries alone are browsable.
 - Lists hold homebrew too (2026-12-09, table `npc_list_homebrew`): `PUT|DELETE /character-api/npc-lists/:id/homebrew/:homebrewId` → `{ list }` (any entry the owner can see); `GET /npc-lists?homebrew=<id>` sets `contains`; lists carry `homebrewCount`, and `hiddenCount` counts private NPCs and homebrew. `GET /homebrew?list=<id>` reads a list's entries (others: shared ones only); `GET /homebrew?scope=lists` = entries in your own and followed lists, each with `lists: [{ id, name }]`. Public lists with only homebrew are browsable; deleting an entry removes it from every list.
 - `POST /character-api/npc-lists/:id/npcs { add?: [ids], remove?: [ids] }` → `{ list, added, removed, skipped }` (bulk, up to 500 ids each; NPCs the user can't see are `skipped`).
 - `GET /character-api/npcs?list=<id>` → the list's NPCs (same item shape as the other scopes).
