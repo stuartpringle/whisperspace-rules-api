@@ -227,6 +227,39 @@ async function run() {
     name: "Mine", page: { size: "letter", margin: 40, footer: false }, accent: "#abcdef",
     roles: { body: { font: `file:${font.id}`, size: 9.25, weight: 700, italic: true, lineHeight: 1.4, background: null }, heading1: { size: 72 } },
   }, "checked: ranges, colours, fonts that exist, known roles only");
+  // Page art, box borders and border pictures; pictures are the module's images or official art.
+  const art = await A.req("PUT", `/npc-lists/${list.id}/module`, {
+    json: {
+      sections: [{ id: "s1", title: "Docks", blocks: [
+        { id: "b1", type: "file", fileId: map.id, display: "banner" },
+        { id: "b2", type: "file", fileId: font.id, display: "sideways" },
+      ] }],
+      files: [{ id: map.id, kind: "map" }, { id: font.id, kind: "font" }],
+      style: {
+        page: {
+          color: "#FDF6E3", image: { fileId: map.id, fit: "tile", strength: 140 }, firstPageImage: { fileId: font.id, fit: "cover" },
+          frame: { fileId: "official:steel-bezel" }, coverPage: true, sectionBreak: "page",
+        },
+        roles: {
+          sidebar: { border: { style: "cut", width: 9, color: null, radius: 6, extra: 1 }, borderImage: { fileId: map.id, slice: 99 } },
+          readAloud: { border: { style: "wavy", color: "#123456" }, borderImage: { fileId: "official:../etc" } },
+          table: { border: "line" },
+        },
+      },
+    },
+  });
+  assert.equal(art.status, 200, JSON.stringify(art.data));
+  assert.deepEqual(art.data.list.module.sections[0].blocks.map((b) => b.display ?? "inline"), ["banner", "inline"], "picture display: banner or page, else inline");
+  assert.deepEqual(art.data.list.module.style, {
+    page: {
+      color: "#fdf6e3", image: { fileId: map.id, fit: "tile", strength: 100 }, firstPageImage: null,
+      frame: { fileId: "official:steel-bezel" }, coverPage: true, sectionBreak: "page",
+    },
+    roles: {
+      sidebar: { border: { style: "cut", width: 6, color: null, radius: 6 }, borderImage: { fileId: map.id, slice: 50, width: 12 } },
+      readAloud: { border: { color: "#123456" }, borderImage: null },
+    },
+  }, "page art and borders checked: pictures must be the module's images (not fonts) or official art; ranges kept");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [], style: "big" } })).status, 400, "a style is an object");
   assert.equal((await A.req("PUT", `/npc-lists/${list.id}/module`, { json: { sections: [] } })).data.list.module.style, undefined, "left out: the house style");
 
