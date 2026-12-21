@@ -28,7 +28,7 @@ export function startCharacterApi(name, extraEnv = {}) {
     // settings are the production database's.
     // WS_CHARACTER_API_PUBLIC_URL blank: the hourly publish exports rules-api/.env, and its live URL
     // made this server treat its own media addresses as foreign (test-limits "only our picture kept").
-    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_MODULE_FILES_DIR: join(work, "module-files"), WS_COOKIE_DOMAIN: "", WS_CHARACTER_API_PUBLIC_URL: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, WS_MAIL_CAPTURE_FILE: join(work, "mail.jsonl"), TMPDIR: work, ...extraEnv },
+    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_MODULE_FILES_DIR: join(work, "module-files"), WS_COOKIE_DOMAIN: "", WS_CHARACTER_API_PUBLIC_URL: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, WS_MAIL_CAPTURE_FILE: join(work, "mail.jsonl"), MAIL_FROM: "", TMPDIR: work, ...extraEnv },
     stdio: ["ignore", "ignore", "pipe"],
   });
   let serverLog = "";
@@ -117,7 +117,7 @@ export function startCharacterApi(name, extraEnv = {}) {
       });
   }
 
-  /** The emails the API "sent" so far (needs MAIL_FROM in extraEnv; nothing leaves the machine). */
+  /** The emails the API "sent" so far (needs MAIL_FROM in extraEnv: the server never inherits the real one; nothing leaves the machine). */
   const sentMail = () => {
     const file = join(work, "mail.jsonl");
     return existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
