@@ -93,7 +93,7 @@ async function run() {
   assert.ok(suspended.data.user.suspension.until, "an end date");
   const share = await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "item", entry: { name: "New Thing" } } });
   assert.deepEqual([share.status, share.data.error], [403, "account_suspended"]);
-  assert.match(share.data.details.message, /suspended until/);
+  assert.match(share.data.details.message, /suspended until .*Reason: Slurs in shared gear\./);
   assert.equal((await gm.client.req("POST", "/homebrew", { json: { kind: "item", entry: { name: "Private Thing" } } })).status, 201, "private work goes on");
   assert.equal((await gm.client.req("POST", "/npc-lists", { json: { name: "Shared List", visibility: "public" } })).data.error, "account_suspended");
   assert.ok((await gm.client.req("GET", "/auth/session")).data.user.suspension.until);
@@ -101,7 +101,7 @@ async function run() {
 
   // Closed (no end date), then lifted.
   assert.equal((await suspend({ userId: gm.id, days: null })).data.user.suspension.until, null);
-  assert.equal((await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "item", entry: { name: "New Thing" } } })).data.details.message, "Your account can no longer share on Whisperspace.");
+  assert.equal((await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "item", entry: { name: "New Thing" } } })).data.details.message, "Your account can no longer share on Whisperspace. If you think we got it wrong, see whisperspace.com/community-guidelines.");
   assert.equal((await admin.client.req("POST", "/admin/users/unsuspend", { json: { userId: gm.id } })).data.user.suspension, null);
   assert.equal((await gm.client.req("POST", "/homebrew?visibility=public", { json: { kind: "item", entry: { name: "New Thing" } } })).status, 201);
   assert.equal((await gm.client.req("GET", "/auth/session")).data.user.suspension, null);

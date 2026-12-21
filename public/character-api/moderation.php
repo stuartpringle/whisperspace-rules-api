@@ -282,9 +282,11 @@ function user_suspension(?array $user): ?array {
 }
 
 function suspension_message(array $suspension): string {
-  return $suspension["until"]
+  $message = $suspension["until"]
     ? "Your account is suspended until " . gmdate("j F Y", (int)strtotime($suspension["until"])) . ", so you can't share for now."
     : "Your account can no longer share on Whisperspace.";
+  if (!empty($suspension["reason"])) $message .= " Reason: " . $suspension["reason"];
+  return $message . " If you think we got it wrong, see whisperspace.com/community-guidelines.";
 }
 
 function admin_fetch_user(PDO $pdo, string $id): array {
