@@ -481,6 +481,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_report_review_schema($pdo);
   ensure_report_email_schema($pdo);
   ensure_session_links_table($pdo);
+  ensure_ai_made_table($pdo); // last: its first run looks through the AI jobs' tables
 }
 
 /** A MySQL column's DATA_TYPE in lower case ("text", "mediumtext", ...), or null if it's missing. */
@@ -493,6 +494,16 @@ SQL
   $stmt->execute([":table" => $table, ":column" => $column]);
   $type = $stmt->fetchColumn();
   return is_string($type) ? strtolower($type) : null;
+}
+
+function table_exists(PDO $pdo, string $table): bool {
+  if (is_mysql_driver(db_driver())) {
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table");
+  } else {
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = :table");
+  }
+  $stmt->execute([":table" => $table]);
+  return (int)$stmt->fetchColumn() > 0;
 }
 
 function column_exists(PDO $pdo, string $table, string $column): bool {
@@ -2616,6 +2627,7 @@ require_once __DIR__ . "/modules.php";
 require_once __DIR__ . "/module-files.php";
 require_once __DIR__ . "/module-map-jobs.php";
 require_once __DIR__ . "/homebrew.php";
+require_once __DIR__ . "/content-ai.php";
 require_once __DIR__ . "/moderation.php";
 require_once __DIR__ . "/moderation-review.php";
 require_once __DIR__ . "/report-email.php";

@@ -227,10 +227,12 @@ function homebrew_clean_body(array $body): array {
   if ($description !== null && (!is_string($description) || mb_strlen($description) > HOMEBREW_TEXT_MAX)) {
     $errors[] = "description must be text of at most " . HOMEBREW_TEXT_MAX . " characters";
   }
+  $ai = [];
+  content_ai_clean($body, $ai, $errors);
   if ($errors) respond_error(400, "validation_failed", $errors);
   $out = ["kind" => $kind, "entry" => $clean];
   if (is_string($description) && trim($description) !== "") $out["description"] = trim($description);
-  return $out;
+  return $out + $ai;
 }
 
 /**
@@ -449,7 +451,7 @@ function homebrew_view(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey,
     "updatedAt" => $row["updated_at"],
     "publishedAt" => $row["published_at"] ?? null,
     "sourceId" => $row["source_id"] ?? null,
-  ] + content_meta($row, $user, $hasValidApiKey, $authors);
+  ] + array_intersect_key($data, array_flip(["aiUse", "aiNote"])) + content_meta($row, $user, $hasValidApiKey, $authors);
 }
 
 function homebrew_respond(PDO $pdo, int $code, array $row, ?array $user, bool $hasValidApiKey): void {
@@ -461,7 +463,7 @@ function homebrew_respond(PDO $pdo, int $code, array $row, ?array $user, bool $h
 function homebrew_write(PDO $pdo, string $id, array $clean, string $visibility, ?array $insert, ?array $previous = null): array {
   $now = gmdate("c");
   $data = json_encode(
-    ["entry" => (object)$clean["entry"]] + (isset($clean["description"]) ? ["description" => $clean["description"]] : []),
+    ["entry" => (object)$clean["entry"]] + array_intersect_key($clean, array_flip(["description", "aiUse", "aiNote"])),
     JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
   );
   // First made public (or official): the "newest" order of the community pages.
@@ -656,6 +658,7 @@ function homebrew_create(PDO $pdo, bool $hasValidApiKey): void {
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "gear");
   if ($visibility === "public") require_can_share($user);
   $clean = homebrew_clean_body($body);
+  if ($visibility === "official" && ($clean["aiUse"] ?? null) === "some") content_require_ai_free_for_official($pdo, "homebrew", ["data" => json_encode($clean)]);
   rate_limit(120, 3600, "homebrew-write");
   homebrew_require_room($pdo, $user);
   $row = homebrew_write($pdo, uuid4(), $clean, $visibility, ["owner_user_id" => $user["id"] ?? null]);
@@ -669,6 +672,7 @@ function homebrew_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKe
   if ($visibility === "public" && $row["visibility"] !== "public") require_can_share($user);
   content_require_shareable($row, $visibility, $user, $hasValidApiKey);
   $clean = homebrew_clean_body($body);
+  if ($visibility === "official" && ($clean["aiUse"] ?? null) === "some") content_require_ai_free_for_official($pdo, "homebrew", ["data" => json_encode($clean)]);
   rate_limit(120, 3600, "homebrew-write");
   $updated = homebrew_write($pdo, $row["id"], $clean, $visibility, null, $row);
   npc_cleanup_media($pdo, array_diff(homebrew_media_files($row), homebrew_media_files($updated)));
@@ -682,6 +686,7 @@ function homebrew_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
   $data = json_decode($source["data"] ?? "", true);
   $clean = ["kind" => $source["kind"], "entry" => is_array($data["entry"] ?? null) ? homebrew_entry_for_viewer($pdo, $source, $data["entry"], $user) : ["name" => $source["name"]]];
   if (isset($data["description"])) $clean["description"] = $data["description"];
+  $clean += array_intersect_key(is_array($data) ? $data : [], array_flip(["aiUse", "aiNote"]));
   $row = homebrew_write($pdo, uuid4(), $clean, "private", ["owner_user_id" => $user["id"], "source_id" => $source["id"]]);
   homebrew_respond($pdo, 201, $row, $user, $hasValidApiKey);
 }

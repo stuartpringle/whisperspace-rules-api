@@ -215,6 +215,7 @@ function npc_generate_store_result(PDO $pdo, array $job): void {
     foreach ($records as [$record, $notes, $subject]) {
       if ($pictures !== null) $record["images"] = npc_images_from_files($pictures);
       npc_write($pdo, $record, ["owner_user_id" => $job["requested_by"], "visibility" => "private"], true);
+      ai_made_mark($pdo, "npc", $record["id"]);
       if ($autoImages) npc_image_queue_missing($pdo, $record, $subject, $job["requested_by"], $pictures["portrait"] ?? null);
       if ($listId !== null) npc_list_add($pdo, $listId, $record["id"]);
       $summary[] = ["id" => $record["id"], "name" => $record["name"], "tier" => $record["tier"], "type" => $record["type"], "notes" => $notes];

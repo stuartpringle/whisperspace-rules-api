@@ -81,6 +81,9 @@ function validate_npc_record(array $record): array {
   if (is_string($record["name"] ?? null) && trim($record["name"]) === "") {
     $errors[] = "name must not be empty";
   }
+  if (is_string($record["aiNote"] ?? null) && mb_strlen($record["aiNote"]) > CONTENT_AI_NOTE_MAX) {
+    $errors[] = "aiNote is too long (max " . CONTENT_AI_NOTE_MAX . ")";
+  }
   return $errors;
 }
 
@@ -113,7 +116,8 @@ function npc_fetch_row(PDO $pdo, string $id): ?array {
 }
 
 function npc_respond(PDO $pdo, int $code, array $row, ?array $user, bool $hasValidApiKey): void {
-  respond($code, ["record" => npc_decode($row), "meta" => npc_meta($row, $user, $hasValidApiKey, content_authors($pdo, [$row]))]);
+  $meta = npc_meta($row, $user, $hasValidApiKey, content_authors($pdo, [$row])) + npc_ai_meta(npc_ai_made_map($pdo, [$row]), $row["id"]);
+  respond($code, ["record" => npc_decode($row), "meta" => $meta]);
 }
 
 function npc_write(PDO $pdo, array $record, array $columns, bool $insert): array {
@@ -483,6 +487,7 @@ function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasVal
   $authors = content_authors($pdo, $rows);
   $uses = content_uses($pdo, "npc", $rows);
   $drawing = npc_images_pending($pdo, $rows, $user);
+  $aiMade = npc_ai_made_map($pdo, $rows);
   $items = [];
   foreach ($rows as $row) {
     $record = npc_decode($row);
@@ -498,7 +503,7 @@ function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasVal
       "updatedAt" => $row["updated_at"],
       "createdAt" => $row["created_at"],
       "uses" => $uses[$row["id"]] ?? 0,
-    ] + (isset($drawing[$row["id"]]) ? ["imagesPending" => true] : []) + npc_meta($row, $user, $hasValidApiKey, $authors);
+    ] + (isset($drawing[$row["id"]]) ? ["imagesPending" => true] : []) + (($record["aiUse"] ?? null) === "some" ? ["aiUse" => "some"] : []) + npc_meta($row, $user, $hasValidApiKey, $authors) + npc_ai_meta($aiMade, $row["id"]);
   }
   respond(200, ["items" => $items]);
 }
@@ -538,6 +543,7 @@ function npc_create(PDO $pdo, bool $hasValidApiKey): void {
   $errors = validate_npc_record($body);
   if ($errors) respond_error(400, "validation_failed", $errors);
   if (npc_fetch_row($pdo, $body["id"])) respond_error(409, "conflict", ["message" => "NPC already exists"]);
+  if ($visibility === "official") content_require_ai_free_for_official($pdo, "npc", ["id" => $body["id"], "name" => $body["name"], "data" => npc_encode($body)]);
   $row = npc_write($pdo, $body, ["owner_user_id" => $user["id"] ?? null, "visibility" => $visibility], true);
   npc_respond($pdo, 201, $row, $user, $hasValidApiKey);
 }
@@ -568,6 +574,7 @@ function npc_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): v
   rate_limit(600, 3600, "npc-write", (string)($user["id"] ?? "api-key"));
   $errors = validate_npc_record($body);
   if ($errors) respond_error(400, "validation_failed", $errors);
+  if ($visibility === "official") content_require_ai_free_for_official($pdo, "npc", ["id" => $row["id"], "name" => $body["name"], "data" => npc_encode($body)]);
   $updated = npc_write($pdo, $body, ["visibility" => $visibility], false);
   npc_respond($pdo, 200, $updated, $user, $hasValidApiKey);
 }
@@ -585,6 +592,8 @@ function npc_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
     "visibility" => "private",
     "source_npc_id" => $source["id"],
   ], true);
+  // A copy of a stat block our AI drafted was drafted by AI too (its pictures are the same files).
+  if (ai_made_ids($pdo, "npc", [$source["id"]])) ai_made_mark($pdo, "npc", $row["id"]);
   npc_respond($pdo, 201, $row, $user, $hasValidApiKey);
 }
 
