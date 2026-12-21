@@ -28,10 +28,9 @@ const REPORT_ACK_GUIDELINES_URL = "https://whisperspace.com/community-guidelines
 
 /** Thanks someone for a report; $what names the entry ("" when we don't know). True if sent. */
 function report_ack_send(string $to, string $what): bool {
-  $about = $what !== "" ? "“{$what}”" : "what you reported";
+  $thanks = $what !== "" ? "Thanks for telling us about “{$what}”." : "Thanks for your report.";
   $lines = [
-    "Thanks for telling us about {$about}. A moderator will look at it against our community guidelines: " . REPORT_ACK_GUIDELINES_URL,
-    "An AI tool reads each report first and writes notes for the moderator; a person makes every decision.",
+    "{$thanks} A moderator will look at it against our community guidelines: " . REPORT_ACK_GUIDELINES_URL,
     "We never tell creators who reported their work, and we don't usually write back with the outcome. If you have more to add, email reports@whisperspace.com.",
     "Whisperspace",
   ];

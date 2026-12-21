@@ -123,10 +123,16 @@ async function run() {
   assert.equal((await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: loneEmail.id, action: "dismissed" } })).status, 200);
   assert.equal((await mail({ from: "spoofed@example.org", subject: "Hi", text: "Unverified sender." })).status, 201);
   assert.equal(thanks().length, before + 1, "no thank-you unless the Worker says a reply is safe");
-  const extraJob = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
-  await post(extraJob.id, { priority: "low", suggestion: "dismiss", summary: "Hi.", guidelines: [] });
-  const extra = (await admin.client.req("GET", "/admin/reports")).data.emails.find((e) => e.subject === "Hi");
-  await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: extra.id, action: "dismissed" } });
+  // Nothing named: a plain thanks.
+  assert.equal((await mail({ from: "plain@example.org", subject: "Hi", text: "Something on your site.", autoReplyOk: true })).status, 201);
+  assert.ok(thanks().at(-1).TextBody.startsWith("Thanks for your report. A moderator will look at it"), thanks().at(-1).TextBody);
+  for (let i = 0; i < 2; i++) {
+    const extraJob = (await worker.req("POST", "/report-review-jobs/claim")).data.job;
+    await post(extraJob.id, { priority: "low", suggestion: "dismiss", summary: "Hi.", guidelines: [] });
+  }
+  for (const extra of (await admin.client.req("GET", "/admin/reports")).data.emails.filter((e) => e.subject === "Hi")) {
+    await admin.client.req("POST", "/admin/reports/email-resolve", { json: { id: extra.id, action: "dismissed" } });
+  }
 
   // Emailed reports: the inbound key only; the sender's address reaches admins, never the AI.
   const inbound = (key, json) => new Client(key ? { "X-WS-Inbound-Key": key } : {}).req("POST", "/inbound/report-email", { json });
