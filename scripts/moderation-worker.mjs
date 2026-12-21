@@ -63,7 +63,7 @@ How to judge:
 
 Priority:
 - critical: sexual content involving minors, credible threats of violence, someone's private personal details (doxxing), or anything else that may be illegal or put someone in danger. A person should act within hours.
-- high: a clear break of the guidelines, such as racism or other attacks on real people or groups, harassment of a real person, sexual content or nudity, or copying another creator's work wholesale.
+- high: a clear break of the guidelines, such as attacks on people for who they are, harassment of a real person, sexual content or nudity, or copying another creator's work wholesale.
 - normal: a possible break that needs a person's judgment, including AI use that isn't disclosed.
 - low: the report looks unfounded, or is about quality or game balance rather than the guidelines.
 

@@ -29,11 +29,11 @@ declare(strict_types=1);
 // (require_can_share); hideShared also hides everything it shares now.
 
 const CONTENT_REPORTS_TABLE = "content_reports";
-// The community guidelines' sections, named for what the content does (Stuart's wording rule,
-// codex-shared/wording-check.sh). Reports from before 20 Dec 2026 used a reason that is now
-// "other" (moderation_retire_old_reasons).
-const REPORT_REASONS = ["attack", "private_info", "sexual", "illegal", "spam", "broken", "stolen", "ai", "other"];
-const REPORT_RETIRED_REASONS = ["offensive"]; // wording-check: allow (a retired id)
+// The builder's report reasons ("attack" is "Attacks or harassment"). Retired ids are filed and
+// stored as "other" (moderation_retire_old_reasons): the first one broke Stuart's wording rule
+// (codex-shared/wording-check.sh); the other three were offered briefly on 20 Dec 2026.
+const REPORT_REASONS = ["attack", "spam", "broken", "stolen", "ai", "other"];
+const REPORT_RETIRED_REASONS = ["offensive", "private_info", "sexual", "illegal"]; // wording-check: allow (retired ids)
 const REPORT_NOTE_MAX = 500;
 const REPORT_ACTIONS = ["hide" => "hidden", "restore" => "restored", "promote" => "promoted", "dismiss" => "dismissed"];
 const SUSPENSION_MAX_DAYS = 365;
