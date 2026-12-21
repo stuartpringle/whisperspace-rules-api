@@ -18,7 +18,8 @@ export function startCharacterApi(name, extraEnv = {}) {
   const work = mkdtempSync(join(tmpdir(), `ws-${name}-test-`));
   const dbPath = join(work, "test.sqlite");
   const mediaDir = join(work, "media");
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  // A port the OS says is free (a random one could be in use: one did fail the hourly publish, 21 Dec).
+  const port = Number(execFileSync(PHP, ["-r", '$s = stream_socket_server("tcp://127.0.0.1:0"); echo explode(":", stream_socket_get_name($s, false))[1];'], { encoding: "utf8" }));
   const base = `http://127.0.0.1:${port}/character-api`;
   const workerKey = "test-worker-key";
 
