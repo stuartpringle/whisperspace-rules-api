@@ -12,7 +12,7 @@ declare(strict_types=1);
 //   GET    /community/lists[?q=&sort=popular|new&limit=&offset=&type=module|list&length=]  public lists with at least one visible NPC
 //          (type: only modules, or only plain lists; length: modules of that length, MODULE_LENGTHS;
 //          browsing gives each module's card, not the module itself)
-//   GET    /community/lists/:id                 one public list (or your own)
+//   GET    /community/lists/:id                 one public list (or your own; admins: any, hidden ones too)
 //   PUT    /community/lists/:id/follow          follow a public list (not your own)
 //   DELETE /community/lists/:id/follow
 //   GET    /npcs?list=<id>                      (npcs.php) members you can see; public lists need no login
@@ -140,7 +140,8 @@ function npc_list_fetch_viewable(PDO $pdo, string $listId, ?array $user): array 
   $stmt = $pdo->prepare("SELECT * FROM " . NPC_LISTS_TABLE . " WHERE id = :id");
   $stmt->execute([":id" => $listId]);
   $row = $stmt->fetch(PDO::FETCH_ASSOC);
-  if ($row && (($row["visibility"] ?? "private") === "public" || ($user && $row["owner_user_id"] === $user["id"]))) return $row;
+  // Admins read every list and module, hidden and private ones too (moderation needs to see them).
+  if ($row && (($row["visibility"] ?? "private") === "public" || ($user && ($row["owner_user_id"] === $user["id"] || !empty($user["is_admin"]))))) return $row;
   if (!$user) respond_error(401, "unauthenticated");
   respond_error(404, "list_not_found");
 }
@@ -178,6 +179,8 @@ function community_list_item(array $row, ?array $viewer): array {
     "name" => $row["name"],
     "description" => $row["description"],
     "visibility" => $row["visibility"] ?? "private",
+    // A moderator hid it (admins can still open it; community.php).
+    "hidden" => !empty($row["hidden_at"]),
     "author" => $row["author"] ?? null,
     "owned" => $viewer !== null && $row["owner_user_id"] === $viewer["id"],
     "count" => (int)$row["npc_count"],

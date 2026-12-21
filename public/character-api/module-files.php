@@ -207,7 +207,8 @@ function module_files_sweep(PDO $pdo, string $listId, bool $all = false): void {
 function module_file_visible(PDO $pdo, array $list, ?array $user, string $fileId): ?array {
   $row = module_file_row($pdo, $fileId);
   if (!$row || $row["list_id"] !== $list["id"] || $row["status"] !== "ready") return null;
-  if ($user !== null && ($list["owner_user_id"] ?? null) === $user["id"]) return $row;
+  // The owner and admins get any of the module's files; others only those its version uses.
+  if ($user !== null && (($list["owner_user_id"] ?? null) === $user["id"] || !empty($user["is_admin"]))) return $row;
   $module = module_list_fields($pdo, $list, $user)["module"] ?? null;
   return isset(module_file_refs($module)[$fileId]) ? $row : null;
 }

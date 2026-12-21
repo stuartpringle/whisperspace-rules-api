@@ -92,6 +92,13 @@ async function run() {
   const mine = (await gm.client.req("GET", "/npc-lists")).data.items.find((l) => l.id === list.id);
   assert.deepEqual([mine.visibility, mine.hidden], ["private", true]);
   assert.equal((await gm.client.req("PUT", `/npc-lists/${list.id}`, { json: { visibility: "public" } })).data.error, "hidden_by_moderator");
+  // Admins read any list, hidden or private, and what's in it; others still get a 404.
+  const asAdmin = await admin.client.req("GET", `/community/lists/${list.id}`);
+  assert.deepEqual([asAdmin.status, asAdmin.data.list.hidden, asAdmin.data.list.owned], [200, true, false]);
+  assert.equal((await admin.client.req("GET", `/npcs?list=${list.id}`)).status, 200);
+  assert.equal((await fan.client.req("GET", `/community/lists/${list.id}`)).status, 404);
+  assert.equal((await fan.client.req("GET", `/npcs?list=${list.id}`)).status, 404);
+  assert.equal((await gm.client.req("GET", `/community/lists/${list.id}`)).data.list.hidden, true);
 
   assert.equal((await report(troll, { type: "homebrew", id: item.id, reason: "spam" })).status, 201);
   assert.equal((await resolve({ type: "homebrew", id: item.id, action: "dismiss" })).data.target.visibility, "public");
