@@ -578,6 +578,16 @@ Another app can use a user's bestiary with an integration token (`public/charact
   - `POST /character-api/integrations/npcs/generate { name?, prompt?, tier?, type?, source?, listId?, portrait? }` always draws pictures (`autoImages`): with `portrait` it is the portrait at once (plus a cropped token) and the AI draws a token from it as a reference; without one the AI draws a portrait, then a token from that portrait. `portrait` errors: `400 invalid_image`, `413 image_too_large`, `415 unsupported_image`; 30 uploads/hour per token. Returns `202 { job }` (admin owners only, else `403 admin_required`; never asks the AI's questions). `GET /character-api/integrations/npcs/generate/:id` → `{ job: { id, status, error, npcs: [{ id, name, url }], createdAt, finishedAt } }`.
 - Builder URLs use `WS_BUILDER_URL` (default `https://builder.whisperspace.com`).
 
+#### Session recaps (The Transcribinator)
+
+Recaps live on the Transcribinator; a campaign page reads them live (`public/character-api/transcribinator.php`; test `scripts/test-transcribinator.mjs`).
+- `PUT /character-api/integrations/transcribinator { readKey }` (integration token, `Authorization: Bearer wsi_…`): the Transcribinator's read-only key for the campaigns linked with that token (as players see them). Sent again on every relink, replacing the old one; `DELETE` on the same path forgets it. `400 invalid_read_key` (empty, spaces, over 200 characters); `503 secrets_not_configured` when the server has no `WS_SECRETS_KEY`. Kept per token in `integration_partner_keys`, sealed with libsodium secretbox (`secrets.php`); never returned. Revoking the `wsi_` token ends its use.
+- `GET /character-api/campaigns/:id/transcribinator` (GM) → `{ connected, linked: { campaignId, name, url? } | null, campaigns?: [{ id, name, url? }], error? }`: every campaign the GM's keys list.
+- `PUT /character-api/campaigns/:id/transcribinator { campaignId | null }` (GM) → `{ linked }`: links one of them (`409 transcribinator_not_connected`, `404 transcribinator_campaign_not_found`, `502 transcribinator_unavailable`) or unlinks. Kept in the campaign state as `transcribinator` (with the linking GM and token; only this route changes it; players don't see it).
+- `GET /character-api/campaigns/:id/recaps` (any member) → `{ linked, campaign?: { name, url? }, sessions: [{ id, date, n?, title, summary, hasNotes, url?, thumb? }], status: ok | relink | unavailable }`, newest first, at most 50, cached 5 minutes. `relink`: the linking GM's key is gone or refused. Session `url` is the Transcribinator's page (needs a Discord sign-in).
+- Their API: `WS_TRANSCRIBINATOR_API_URL` (default `https://discord-transcribe-bot.stuartpringle.dev`), `GET /api/v1/campaigns` and `GET /api/v1/campaigns/:id/sessions` with `Authorization: Bearer <readKey>`; only `https` links and images from it are passed on.
+- Server setup: `bash scripts/make-secrets-key.sh` adds `WS_SECRETS_KEY` to `rules-api/.env` once (never replaces it: that would make every sealed key unreadable).
+
 ## Codex Audit Guardrails
 
 Local operational files:

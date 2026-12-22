@@ -23,6 +23,7 @@ declare(strict_types=1);
 //   from it (when the NPC has no token); generate also has the AI draw a token from it, or, without
 //   one, a portrait and token.
 //                       GET  /integrations/npcs/generate/:jobId
+//                       PUT|DELETE /integrations/transcribinator { readKey }  (transcribinator.php)
 
 require_once __DIR__ . "/npc-generate-jobs.php";
 
@@ -236,6 +237,9 @@ function handle_integrations(PDO $pdo, array $tail): void {
       "canGenerate" => $actor["is_admin"] && in_array("npcs:generate", $actor["scopes"], true),
     ]);
   }
+
+  // The Transcribinator's read key for this account (transcribinator.php).
+  if ($path === "transcribinator") handle_integration_partner_key($pdo, $actor, $method);
 
   if ($method === "GET" && $path === "lists") {
     integration_require_scope($actor, "npcs:read");

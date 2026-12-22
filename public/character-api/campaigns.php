@@ -39,6 +39,7 @@ declare(strict_types=1);
 //   DELETE /campaigns/:id/downtime/actions/:actionId   a player: their own unanswered one; a GM: any
 //   GET    /campaigns/:id/journal             { items }: your entries and the ones others shared with the table
 //   POST   /campaigns/:id/journal             { title, text, shared }  201 { entry }; PUT/DELETE /journal/:entryId: the author (a GM may delete shared ones)
+//   GET|PUT /campaigns/:id/transcribinator, GET /campaigns/:id/recaps   the Transcribinator's recaps (transcribinator.php)
 //   DELETE /campaigns/:id                     owner
 //
 // GMs: the owner and up to 5 co-GMs (members with role gm). Co-GMs do everything the owner does but
@@ -251,6 +252,8 @@ function campaign_clean_state($raw): array {
     if (($text = campaign_str($l["text"] ?? null, CAMPAIGN_LIMITS["text"])) !== null) $out["text"] = $text;
     return $out;
   });
+  // The linked Transcribinator campaign (transcribinator.php; its own route).
+  if (($link = campaign_clean_transcribinator($raw["transcribinator"] ?? null)) !== null) $state["transcribinator"] = $link;
   if (strlen(json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > CAMPAIGN_STATE_MAX) respond_error(413, "campaign_too_large");
   return $state;
 }
@@ -768,6 +771,8 @@ function handle_campaigns(PDO $pdo, array $tail): void {
       $state = array_key_exists("state", $body) ? campaign_clean_state($body["state"]) : $current;
       // Seats, what was shown, the party and downtime have their own routes (players and the VTT change them too).
       foreach (["seats", "shown", "party", "downtime"] as $own) $state[$own] = $current[$own];
+      if (isset($current["transcribinator"])) $state["transcribinator"] = $current["transcribinator"];
+      else unset($state["transcribinator"]);
       // Pregens: the GMs' own characters.
       $state["pregens"] = array_values(array_filter($state["pregens"], fn($id) => campaign_gm_owns_character($pdo, $id, $gmIds)));
       if (!campaign_save_state($pdo, $row, $state, $fields)) respond(409, ["error" => "campaign_changed", "campaign" => campaign_public($pdo, campaign_row($pdo, $row["id"]), $role, $user)]);
@@ -1018,6 +1023,8 @@ function handle_campaigns(PDO $pdo, array $tail): void {
   if ($part === "downtime") campaign_downtime_route($pdo, $row, $tail, $method, $gm, $uid, $user);
 
   if ($part === "journal") campaign_journal_route($pdo, $row, $tail, $method, $gm, $uid);
+
+  if ($part === "transcribinator" || $part === "recaps") campaign_transcribinator_route($pdo, $row, $tail, $method, $gm, $uid);
 
   respond_error(404, "not_found");
 }

@@ -2640,6 +2640,8 @@ if (count($tail) === 0) {
       "GET|POST /character-api/integration-tokens, DELETE /character-api/integration-tokens/:id (session)",
       "GET|POST /character-api/npc-lists, GET|PUT|DELETE /character-api/npc-lists/:id, PUT|DELETE /character-api/npc-lists/:id/npcs/:npcId (session)",
       "GET /character-api/integrations/me|npcs|lists (integration token)",
+      "PUT|DELETE /character-api/integrations/transcribinator (integration token: the Transcribinator's read key for the account)",
+      "GET|PUT /character-api/campaigns/:id/transcribinator (GM), GET /character-api/campaigns/:id/recaps (members)",
       "POST /character-api/integrations/npcs/drafts|generate, GET /character-api/integrations/npcs/generate/:id (integration token)",
     ],
   ]);
@@ -2656,7 +2658,9 @@ require_once __DIR__ . "/content-ai.php";
 require_once __DIR__ . "/moderation.php";
 require_once __DIR__ . "/moderation-review.php";
 require_once __DIR__ . "/report-email.php";
+require_once __DIR__ . "/secrets.php";
 require_once __DIR__ . "/integrations.php";
+require_once __DIR__ . "/transcribinator.php";
 require_once __DIR__ . "/session-link.php";
 require_once __DIR__ . "/supporters.php";
 require_once __DIR__ . "/campaigns.php";
