@@ -1612,6 +1612,9 @@ function google_oauth_discovery_url(string $state): string {
     "scope" => "openid email",
     "access_type" => "offline",
     "include_granted_scopes" => "true",
+    // Always show Google's account picker: without it Google signs in with the browser's current
+    // Google account, and someone with several can't choose (Stuart, 2026-12-22).
+    "prompt" => "select_account",
   ];
   if ($state !== "") $params["state"] = $state;
   return "https://accounts.google.com/o/oauth2/v2/auth?" . http_build_query($params);

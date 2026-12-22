@@ -48,6 +48,7 @@ async function googleSignIn(client, who, returnTo = `${BUILDER}/bestiary`) {
   const start = await client.req("GET", `/auth/oauth/google?state=${encodeURIComponent(returnTo)}`, { redirect: "manual" });
   assert.equal(start.status, 302);
   const state = new URL(start.headers.get("location")).searchParams.get("state");
+  assert.equal(new URL(start.headers.get("location")).searchParams.get("prompt"), "select_account", "Google shows its account picker");
   return client.req("GET", `/auth/oauth/google?code=${who}&state=${encodeURIComponent(state)}`, { redirect: "manual" });
 }
 
