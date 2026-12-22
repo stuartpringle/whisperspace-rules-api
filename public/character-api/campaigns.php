@@ -33,9 +33,9 @@ declare(strict_types=1);
 //   POST   /campaigns/:id/transfer            { userId }: owner hands the campaign to a co-GM (and stays on as a co-GM)
 //   POST   /campaigns/:id/party               any member: { op: credits, add } | { op: add, items, credits?, from? } | { op: quantity, itemId, quantity }
 //                                             | { op: take, itemIds, credits?, to? } | { op: ship, ship: { name, notes? } | null }   { party, taken? }
-//   PUT    /campaigns/:id/downtime            { open?, note?, clearDone? }  GM
+//   PUT    /campaigns/:id/downtime            { open?, visibility?: private|table, note?, clearDone? }  GM
 //   POST   /campaigns/:id/downtime/actions    { text, seatId? }: a player for their seat while downtime is open; a GM for any seat
-//   PUT    /campaigns/:id/downtime/actions/:actionId   a player: { text } of their own unanswered one; a GM: { text?, result?, done? }
+//   PUT    /campaigns/:id/downtime/actions/:actionId   a player: { text } of their own unanswered one; a GM: { text?, result?, done?, resultShown? }
 //   DELETE /campaigns/:id/downtime/actions/:actionId   a player: their own unanswered one; a GM: any
 //   GET    /campaigns/:id/journal             { items }: your entries and the ones others shared with the table
 //   POST   /campaigns/:id/journal             { title, text, shared }  201 { entry }; PUT/DELETE /journal/:entryId: the author (a GM may delete shared ones)
@@ -56,7 +56,8 @@ declare(strict_types=1);
 //   notes? (GM only),
 //   party: { credits, items: [loot item: { id, kind, ref?, gearType?, name, quantity?, ammo?, durability?, effect?, homebrew? }],
 //            ship?: { name, notes? }, history: [{ at, by, text }] } (everyone; its own route),
-//   downtime: { open, note?, actions: [{ id, seatId, text, result?, done }] } (players: their seat's; its own routes),
+//   downtime: { open, visibility: private|table, note?, actions: [{ id, seatId, text, result?, done, resultShown }] }
+//             (players: their seat's, everyone's actions in table mode, and answers shown to everyone; its own routes),
 //   merchants: [{ id, name, notes?, shop: { mode, pricePercent, sellPercent, hiddenCategories, hiddenItems, maxCost, stock? }, shown }],
 //   lore: [{ id, name, text?, shown }] }
 // Journal entries are rows of their own (campaign_journal): private to the author, or shared with the table.
@@ -225,11 +226,13 @@ function campaign_clean_state($raw): array {
   if (($notes = campaign_str($raw["notes"] ?? null, CAMPAIGN_LIMITS["notes"])) !== null) $state["notes"] = $notes;
   $state["party"] = campaign_clean_party($raw["party"] ?? null);
   $downtime = is_array($raw["downtime"] ?? null) ? $raw["downtime"] : [];
-  $state["downtime"] = ["open" => ($downtime["open"] ?? false) === true, "actions" => campaign_items($downtime["actions"] ?? null, CAMPAIGN_LIMITS["downtimeActions"], function (array $a): ?array {
+  // visibility: "private" (players see their own seat's actions), "table" (everyone's actions; answers stay private).
+  $state["downtime"] = ["open" => ($downtime["open"] ?? false) === true, "visibility" => ($downtime["visibility"] ?? null) === "table" ? "table" : "private", "actions" => campaign_items($downtime["actions"] ?? null, CAMPAIGN_LIMITS["downtimeActions"], function (array $a): ?array {
     $seatId = campaign_id_value($a["seatId"] ?? null);
     $text = campaign_str($a["text"] ?? null, CAMPAIGN_LIMITS["downtimeText"]);
     if ($seatId === null || $text === null) return null;
-    $out = ["seatId" => $seatId, "text" => $text, "done" => ($a["done"] ?? false) === true];
+    // resultShown: the GM showed this answer (and so the action) to everyone.
+    $out = ["seatId" => $seatId, "text" => $text, "done" => ($a["done"] ?? false) === true, "resultShown" => ($a["resultShown"] ?? false) === true];
     if (($result = campaign_str($a["result"] ?? null, CAMPAIGN_LIMITS["downtimeText"])) !== null) $out["result"] = $result;
     return $out;
   })];
@@ -343,6 +346,23 @@ function campaign_clean_shown(array $s): ?array {
   return $out;
 }
 
+/**
+ * Downtime as a player sees it: their own seat's actions with answers; in "table" mode everyone's
+ * actions; any action whose answer the GM showed to everyone, with it. Others' answers stay out.
+ */
+function campaign_player_downtime(array $downtime, ?array $seat): array {
+  $actions = [];
+  foreach ($downtime["actions"] as $a) {
+    $mine = $seat !== null && $a["seatId"] === $seat["id"];
+    if (!$mine && !$a["resultShown"] && $downtime["visibility"] !== "table") continue;
+    if (!$mine && !$a["resultShown"]) unset($a["result"]);
+    $actions[] = $a;
+  }
+  $out = ["open" => $downtime["open"], "visibility" => $downtime["visibility"], "actions" => $actions];
+  if (isset($downtime["note"])) $out["note"] = $downtime["note"];
+  return $out;
+}
+
 /** What a player sees of the state: shown quests, log entries, factions and what was shown to them; no GM notes, progress or pregens' ids. */
 function campaign_player_state(array $state, ?array $seat): array {
   $shown = fn(array $items) => array_values(array_filter($items, fn($i) => ($i["shown"] ?? false) === true));
@@ -356,7 +376,7 @@ function campaign_player_state(array $state, ?array $seat): array {
     // Shown to the whole table, or to this player's VTT player.
     "shown" => array_values(array_filter($state["shown"] ?? [], fn($s) => !isset($s["to"]) || ($obrId !== null && in_array($obrId, $s["to"], true)))),
     "party" => $state["party"],
-    "downtime" => ["open" => $state["downtime"]["open"], "actions" => array_values(array_filter($state["downtime"]["actions"], fn($a) => $seat !== null && $a["seatId"] === $seat["id"]))] + (isset($state["downtime"]["note"]) ? ["note" => $state["downtime"]["note"]] : []),
+    "downtime" => campaign_player_downtime($state["downtime"], $seat),
     "merchants" => $shown($state["merchants"] ?? []),
     "lore" => $shown($state["lore"] ?? []),
   ];
@@ -540,6 +560,49 @@ function campaign_remove_member(PDO $pdo, array $row, string $target): void {
   $gmIds = array_values(array_diff(campaign_gm_ids($pdo, $row), [$target]));
   campaign_update($pdo, $row, fn(array $state) => campaign_open_seat_of($pdo, $state, $target, $gmIds));
   $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND user_id = :u")->execute([":c" => $row["id"], ":u" => $target]);
+}
+
+function campaign_has_room_to_own(PDO $pdo, string $userId): bool {
+  $count = $pdo->prepare("SELECT COUNT(*) FROM " . CAMPAIGNS_TABLE . " WHERE owner_user_id = :u");
+  $count->execute([":u" => $userId]);
+  return (int)$count->fetchColumn() < CAMPAIGNS_OWNED_MAX;
+}
+
+/** Hands a campaign from its owner to one of its co-GMs; the old owner stays on as a co-GM when $keepOld. */
+function campaign_transfer(PDO $pdo, string $campaignId, string $from, string $to, bool $keepOld): void {
+  $pdo->beginTransaction();
+  $pdo->prepare("UPDATE " . CAMPAIGNS_TABLE . " SET owner_user_id = :t, updated_at = :now WHERE id = :id AND owner_user_id = :o")->execute([":t" => $to, ":now" => gmdate("c"), ":id" => $campaignId, ":o" => $from]);
+  $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND user_id = :u")->execute([":c" => $campaignId, ":u" => $to]);
+  if ($keepOld) $pdo->prepare("INSERT INTO " . CAMPAIGN_MEMBERS_TABLE . " (campaign_id, user_id, joined_at, role) VALUES (:c, :u, :now, 'gm')")->execute([":c" => $campaignId, ":u" => $from, ":now" => gmdate("c")]);
+  $pdo->commit();
+}
+
+/**
+ * An owner's account goes: each campaign they run passes to its longest-standing co-GM who has room
+ * for another; one with no such co-GM is deleted. Returns [handed on, deleted] counts.
+ */
+function campaign_owner_leaves(PDO $pdo, string $ownerId): array {
+  $stmt = $pdo->prepare("SELECT id FROM " . CAMPAIGNS_TABLE . " WHERE owner_user_id = :u");
+  $stmt->execute([":u" => $ownerId]);
+  $handed = 0;
+  $deleted = 0;
+  foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $campaignId) {
+    $heir = null;
+    foreach (campaign_cogm_ids($pdo, (string)$campaignId) as $candidate) {
+      if (campaign_has_room_to_own($pdo, $candidate)) {
+        $heir = $candidate;
+        break;
+      }
+    }
+    if ($heir === null) {
+      campaign_delete($pdo, (string)$campaignId);
+      $deleted++;
+    } else {
+      campaign_transfer($pdo, (string)$campaignId, $ownerId, $heir, false);
+      $handed++;
+    }
+  }
+  return [$handed, $deleted];
 }
 
 /** The state with $userId's seat opened up: no account in it, and only a GM-held character kept. */
@@ -941,14 +1004,8 @@ function handle_campaigns(PDO $pdo, array $tail): void {
     $requireOwner();
     $target = (string)(parse_body()["userId"] ?? "");
     if (campaign_member_role($pdo, (string)$row["id"], $target) !== "gm") respond_error(409, "not_a_cogm", ["message" => "Make them a co-GM first."]);
-    $count = $pdo->prepare("SELECT COUNT(*) FROM " . CAMPAIGNS_TABLE . " WHERE owner_user_id = :u");
-    $count->execute([":u" => $target]);
-    if ((int)$count->fetchColumn() >= CAMPAIGNS_OWNED_MAX) respond_error(409, "too_many_campaigns", ["max" => CAMPAIGNS_OWNED_MAX, "message" => "They already run " . CAMPAIGNS_OWNED_MAX . " campaigns."]);
-    $pdo->beginTransaction();
-    $pdo->prepare("UPDATE " . CAMPAIGNS_TABLE . " SET owner_user_id = :t, updated_at = :now WHERE id = :id AND owner_user_id = :o")->execute([":t" => $target, ":now" => gmdate("c"), ":id" => $row["id"], ":o" => $uid]);
-    $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND user_id = :u")->execute([":c" => $row["id"], ":u" => $target]);
-    $pdo->prepare("INSERT INTO " . CAMPAIGN_MEMBERS_TABLE . " (campaign_id, user_id, joined_at, role) VALUES (:c, :u, :now, 'gm')")->execute([":c" => $row["id"], ":u" => $uid, ":now" => gmdate("c")]);
-    $pdo->commit();
+    if (!campaign_has_room_to_own($pdo, $target)) respond_error(409, "too_many_campaigns", ["max" => CAMPAIGNS_OWNED_MAX, "message" => "They already run " . CAMPAIGNS_OWNED_MAX . " campaigns."]);
+    campaign_transfer($pdo, (string)$row["id"], $uid, $target, true);
     campaign_respond($pdo, 200, $row["id"], $user);
   }
 
@@ -1071,6 +1128,7 @@ function campaign_downtime_route(PDO $pdo, array $row, array $tail, string $meth
     $body = parse_body();
     campaign_update($pdo, $row, function (array $state) use ($body) {
       if (array_key_exists("open", $body)) $state["downtime"]["open"] = $body["open"] === true;
+      if (in_array($body["visibility"] ?? null, ["private", "table"], true)) $state["downtime"]["visibility"] = $body["visibility"];
       if (array_key_exists("note", $body)) {
         unset($state["downtime"]["note"]);
         if (($note = campaign_str($body["note"], 1000)) !== null) $state["downtime"]["note"] = $note;
@@ -1098,7 +1156,7 @@ function campaign_downtime_route(PDO $pdo, array $row, array $tail, string $meth
       }
       if (count(array_filter($state["downtime"]["actions"], fn($a) => $a["seatId"] === $seatId)) >= CAMPAIGN_LIMITS["downtimePerSeat"]) respond_error(409, "too_many_actions", ["max" => CAMPAIGN_LIMITS["downtimePerSeat"]]);
       if (count($state["downtime"]["actions"]) >= CAMPAIGN_LIMITS["downtimeActions"]) respond_error(409, "too_many_actions", ["max" => CAMPAIGN_LIMITS["downtimeActions"]]);
-      $state["downtime"]["actions"][] = ["id" => campaign_new_item_id(), "seatId" => $seatId, "text" => $text, "done" => false];
+      $state["downtime"]["actions"][] = ["id" => campaign_new_item_id(), "seatId" => $seatId, "text" => $text, "done" => false, "resultShown" => false];
       return $state;
     });
     campaign_respond($pdo, 201, $row["id"], $user);
@@ -1129,6 +1187,7 @@ function campaign_downtime_route(PDO $pdo, array $row, array $tail, string $meth
       if (($result = campaign_str($body["result"], CAMPAIGN_LIMITS["downtimeText"])) !== null) $action["result"] = $result;
     }
     if ($gm && array_key_exists("done", $body)) $action["done"] = $body["done"] === true;
+    if ($gm && array_key_exists("resultShown", $body)) $action["resultShown"] = $body["resultShown"] === true;
     $state["downtime"]["actions"][$i] = $action;
     return $state;
   });

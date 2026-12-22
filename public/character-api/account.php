@@ -171,7 +171,7 @@ function account_delete(PDO $pdo): void {
   respond_then(200, ["ok" => true], fn() => account_notice(
     (string)$user["email"],
     "Your $app account was deleted",
-    "Your $app account and everything you made with it (characters, NPCs, homebrew, lists, modules and campaigns) were deleted.\n\nCopies other people made of things you shared are theirs and stay. You can sign up again with this address at any time."
+    "Your $app account and everything you made with it (characters, NPCs, homebrew, lists, modules and campaigns) were deleted. Campaigns you ran with a co-GM were handed to your longest-standing co-GM instead.\n\nCopies other people made of things you shared are theirs and stay. You can sign up again with this address at any time."
   ));
 }
 
@@ -187,8 +187,9 @@ function account_delete_data(PDO $pdo, string $uid): void {
   };
   $run = fn(string $sql) => $pdo->prepare($sql)->execute([":u" => $uid]);
 
-  // Campaigns they run go; in others', they leave their seat (and their characters leave with them).
-  foreach ($ids("SELECT id FROM " . CAMPAIGNS_TABLE . " WHERE owner_user_id = :u") as $c) campaign_delete($pdo, (string)$c["id"]);
+  // Campaigns they run pass to their longest-standing co-GM (or go, with none); in others', they
+  // leave their seat (and their characters leave with them).
+  campaign_owner_leaves($pdo, $uid);
   foreach ($ids("SELECT campaign_id FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE user_id = :u") as $m) {
     $row = campaign_row($pdo, (string)$m["campaign_id"]);
     if ($row) campaign_remove_member($pdo, $row, $uid);

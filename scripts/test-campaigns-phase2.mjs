@@ -130,8 +130,20 @@ async function run() {
   const cassSeat = (await get(O)).seats.find((s) => s.userId === null);
   assert.equal((await dt(O, "POST", "/actions", { text: "Rests", seatId: cassSeat.id })).status, 201, "the GM writes for any seat");
   assert.equal((await get(O)).state.downtime.actions.length, 3);
+  // Table mode: everyone's actions, answers still private unless shown to everyone.
+  const bAction = (await get(B)).state.downtime.actions[0];
+  await dt(O, "PUT", `/actions/${bAction.id}`, { result: "She's moved away.", done: true });
+  assert.deepEqual((await get(A)).state.downtime.actions.map((a) => a.text), ["Fence the goods at Maro's"], "private mode: only their own");
+  assert.equal((await dt(O, "PUT", "", { visibility: "table" })).status, 200);
+  const tableView = (await get(A)).state.downtime;
+  assert.equal(tableView.visibility, "table");
+  assert.deepEqual(tableView.actions.map((a) => [a.text, a.result ?? null]), [["Fence the goods at Maro's", "Maro pays 300 cr."], ["Visit my sister", null], ["Rests", null]], "everyone's actions, others' answers kept");
+  await dt(O, "PUT", `/actions/${bAction.id}`, { resultShown: true });
+  await dt(O, "PUT", "", { visibility: "private" });
+  assert.deepEqual((await get(A)).state.downtime.actions.map((a) => [a.text, a.result ?? null]), [["Fence the goods at Maro's", "Maro pays 300 cr."], ["Visit my sister", "She's moved away."]], "an answer shown to everyone shows in private mode too");
+  assert.equal((await dt(A, "PUT", `/actions/${aAction.id}`, { resultShown: true })).status, 409, "answered: players can't change it");
   await dt(O, "PUT", "", { open: false, clearDone: true });
-  assert.deepEqual((await get(O)).state.downtime.actions.map((a) => a.text), ["Visit my sister", "Rests"], "answered ones cleared");
+  assert.deepEqual((await get(O)).state.downtime.actions.map((a) => a.text), ["Rests"], "answered ones cleared");
 
   // ---- journal
   const j = (X, method, path = "", json) => X.req(method, `/campaigns/${c.id}/journal${path}`, json ? { json } : {});
@@ -181,6 +193,7 @@ async function run() {
   await j(B, "POST", "", { title: "Mine", text: "x", shared: true });
   assert.equal((await O.req("DELETE", `/campaigns/${c.id}`)).status, 200);
   assert.equal(sql("SELECT COUNT(*) AS n FROM campaign_journal WHERE campaign_id = ?", c.id)[0].n, 0, "deleting a campaign takes its journal");
+
 }
 
 finish(run, "Campaigns phase 2 API regression test passed");
