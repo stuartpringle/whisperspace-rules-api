@@ -82,8 +82,12 @@ function session_link_normalize(string $code): string {
   return strtoupper(preg_replace("/[^A-Za-z0-9]/", "", $code) ?? "");
 }
 
+/** What a session-link session is labelled with (its user_agent), by the app that asked for it. */
+const SESSION_LINK_LABELS = ["owlbear" => "Owlbear Rodeo link", "foundry" => "Foundry VTT link"];
+
 /** A session row for a user, returning its token (no cookies: the caller keeps it). */
-function issue_header_session(PDO $pdo, string $userId): string {
+function issue_header_session(PDO $pdo, string $userId, string $app = "other"): string {
+  $label = SESSION_LINK_LABELS[$app] ?? "Session link";
   $token = create_token(32);
   $pdo->prepare("INSERT INTO user_sessions (id, user_id, token_hash, created_at, expires_at, ip, user_agent) VALUES (:id, :user_id, :token_hash, :created_at, :expires_at, :ip, :user_agent)")
     ->execute([
@@ -93,7 +97,7 @@ function issue_header_session(PDO $pdo, string $userId): string {
       ":created_at" => gmdate("c"),
       ":expires_at" => gmdate("c", time() + SESSION_TTL),
       ":ip" => client_ip(),
-      ":user_agent" => "Owlbear Rodeo link: " . mb_substr((string)($_SERVER["HTTP_USER_AGENT"] ?? ""), 0, 200),
+      ":user_agent" => $label . ": " . mb_substr((string)($_SERVER["HTTP_USER_AGENT"] ?? ""), 0, 200),
     ]);
   return $token;
 }
@@ -158,7 +162,7 @@ function handle_session_link(PDO $pdo, array $tail): void {
     $claim = $pdo->prepare("UPDATE " . SESSION_LINKS_TABLE . " SET claimed_at = :now WHERE id = :id AND claimed_at IS NULL");
     $claim->execute([":now" => $now, ":id" => $link["id"]]);
     if ($claim->rowCount() !== 1) respond_error(404, "link_not_found");
-    $token = issue_header_session($pdo, (string)$link["approved_user_id"]);
+    $token = issue_header_session($pdo, (string)$link["approved_user_id"], (string)($link["app"] ?? "other"));
     $u = $pdo->prepare("SELECT id, email, is_admin, display_name FROM users WHERE id = :id");
     $u->execute([":id" => $link["approved_user_id"]]);
     $row = $u->fetch(PDO::FETCH_ASSOC) ?: [];

@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { startCharacterApi } from "./lib/character-api-test.mjs";
 
-const { Client, signup, finish } = startCharacterApi("open-origin");
+const { Client, signup, sql, finish } = startCharacterApi("open-origin");
 const FOUNDRY = "http://192.168.0.60:30000";
 const at = (origin, extra = {}) => ({ ...extra, headers: { Origin: origin, ...(extra.headers ?? {}) } });
 
@@ -52,6 +52,8 @@ async function run() {
   const got = await foundry.req("POST", "/auth/link/poll", { json: { pollToken } });
   assert.equal(got.data.status, "approved", JSON.stringify(got.data));
   const H = { headers: { "X-WS-Session": got.data.token } };
+  // The session is labelled by the app that asked (it isn't an Owlbear session).
+  assert.deepEqual(sql("SELECT user_agent FROM user_sessions WHERE user_agent LIKE '% link: %'").map((r) => r.user_agent.split(":")[0]), ["Foundry VTT link"]);
 
   // The header session works from there: reads and writes, no CSRF.
   assert.equal((await foundry.req("GET", "/auth/session", H)).data.user.email, "gm@example.com");
