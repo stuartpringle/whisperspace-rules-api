@@ -7,6 +7,9 @@ declare(strict_types=1);
 //
 //   POST /auth/link/start                       → { code, pollToken, expiresAt }      (anyone)
 //        The extension shows the code and opens builder /connect?code=… in a new tab.
+//   POST /auth/link/check    { code }           → { origin, app }  (signed in by cookie + CSRF)
+//        Where the code was made (the page's origin; app "owlbear" for our extension, "foundry"
+//        when a Foundry system says so, else "other"), shown before the person confirms.
 //   POST /auth/link/approve  { code }           → { ok }       (signed in by cookie + CSRF)
 //        The person, signed in at the builder, confirms the code they see in Owlbear.
 //   POST /auth/link/poll     { pollToken }      → { status: "pending" } | { status: "approved", token, user }
@@ -38,12 +41,27 @@ CREATE TABLE IF NOT EXISTS {$q(SESSION_LINKS_TABLE)} (
   expires_at {$time} NOT NULL,
   approved_user_id {$key} NULL,
   approved_at {$time} NULL,
-  claimed_at {$time} NULL
+  claimed_at {$time} NULL,
+  origin TEXT NULL,
+  app {$short} NULL
 )
 SQL
   );
+  // Added 2026-12-22 (Foundry: links from any origin say where they came from).
+  if (!column_exists($pdo, SESSION_LINKS_TABLE, "origin")) $pdo->exec("ALTER TABLE " . $q(SESSION_LINKS_TABLE) . " ADD COLUMN origin TEXT NULL");
+  if (!column_exists($pdo, SESSION_LINKS_TABLE, "app")) $pdo->exec("ALTER TABLE " . $q(SESSION_LINKS_TABLE) . " ADD COLUMN app {$short} NULL");
   create_index_if_missing($pdo, SESSION_LINKS_TABLE, "idx_session_links_code", "code");
   create_index_if_missing($pdo, SESSION_LINKS_TABLE, "idx_session_links_poll", "poll_hash");
+}
+
+/**
+ * Which app a link is for: our Owlbear extension by its listed origin; an unlisted origin may say
+ * it's Foundry (shown with its address, so it only labels it); anything else is "other".
+ */
+function session_link_app(string $origin, string $claimed): string {
+  if (in_array($origin, ["https://obr.whisperspace.com", "https://gm.whisperspace.com"], true)) return "owlbear";
+  if (is_open_origin_request() && $claimed === "foundry") return "foundry";
+  return "other";
 }
 
 /** The X-WS-Session header's token ("" when absent). */
@@ -91,9 +109,23 @@ function handle_session_link(PDO $pdo, array $tail): void {
     $code = session_link_code();
     $pollToken = create_token(32);
     $expiresAt = gmdate("c", time() + SESSION_LINK_TTL);
-    $pdo->prepare("INSERT INTO " . SESSION_LINKS_TABLE . " (id, code, poll_hash, created_at, expires_at) VALUES (:id, :code, :poll, :now, :expires)")
-      ->execute([":id" => uuid4(), ":code" => $code, ":poll" => hash_token($pollToken), ":now" => $now, ":expires" => $expiresAt]);
+    $origin = trim((string)($_SERVER["HTTP_ORIGIN"] ?? ""));
+    $app = session_link_app($origin, (string)(parse_body()["app"] ?? ""));
+    $pdo->prepare("INSERT INTO " . SESSION_LINKS_TABLE . " (id, code, poll_hash, created_at, expires_at, origin, app) VALUES (:id, :code, :poll, :now, :expires, :origin, :app)")
+      ->execute([":id" => uuid4(), ":code" => $code, ":poll" => hash_token($pollToken), ":now" => $now, ":expires" => $expiresAt, ":origin" => $origin === "" ? null : substr($origin, 0, 300), ":app" => $app]);
     respond(201, ["code" => substr($code, 0, 4) . "-" . substr($code, 4), "pollToken" => $pollToken, "expiresAt" => $expiresAt]);
+  }
+
+  if ($action === "check") {
+    require_csrf();
+    require_auth($pdo);
+    rate_limit(60, 3600, "session-link-check");
+    $code = session_link_normalize((string)(parse_body()["code"] ?? ""));
+    $stmt = $pdo->prepare("SELECT origin, app FROM " . SESSION_LINKS_TABLE . " WHERE code = :code AND expires_at > :now AND approved_user_id IS NULL ORDER BY created_at DESC LIMIT 1");
+    $stmt->execute([":code" => $code, ":now" => $now]);
+    $link = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$link) respond_error(404, "link_not_found", ["message" => "That code has expired or was already used. Press Sign in again for a new one."]);
+    respond(200, ["origin" => $link["origin"] ?? null, "app" => $link["app"] ?? "other"]);
   }
 
   if ($action === "approve") {
@@ -104,7 +136,7 @@ function handle_session_link(PDO $pdo, array $tail): void {
     $stmt = $pdo->prepare("SELECT * FROM " . SESSION_LINKS_TABLE . " WHERE code = :code AND expires_at > :now AND approved_user_id IS NULL ORDER BY created_at DESC LIMIT 1");
     $stmt->execute([":code" => $code, ":now" => $now]);
     $link = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$link) respond_error(404, "link_not_found", ["message" => "That code has expired or was already used. Press Sign in in Owlbear again for a new one."]);
+    if (!$link) respond_error(404, "link_not_found", ["message" => "That code has expired or was already used. Press Sign in again for a new one."]);
     $pdo->prepare("UPDATE " . SESSION_LINKS_TABLE . " SET approved_user_id = :uid, approved_at = :now WHERE id = :id AND approved_user_id IS NULL")
       ->execute([":uid" => $user["id"], ":now" => $now, ":id" => $link["id"]]);
     respond(200, ["ok" => true]);

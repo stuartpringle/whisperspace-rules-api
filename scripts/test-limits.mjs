@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Limits and trust regression test: record size caps, Owlbear room backups kept per user, the
-// admin delete-all needing CSRF, owlbear.rodeo not a trusted origin, and pictures only from here.
+// admin delete-all needing CSRF, owlbear.rodeo not a trusted origin (no credentials), and pictures only from here.
 import assert from "node:assert/strict";
 import http from "node:http";
 import { readFileSync } from "node:fs";
@@ -77,11 +77,15 @@ async function run() {
   assert.equal((await cookieOnly.req("DELETE", "/admin/characters?confirm=1")).status, 403, "no CSRF token");
   assert.equal((await a.client.req("GET", "/admin/characters")).data.count > 0, true, "nothing deleted");
 
-  // owlbear.rodeo is not a trusted origin; our own sites are.
-  const cors = async (origin) => (await fetch(`${base}/auth/session`, { headers: { Origin: origin } })).headers.get("access-control-allow-origin");
-  assert.equal(await cors("https://www.owlbear.rodeo"), null);
-  assert.equal(await cors("https://owlbear.rodeo"), null);
-  assert.equal(await cors("https://obr.whisperspace.com"), "https://obr.whisperspace.com");
+  // owlbear.rodeo is not a trusted origin: like any unlisted origin it gets no credentials (the
+  // cookie is ignored there; test-open-origin.mjs); our own sites get them.
+  const cors = async (origin) => {
+    const h = (await fetch(`${base}/auth/session`, { headers: { Origin: origin } })).headers;
+    return [h.get("access-control-allow-origin"), h.get("access-control-allow-credentials")];
+  };
+  assert.deepEqual(await cors("https://www.owlbear.rodeo"), ["https://www.owlbear.rodeo", null]);
+  assert.deepEqual(await cors("https://owlbear.rodeo"), ["https://owlbear.rodeo", null]);
+  assert.deepEqual(await cors("https://obr.whisperspace.com"), ["https://obr.whisperspace.com", "true"]);
 
   // Pictures only from here: handouts, and encounter snapshots drop others.
   const ours = `${base}/npc-media/${"a".repeat(32)}.webp`;

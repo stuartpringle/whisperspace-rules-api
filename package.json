@@ -30,6 +30,7 @@
     "test:moderation": "node scripts/test-moderation.mjs",
     "test:list-homebrew": "node scripts/test-list-homebrew.mjs",
     "test:session-link": "node scripts/test-session-link.mjs",
+    "test:open-origin": "node scripts/test-open-origin.mjs",
     "test:limits": "node scripts/test-limits.mjs",
     "build": "vite build",
     "dev": "npm run generate:data && vite",

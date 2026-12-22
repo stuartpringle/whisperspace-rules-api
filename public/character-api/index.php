@@ -24,6 +24,7 @@ function get_allowed_origins(): array {
   }
   // Owlbear Rodeo's own origins are deliberately absent: our extension runs in frames on its own
   // origin, and trusting owlbear.rodeo would hand our CSRF tokens to any script running there.
+  // Unlisted origins (owlbear.rodeo included) get credential-free access only: apply_cors_headers.
   $parts = array_map("trim", explode(",", $raw));
   $out = [];
   foreach ($parts as $origin) {
@@ -61,15 +62,36 @@ function get_allowed_cors_headers_value(): string {
   return implode(", ", array_keys($unique));
 }
 
+/** An http(s) origin, nothing else ("null" from sandboxed frames and file pages isn't one). */
+function is_web_origin(string $origin): bool {
+  return preg_match('#^https?://[A-Za-z0-9.\-\[\]:]+$#', $origin) === 1;
+}
+
+/**
+ * Origins we don't list (a Foundry VTT server is at its owner's own address) may call the API
+ * without credentials: their requests never use the session cookie (it is dropped here), only the
+ * X-WS-Session header a session link gave that page (session-link.php). A page there can't act with
+ * a builder login, so there's nothing for it to forge; it can only use a session it was given.
+ */
+function is_open_origin_request(): bool {
+  return (bool)($GLOBALS["ws_open_origin"] ?? false);
+}
+
 function apply_cors_headers(): bool {
   $origin = $_SERVER["HTTP_ORIGIN"] ?? "";
   if (!is_string($origin) || trim($origin) === "") return true;
   $origin = trim($origin);
   $allowed = get_allowed_origins();
-  if (!in_array($origin, $allowed, true)) return false;
+  $listed = in_array($origin, $allowed, true);
+  if (!$listed && !is_web_origin($origin)) return false;
   header("Access-Control-Allow-Origin: {$origin}");
   header("Vary: Origin");
-  header("Access-Control-Allow-Credentials: true");
+  if ($listed) {
+    header("Access-Control-Allow-Credentials: true");
+  } else {
+    $GLOBALS["ws_open_origin"] = true;
+    $_COOKIE = [];
+  }
   header("Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS");
   header("Access-Control-Allow-Headers: " . get_allowed_cors_headers_value());
   header("Access-Control-Max-Age: 600");
