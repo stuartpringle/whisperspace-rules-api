@@ -193,6 +193,8 @@ function account_delete_data(PDO $pdo, string $uid): void {
     $row = campaign_row($pdo, (string)$m["campaign_id"]);
     if ($row) campaign_remove_member($pdo, $row, $uid);
   }
+  // Their journal entries in any campaign, shared or not.
+  $run("DELETE FROM " . CAMPAIGN_JOURNAL_TABLE . " WHERE user_id = :u");
   $run("DELETE FROM characters WHERE owner_user_id = :u");
   foreach ($ids("SELECT * FROM " . NPC_LISTS_TABLE . " WHERE owner_user_id = :u") as $list) npc_list_delete($pdo, $list);
   foreach ($ids("SELECT * FROM npcs WHERE owner_user_id = :u") as $npc) npc_delete_row($pdo, $npc);

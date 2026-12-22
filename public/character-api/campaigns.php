@@ -28,8 +28,22 @@ declare(strict_types=1);
 //   GET    /campaigns/join?code=              { campaign: { name, gm }, seats: [{ id, name }] }: open seats to take
 //   POST   /campaigns/join                    { code, seatId? }: takes an open seat, or a new one      { campaign }
 //   PUT    /campaigns/:id/character           { characterId } (your own) | { pregenId } (copied to your characters) | { characterId: null }  player
-//   DELETE /campaigns/:id/members/:userId     GM removes a player (their seat stays, open), or a player leaves
-//   DELETE /campaigns/:id                     GM
+//   DELETE /campaigns/:id/members/:userId     GM removes a player (their seat stays, open), the owner removes a co-GM, or anyone leaves
+//   PUT    /campaigns/:id/members/:userId     { role: gm|player }: owner makes a member a co-GM (their seat opens) or a player again (a new seat)
+//   POST   /campaigns/:id/transfer            { userId }: owner hands the campaign to a co-GM (and stays on as a co-GM)
+//   POST   /campaigns/:id/party               any member: { op: credits, add } | { op: add, items, credits?, from? } | { op: quantity, itemId, quantity }
+//                                             | { op: take, itemIds, credits?, to? } | { op: ship, ship: { name, notes? } | null }   { party, taken? }
+//   PUT    /campaigns/:id/downtime            { open?, note?, clearDone? }  GM
+//   POST   /campaigns/:id/downtime/actions    { text, seatId? }: a player for their seat while downtime is open; a GM for any seat
+//   PUT    /campaigns/:id/downtime/actions/:actionId   a player: { text } of their own unanswered one; a GM: { text?, result?, done? }
+//   DELETE /campaigns/:id/downtime/actions/:actionId   a player: their own unanswered one; a GM: any
+//   GET    /campaigns/:id/journal             { items }: your entries and the ones others shared with the table
+//   POST   /campaigns/:id/journal             { title, text, shared }  201 { entry }; PUT/DELETE /journal/:entryId: the author (a GM may delete shared ones)
+//   DELETE /campaigns/:id                     owner
+//
+// GMs: the owner and up to 5 co-GMs (members with role gm). Co-GMs do everything the owner does but
+// delete the campaign, hand it on and choose who's a GM; their characters count as the GM's
+// (pregens, characters held for seats). Seats follow the owner's limit.
 //
 // state (cleaned by campaign_clean_state): {
 //   modules: [{ listId, sectionsDone: [id], found: [clue id], current?: section id }],
@@ -39,18 +53,31 @@ declare(strict_types=1);
 //   seats: [{ id, name, userId?, characterId?, pregenId?, obr?: { id, name } }],
 //   characterRule: own|pregens|either (what players may pick), pregens: [GM's character id],
 //   shown: [{ id, kind, title, text?, imageUrl?, listId?, to?: [VTT player id], at }] (newest last),
-//   notes? (GM only) }
+//   notes? (GM only),
+//   party: { credits, items: [loot item: { id, kind, ref?, gearType?, name, quantity?, ammo?, durability?, effect?, homebrew? }],
+//            ship?: { name, notes? }, history: [{ at, by, text }] } (everyone; its own route),
+//   downtime: { open, note?, actions: [{ id, seatId, text, result?, done }] } (players: their seat's; its own routes),
+//   merchants: [{ id, name, notes?, shop: { mode, pricePercent, sellPercent, hiddenCategories, hiddenItems, maxCost, stock? }, shown }],
+//   lore: [{ id, name, text?, shown }] }
+// Journal entries are rows of their own (campaign_journal): private to the author, or shared with the table.
 //
 // Seats: 12 a campaign, 48 when the GM has paid for anything (supporters.php).
 
 const CAMPAIGNS_TABLE = "campaigns";
 const CAMPAIGN_MEMBERS_TABLE = "campaign_members";
+const CAMPAIGN_JOURNAL_TABLE = "campaign_journal";
+const CAMPAIGN_COGMS_MAX = 5;
 const CAMPAIGNS_OWNED_MAX = 20;
 const CAMPAIGN_SEATS_FREE = 12;
 const CAMPAIGN_SEATS_PAID = 48;
 const CAMPAIGNS_JOINED_MAX = 50;
 const CAMPAIGN_STATE_MAX = 262144;
-const CAMPAIGN_LIMITS = ["modules" => 10, "ids" => 500, "quests" => 100, "log" => 200, "factions" => 40, "text" => 4000, "notes" => 20000, "pregens" => 30, "shown" => 150, "shownText" => 3000];
+const CAMPAIGN_LIMITS = [
+  "modules" => 10, "ids" => 500, "quests" => 100, "log" => 200, "factions" => 40, "text" => 4000, "notes" => 20000, "pregens" => 30, "shown" => 150, "shownText" => 3000,
+  "partyItems" => 150, "partyHistory" => 60, "credits" => 1000000000, "homebrewEntry" => 16000, "downtimeActions" => 200, "downtimePerSeat" => 10, "downtimeText" => 2000,
+  "merchants" => 30, "lore" => 200, "journal" => 100, "journalText" => 8000,
+];
+const CAMPAIGN_SHOP_CATEGORIES = ["weapon", "armour", "item", "cyberware", "narcotics", "hacker_gear"];
 const CAMPAIGN_CHARACTER_RULES = ["own", "pregens", "either"];
 
 function ensure_campaign_tables(PDO $pdo): void {
@@ -84,6 +111,23 @@ CREATE TABLE IF NOT EXISTS {$q(CAMPAIGN_MEMBERS_TABLE)} (
 )
 SQL
   );
+  // gm: a co-GM (no seat); player: has (or had) a seat.
+  if (!column_exists($pdo, CAMPAIGN_MEMBERS_TABLE, "role")) $pdo->exec("ALTER TABLE " . $q(CAMPAIGN_MEMBERS_TABLE) . " ADD COLUMN role {$short} NOT NULL DEFAULT 'player'");
+  $pdo->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS {$q(CAMPAIGN_JOURNAL_TABLE)} (
+  id {$key} PRIMARY KEY,
+  campaign_id {$key} NOT NULL,
+  user_id {$key} NOT NULL,
+  title {$name} NOT NULL,
+  body {$long} NOT NULL,
+  shared INTEGER NOT NULL DEFAULT 0,
+  created_at {$short} NOT NULL,
+  updated_at {$short} NOT NULL
+)
+SQL
+  );
+  create_index_if_missing($pdo, CAMPAIGN_JOURNAL_TABLE, "idx_campaign_journal_campaign", "campaign_id");
+  create_index_if_missing($pdo, CAMPAIGN_JOURNAL_TABLE, "idx_campaign_journal_user", "user_id");
   create_index_if_missing($pdo, CAMPAIGNS_TABLE, "idx_campaigns_owner", "owner_user_id");
   create_index_if_missing($pdo, CAMPAIGNS_TABLE, "idx_campaigns_invite", "invite_code");
   create_index_if_missing($pdo, CAMPAIGN_MEMBERS_TABLE, "idx_campaign_members_user", "user_id");
@@ -179,8 +223,107 @@ function campaign_clean_state($raw): array {
   $state["pregens"] = array_slice(campaign_ids($raw["pregens"] ?? null), 0, CAMPAIGN_LIMITS["pregens"]);
   $state["shown"] = campaign_items($raw["shown"] ?? null, CAMPAIGN_LIMITS["shown"], "campaign_clean_shown");
   if (($notes = campaign_str($raw["notes"] ?? null, CAMPAIGN_LIMITS["notes"])) !== null) $state["notes"] = $notes;
+  $state["party"] = campaign_clean_party($raw["party"] ?? null);
+  $downtime = is_array($raw["downtime"] ?? null) ? $raw["downtime"] : [];
+  $state["downtime"] = ["open" => ($downtime["open"] ?? false) === true, "actions" => campaign_items($downtime["actions"] ?? null, CAMPAIGN_LIMITS["downtimeActions"], function (array $a): ?array {
+    $seatId = campaign_id_value($a["seatId"] ?? null);
+    $text = campaign_str($a["text"] ?? null, CAMPAIGN_LIMITS["downtimeText"]);
+    if ($seatId === null || $text === null) return null;
+    $out = ["seatId" => $seatId, "text" => $text, "done" => ($a["done"] ?? false) === true];
+    if (($result = campaign_str($a["result"] ?? null, CAMPAIGN_LIMITS["downtimeText"])) !== null) $out["result"] = $result;
+    return $out;
+  })];
+  if (($note = campaign_str($downtime["note"] ?? null, 1000)) !== null) $state["downtime"]["note"] = $note;
+  $state["merchants"] = campaign_items($raw["merchants"] ?? null, CAMPAIGN_LIMITS["merchants"], function (array $m): ?array {
+    $name = campaign_str($m["name"] ?? null, 120);
+    if ($name === null) return null;
+    $out = ["name" => $name, "shop" => campaign_clean_shop($m["shop"] ?? null), "shown" => ($m["shown"] ?? false) === true];
+    if (($notes = campaign_str($m["notes"] ?? null, CAMPAIGN_LIMITS["text"])) !== null) $out["notes"] = $notes;
+    return $out;
+  });
+  $state["lore"] = campaign_items($raw["lore"] ?? null, CAMPAIGN_LIMITS["lore"], function (array $l): ?array {
+    $name = campaign_str($l["name"] ?? null, 120);
+    if ($name === null) return null;
+    $out = ["name" => $name, "shown" => ($l["shown"] ?? false) === true];
+    if (($text = campaign_str($l["text"] ?? null, CAMPAIGN_LIMITS["text"])) !== null) $out["text"] = $text;
+    return $out;
+  });
   if (strlen(json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) > CAMPAIGN_STATE_MAX) respond_error(413, "campaign_too_large");
   return $state;
+}
+
+/** An int from a number (whole), clamped; $fallback when it isn't one. */
+function campaign_int($raw, int $min, int $max, ?int $fallback): ?int {
+  if (!is_int($raw) && !(is_float($raw) && is_finite($raw))) return $fallback;
+  return max($min, min($max, (int)round($raw)));
+}
+
+/** The party: credits, the stash (loot items, as the VTT keeps them), the ship and who changed what. */
+function campaign_clean_party($raw): array {
+  $raw = is_array($raw) ? $raw : [];
+  $party = [
+    "credits" => campaign_int($raw["credits"] ?? null, 0, CAMPAIGN_LIMITS["credits"], 0),
+    "items" => campaign_items($raw["items"] ?? null, CAMPAIGN_LIMITS["partyItems"], "campaign_clean_party_item"),
+    "history" => [],
+  ];
+  $ship = $raw["ship"] ?? null;
+  if (is_array($ship) && ($shipName = campaign_str($ship["name"] ?? null, 120)) !== null) {
+    $party["ship"] = ["name" => $shipName];
+    if (($notes = campaign_str($ship["notes"] ?? null, CAMPAIGN_LIMITS["text"])) !== null) $party["ship"]["notes"] = $notes;
+  }
+  foreach (is_array($raw["history"] ?? null) && array_is_list($raw["history"]) ? $raw["history"] : [] as $h) {
+    $text = is_array($h) ? campaign_str($h["text"] ?? null, 300) : null;
+    if ($text === null) continue;
+    $party["history"][] = ["at" => is_string($h["at"] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}T/', $h["at"]) ? substr($h["at"], 0, 40) : gmdate("c"), "by" => campaign_str($h["by"] ?? null, 80) ?? "Someone", "text" => $text];
+  }
+  $party["history"] = array_slice($party["history"], -CAMPAIGN_LIMITS["partyHistory"]);
+  return $party;
+}
+
+/** A stash item: the VTT's loot item (core LootItem) without what's only for loot piles (hidden, unidentified). */
+function campaign_clean_party_item(array $i): ?array {
+  $kind = in_array($i["kind"] ?? null, ["weapon", "armour", "gear"], true) ? $i["kind"] : null;
+  $name = campaign_str($i["name"] ?? null, 200);
+  if ($kind === null || $name === null) return null;
+  $out = ["kind" => $kind, "name" => $name];
+  if (($ref = campaign_str($i["ref"] ?? null, 200)) !== null) $out["ref"] = $ref;
+  if (in_array($i["gearType"] ?? null, ["item", "cyberware", "narcotics", "hacker_gear"], true)) $out["gearType"] = $i["gearType"];
+  if (($quantity = campaign_int($i["quantity"] ?? null, 1, 999, null)) !== null && $quantity > 1) $out["quantity"] = $quantity;
+  foreach (["ammo", "durability"] as $k) if (($n = campaign_int($i[$k] ?? null, 0, 9999, null)) !== null) $out[$k] = $n;
+  if (($effect = campaign_str($i["effect"] ?? null, 1000)) !== null) $out["effect"] = $effect;
+  // Homebrew: the entry itself (players' sheets only know the official catalogue), kept as sent within a size.
+  $hb = $i["homebrew"] ?? null;
+  if (is_array($hb) && ($hbId = campaign_id_value($hb["id"] ?? null)) !== null && is_array($hb["entry"] ?? null) && !array_is_list($hb["entry"])) {
+    $json = json_encode($hb["entry"], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json !== false && strlen($json) <= CAMPAIGN_LIMITS["homebrewEntry"]) $out["homebrew"] = ["id" => $hbId, "entry" => $hb["entry"]];
+  }
+  return $out;
+}
+
+/** Gear names: trimmed, no repeats (case ignored), up to $max. */
+function campaign_names($raw, int $max): array {
+  $out = [];
+  foreach (is_array($raw) ? $raw : [] as $n) {
+    $name = campaign_str($n, 200);
+    if ($name !== null && !isset($out[mb_strtolower($name)])) $out[mb_strtolower($name)] = $name;
+    if (count($out) >= $max) break;
+  }
+  return array_values($out);
+}
+
+/** A merchant's shop, as sdk shop.ts parseShop reads it (unknown values fall back to the defaults). */
+function campaign_clean_shop($raw): array {
+  $raw = is_array($raw) ? $raw : [];
+  $shop = [
+    "mode" => in_array($raw["mode"] ?? null, ["open", "buy", "loot"], true) ? $raw["mode"] : "open",
+    "pricePercent" => campaign_int($raw["pricePercent"] ?? null, 10, 500, 100),
+    "sellPercent" => campaign_int($raw["sellPercent"] ?? null, 0, 100, 100),
+    "hiddenCategories" => array_values(array_filter(CAMPAIGN_SHOP_CATEGORIES, fn($c) => is_array($raw["hiddenCategories"] ?? null) && in_array($c, $raw["hiddenCategories"], true))),
+    "hiddenItems" => campaign_names($raw["hiddenItems"] ?? null, 500),
+    "maxCost" => campaign_int($raw["maxCost"] ?? null, 0, 1000000, 0),
+  ];
+  if ($stock = campaign_names($raw["stock"] ?? null, 200)) $shop["stock"] = $stock;
+  return $shop;
 }
 
 function campaign_clean_shown(array $s): ?array {
@@ -212,6 +355,10 @@ function campaign_player_state(array $state, ?array $seat): array {
     "characterRule" => $state["characterRule"] ?? "either",
     // Shown to the whole table, or to this player's VTT player.
     "shown" => array_values(array_filter($state["shown"] ?? [], fn($s) => !isset($s["to"]) || ($obrId !== null && in_array($obrId, $s["to"], true)))),
+    "party" => $state["party"],
+    "downtime" => ["open" => $state["downtime"]["open"], "actions" => array_values(array_filter($state["downtime"]["actions"], fn($a) => $seat !== null && $a["seatId"] === $seat["id"]))] + (isset($state["downtime"]["note"]) ? ["note" => $state["downtime"]["note"]] : []),
+    "merchants" => $shown($state["merchants"] ?? []),
+    "lore" => $shown($state["lore"] ?? []),
   ];
 }
 
@@ -227,18 +374,41 @@ function campaign_state(array $row): array {
   return campaign_clean_state(json_decode((string)$row["state"], true) ?: []);
 }
 
-function campaign_is_member(PDO $pdo, string $campaignId, string $userId): bool {
-  $stmt = $pdo->prepare("SELECT 1 FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND user_id = :u");
+/** A member's role ("gm" for a co-GM, "player"), or null when they aren't a member (the owner isn't one). */
+function campaign_member_role(PDO $pdo, string $campaignId, string $userId): ?string {
+  $stmt = $pdo->prepare("SELECT role FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND user_id = :u");
   $stmt->execute([":c" => $campaignId, ":u" => $userId]);
-  return (bool)$stmt->fetchColumn();
+  $role = $stmt->fetchColumn();
+  return $role === false ? null : ($role === "gm" ? "gm" : "player");
+}
+function campaign_is_member(PDO $pdo, string $campaignId, string $userId): bool {
+  return campaign_member_role($pdo, $campaignId, $userId) !== null;
 }
 
-/** The campaign and the viewer's role in it ("gm" | "player"), or 404. */
+/** The campaign, the viewer's role in it ("gm" for the owner and co-GMs, "player") and whether they own it; or 404. */
 function campaign_for_member(PDO $pdo, string $id, array $user): array {
   $row = campaign_row($pdo, $id);
-  if ($row && $row["owner_user_id"] === $user["id"]) return [$row, "gm"];
-  if ($row && campaign_is_member($pdo, $id, (string)$user["id"])) return [$row, "player"];
+  if ($row && $row["owner_user_id"] === $user["id"]) return [$row, "gm", true];
+  $role = $row ? campaign_member_role($pdo, $id, (string)$user["id"]) : null;
+  if ($role !== null) return [$row, $role, false];
   respond_error(404, "not_found");
+}
+
+/** The co-GMs' user ids, longest-standing first. */
+function campaign_cogm_ids(PDO $pdo, string $campaignId): array {
+  $stmt = $pdo->prepare("SELECT user_id FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND role = 'gm' ORDER BY joined_at, user_id");
+  $stmt->execute([":c" => $campaignId]);
+  return array_map("strval", $stmt->fetchAll(PDO::FETCH_COLUMN));
+}
+/** Everyone who GMs it: the owner first, then co-GMs. */
+function campaign_gm_ids(PDO $pdo, array $row): array {
+  return array_merge([(string)$row["owner_user_id"]], campaign_cogm_ids($pdo, (string)$row["id"]));
+}
+
+/** Whether one of the campaign's GMs owns the character. */
+function campaign_gm_owns_character(PDO $pdo, string $characterId, array $gmIds): bool {
+  $c = campaign_characters($pdo, [$characterId])[$characterId] ?? null;
+  return $c !== null && in_array($c["owner"], $gmIds, true);
 }
 
 /** Seats a campaign may have: more when its GM has paid for anything. */
@@ -268,20 +438,22 @@ function campaign_public(PDO $pdo, array $row, string $role, array $user): array
   $state = campaign_state($row);
   $gm = $role === "gm";
   $owner = (string)$row["owner_user_id"];
+  $gmIds = campaign_gm_ids($pdo, $row);
   $mySeat = $gm ? null : campaign_seat_of($state, (string)$user["id"]);
   $characters = campaign_characters($pdo, array_merge(array_column($state["seats"], "characterId"), $state["pregens"]));
-  $names = user_display_names($pdo, array_merge([$owner], array_values(array_filter(array_column($state["seats"], "userId")))));
+  $names = user_display_names($pdo, array_merge($gmIds, array_values(array_filter(array_column($state["seats"], "userId")))));
   $taken = array_flip(array_filter(array_merge(array_column($state["seats"], "pregenId"), array_column($state["seats"], "characterId"))));
-  $seats = array_map(function ($seat) use ($characters, $names, $owner, $gm) {
+  $seats = array_map(function ($seat) use ($characters, $names, $gmIds, $gm) {
     $c = isset($seat["characterId"]) ? ($characters[$seat["characterId"]] ?? null) : null;
-    // A character counts when it belongs to the seat's player or to the GM.
-    $ok = $c && ($c["owner"] === $owner || (isset($seat["userId"]) && $c["owner"] === $seat["userId"]));
+    // A character counts when it belongs to the seat's player or to one of the GMs.
+    $held = $c && in_array($c["owner"], $gmIds, true);
+    $ok = $c && ($held || (isset($seat["userId"]) && $c["owner"] === $seat["userId"]));
     $out = [
       "id" => $seat["id"],
       "name" => $seat["name"],
       "userId" => $seat["userId"] ?? null,
       "accountName" => isset($seat["userId"]) ? ($names[$seat["userId"]] ?? null) : null,
-      "character" => $ok ? ["id" => $seat["characterId"], "name" => $c["name"], "gmHeld" => $c["owner"] === $owner, "shared" => $c["shared"]] : null,
+      "character" => $ok ? ["id" => $seat["characterId"], "name" => $c["name"], "gmHeld" => $held, "shared" => $c["shared"]] : null,
     ];
     if (isset($seat["pregenId"])) $out["pregenId"] = $seat["pregenId"];
     if ($gm && isset($seat["obr"])) $out["obr"] = $seat["obr"];
@@ -291,7 +463,7 @@ function campaign_public(PDO $pdo, array $row, string $role, array $user): array
   if ($gm || $state["characterRule"] !== "own") {
     foreach ($state["pregens"] as $pid) {
       $c = $characters[$pid] ?? null;
-      if ($c && $c["owner"] === $owner) $pregens[] = ["id" => $pid, "name" => $c["name"], "taken" => isset($taken[$pid])];
+      if ($c && in_array($c["owner"], $gmIds, true)) $pregens[] = ["id" => $pid, "name" => $c["name"], "taken" => isset($taken[$pid])];
     }
   }
   $out = [
@@ -302,6 +474,8 @@ function campaign_public(PDO $pdo, array $row, string $role, array $user): array
     "revision" => (int)$row["revision"],
     "state" => $gm ? $state : campaign_player_state($state, $mySeat),
     "gm" => ["userId" => $owner, "name" => $names[$owner] ?? null],
+    "gms" => array_map(fn($id) => ["userId" => $id, "name" => $names[$id] ?? null, "owner" => $id === $owner], $gmIds),
+    "isOwner" => $owner === (string)$user["id"],
     "seats" => $seats,
     "pregens" => $pregens,
     "limits" => ["seats" => campaign_seat_cap($pdo, $owner)],
@@ -353,22 +527,36 @@ function campaign_save_state(PDO $pdo, array $row, array $state, array $fields =
  */
 /** Deletes a campaign and its memberships (the characters in it stay their owners'). */
 function campaign_delete(PDO $pdo, string $id): void {
+  $pdo->prepare("DELETE FROM " . CAMPAIGN_JOURNAL_TABLE . " WHERE campaign_id = :id")->execute([":id" => $id]);
   $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :id")->execute([":id" => $id]);
   $pdo->prepare("DELETE FROM " . CAMPAIGNS_TABLE . " WHERE id = :id")->execute([":id" => $id]);
 }
 
-/** A player leaves (or is removed): their seat stays, open (the GM may still run them, or someone takes it), with a GM-held character only. */
+/**
+ * A member leaves (or is removed): a player's seat stays, open (a GM may still run them, or someone
+ * takes it), with a GM-held character only. Their journal entries stay (theirs again if they come back).
+ */
 function campaign_remove_member(PDO $pdo, array $row, string $target): void {
-  $owner = (string)$row["owner_user_id"];
-  campaign_update($pdo, $row, function (array $state) use ($target, $owner, $pdo) {
-    foreach ($state["seats"] as $i => $seat) {
-      if (($seat["userId"] ?? null) !== $target) continue;
-      unset($state["seats"][$i]["userId"]);
-      if (isset($seat["characterId"]) && !campaign_owns_character($pdo, $seat["characterId"], $owner)) unset($state["seats"][$i]["characterId"], $state["seats"][$i]["pregenId"]);
-    }
-    return $state;
-  });
+  $gmIds = array_values(array_diff(campaign_gm_ids($pdo, $row), [$target]));
+  campaign_update($pdo, $row, fn(array $state) => campaign_open_seat_of($pdo, $state, $target, $gmIds));
   $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND user_id = :u")->execute([":c" => $row["id"], ":u" => $target]);
+}
+
+/** The state with $userId's seat opened up: no account in it, and only a GM-held character kept. */
+function campaign_open_seat_of(PDO $pdo, array $state, string $userId, array $gmIds): array {
+  foreach ($state["seats"] as $i => $seat) {
+    if (($seat["userId"] ?? null) !== $userId) continue;
+    unset($state["seats"][$i]["userId"]);
+    if (isset($seat["characterId"]) && !campaign_gm_owns_character($pdo, $seat["characterId"], $gmIds)) unset($state["seats"][$i]["characterId"], $state["seats"][$i]["pregenId"]);
+  }
+  return $state;
+}
+
+/** Who did something, as the table knows them: their seat's name, else their account's name. */
+function campaign_actor_name(PDO $pdo, array $state, string $userId): string {
+  $seat = campaign_seat_of($state, $userId);
+  if ($seat) return $seat["name"];
+  return user_display_names($pdo, [$userId])[$userId] ?? "The GM";
 }
 
 function campaign_update(PDO $pdo, array $row, callable $change): array {
@@ -387,12 +575,12 @@ function campaign_seat_index(array $state, string $seatId): int {
   return $i;
 }
 
-/** A copy of one of the GM's characters (a pregen) in a player's own characters; its id. */
-function campaign_copy_character(PDO $pdo, string $characterId, string $ownerId, string $toUserId): string {
-  $stmt = $pdo->prepare("SELECT name, data FROM characters WHERE id = :id AND owner_user_id = :o");
-  $stmt->execute([":id" => $characterId, ":o" => $ownerId]);
+/** A copy of one of the GMs' characters (a pregen) in a player's own characters; its id. */
+function campaign_copy_character(PDO $pdo, string $characterId, array $gmIds, string $toUserId): string {
+  $stmt = $pdo->prepare("SELECT name, data, owner_user_id FROM characters WHERE id = :id");
+  $stmt->execute([":id" => $characterId]);
   $src = $stmt->fetch(PDO::FETCH_ASSOC);
-  if (!$src) respond_error(404, "character_not_found", ["message" => "That character isn't there any more."]);
+  if (!$src || !in_array((string)$src["owner_user_id"], $gmIds, true)) respond_error(404, "character_not_found", ["message" => "That character isn't there any more."]);
   require_owner_room($pdo, "characters", ["id" => $toUserId], CHARACTERS_MAX_PER_USER, "character_limit", "characters");
   $record = json_decode((string)$src["data"], true) ?: [];
   $id = uuid4();
@@ -421,9 +609,9 @@ function handle_campaigns(PDO $pdo, array $tail): void {
 
   if (count($tail) === 1) {
     if ($method === "GET") {
-      $stmt = $pdo->prepare("SELECT c.id, c.name, c.description, c.owner_user_id, c.updated_at, c.state FROM " . CAMPAIGNS_TABLE . " c WHERE c.owner_user_id = :u OR EXISTS (SELECT 1 FROM " . CAMPAIGN_MEMBERS_TABLE . " m WHERE m.campaign_id = c.id AND m.user_id = :u2) ORDER BY c.updated_at DESC");
+      $stmt = $pdo->prepare("SELECT c.id, c.name, c.description, c.owner_user_id, c.updated_at, c.state, m.role AS member_role FROM " . CAMPAIGNS_TABLE . " c LEFT JOIN " . CAMPAIGN_MEMBERS_TABLE . " m ON m.campaign_id = c.id AND m.user_id = :u2 WHERE c.owner_user_id = :u OR m.user_id IS NOT NULL ORDER BY c.updated_at DESC");
       $stmt->execute([":u" => $uid, ":u2" => $uid]);
-      respond(200, ["items" => array_map(fn($r) => ["id" => $r["id"], "name" => $r["name"], "description" => $r["description"], "role" => $r["owner_user_id"] === $uid ? "gm" : "player", "players" => count(json_decode((string)$r["state"], true)["seats"] ?? []), "updatedAt" => $r["updated_at"]], $stmt->fetchAll(PDO::FETCH_ASSOC))]);
+      respond(200, ["items" => array_map(fn($r) => ["id" => $r["id"], "name" => $r["name"], "description" => $r["description"], "role" => $r["owner_user_id"] === $uid || $r["member_role"] === "gm" ? "gm" : "player", "players" => count(json_decode((string)$r["state"], true)["seats"] ?? []), "updatedAt" => $r["updated_at"]], $stmt->fetchAll(PDO::FETCH_ASSOC))]);
     }
     if ($method === "POST") {
       rate_limit(30, 3600, "campaign-create");
@@ -487,11 +675,15 @@ function handle_campaigns(PDO $pdo, array $tail): void {
     campaign_respond($pdo, 200, $row["id"], $user);
   }
 
-  [$row, $role] = campaign_for_member($pdo, (string)$tail[1], $user);
+  [$row, $role, $isOwner] = campaign_for_member($pdo, (string)$tail[1], $user);
   $gm = $role === "gm";
   $owner = (string)$row["owner_user_id"];
+  $gmIds = campaign_gm_ids($pdo, $row);
   $requireGm = function () use ($gm): void {
-    if (!$gm) respond_error(403, "gm_only", ["message" => "Only the campaign's GM can do that."]);
+    if (!$gm) respond_error(403, "gm_only", ["message" => "Only the campaign's GMs can do that."]);
+  };
+  $requireOwner = function () use ($isOwner): void {
+    if (!$isOwner) respond_error(403, "owner_only", ["message" => "Only the campaign's owner can do that."]);
   };
 
   if (count($tail) === 2) {
@@ -511,16 +703,15 @@ function handle_campaigns(PDO $pdo, array $tail): void {
       if (array_key_exists("description", $body)) $fields["description"] = campaign_str($body["description"], CAMPAIGN_LIMITS["text"]);
       $current = campaign_state($row);
       $state = array_key_exists("state", $body) ? campaign_clean_state($body["state"]) : $current;
-      // Seats and what was shown have their own routes (players and the VTT change them too).
-      $state["seats"] = $current["seats"];
-      $state["shown"] = $current["shown"];
-      // Pregens: the GM's own characters.
-      $state["pregens"] = array_values(array_filter($state["pregens"], fn($id) => campaign_owns_character($pdo, $id, $owner)));
+      // Seats, what was shown, the party and downtime have their own routes (players and the VTT change them too).
+      foreach (["seats", "shown", "party", "downtime"] as $own) $state[$own] = $current[$own];
+      // Pregens: the GMs' own characters.
+      $state["pregens"] = array_values(array_filter($state["pregens"], fn($id) => campaign_gm_owns_character($pdo, $id, $gmIds)));
       if (!campaign_save_state($pdo, $row, $state, $fields)) respond(409, ["error" => "campaign_changed", "campaign" => campaign_public($pdo, campaign_row($pdo, $row["id"]), $role, $user)]);
       campaign_respond($pdo, 200, $row["id"], $user);
     }
     if ($method === "DELETE") {
-      $requireGm();
+      $requireOwner();
       campaign_delete($pdo, (string)$row["id"]);
       respond(200, ["ok" => true]);
     }
@@ -608,7 +799,7 @@ function handle_campaigns(PDO $pdo, array $tail): void {
       if ($characterId !== false && $characterId !== null && !is_string($characterId)) respond_error(400, "invalid_seat");
       $name = array_key_exists("name", $body) ? campaign_str($body["name"], 80) : false;
       if ($name === null) respond_error(400, "invalid_seat", ["message" => "Give the player a name."]);
-      campaign_update($pdo, $row, function (array $state) use ($pdo, $seatId, $body, $characterId, $name, $owner) {
+      campaign_update($pdo, $row, function (array $state) use ($pdo, $seatId, $body, $characterId, $name, $gmIds) {
         $i = campaign_seat_index($state, $seatId);
         $seat = $state["seats"][$i];
         if ($name !== false) $seat["name"] = $name;
@@ -624,9 +815,9 @@ function handle_campaigns(PDO $pdo, array $tail): void {
         if ($characterId !== false) {
           unset($seat["characterId"], $seat["pregenId"]);
           if ($characterId !== null) {
-            // The GM's own (a pregen they hold for this player), or the seat's player's.
-            $mine = campaign_owns_character($pdo, $characterId, $owner);
-            if (!$mine && !(isset($seat["userId"]) && campaign_owns_character($pdo, $characterId, $seat["userId"]))) respond_error(404, "character_not_found", ["message" => "That's neither your character nor this player's."]);
+            // A GM's own (a pregen held for this player), or the seat's player's.
+            $mine = campaign_gm_owns_character($pdo, $characterId, $gmIds);
+            if (!$mine && !(isset($seat["userId"]) && campaign_owns_character($pdo, $characterId, $seat["userId"]))) respond_error(404, "character_not_found", ["message" => "That's neither a GM's character nor this player's."]);
             $seat["characterId"] = $characterId;
             if ($mine && in_array($characterId, $state["pregens"], true)) $seat["pregenId"] = $characterId;
           }
@@ -685,7 +876,7 @@ function handle_campaigns(PDO $pdo, array $tail): void {
       foreach ($state["seats"] as $other) {
         if ($other["id"] !== $seat["id"] && (($other["pregenId"] ?? null) === $pregenId || ($other["characterId"] ?? null) === $pregenId)) respond_error(409, "pregen_taken", ["message" => "Someone else is playing that character."]);
       }
-      $newCharacter = campaign_copy_character($pdo, $pregenId, $owner, $uid);
+      $newCharacter = campaign_copy_character($pdo, $pregenId, $gmIds, $uid);
       $newPregen = $pregenId;
     } elseif ($characterId === null) {
       $newCharacter = null;
@@ -707,12 +898,326 @@ function handle_campaigns(PDO $pdo, array $tail): void {
   }
 
   if ($part === "members" && count($tail) === 4) {
-    if ($method !== "DELETE") respond_error(405, "method_not_allowed");
     $target = (string)$tail[3];
-    if (!$gm && $target !== $uid) respond_error(403, "gm_only");
-    campaign_remove_member($pdo, $row, $target);
-    respond(200, ["ok" => true]);
+    $targetRole = campaign_member_role($pdo, (string)$row["id"], $target);
+    if ($method === "DELETE") {
+      if ($target === $owner) $isOwner ? respond_error(409, "owner_cannot_leave", ["message" => "Hand the campaign to a co-GM first, or delete it."]) : respond_error(403, "owner_only");
+      // Anyone may leave; GMs remove players; only the owner removes a co-GM.
+      if ($target !== $uid && !($gm && $targetRole !== "gm") && !($isOwner && $targetRole === "gm")) respond_error(403, $gm ? "owner_only" : "gm_only");
+      if ($targetRole !== null) campaign_remove_member($pdo, $row, $target);
+      respond(200, ["ok" => true]);
+    }
+    if ($method === "PUT") {
+      $requireOwner();
+      $newRole = parse_body()["role"] ?? null;
+      if (!in_array($newRole, ["gm", "player"], true)) respond_error(400, "invalid_role");
+      if ($targetRole === null) respond_error(404, "not_a_member", ["message" => "They aren't in this campaign."]);
+      if ($newRole === $targetRole) campaign_respond($pdo, 200, $row["id"], $user);
+      if ($newRole === "gm") {
+        if (count($gmIds) - 1 >= CAMPAIGN_COGMS_MAX) respond_error(409, "too_many_gms", ["max" => CAMPAIGN_COGMS_MAX, "message" => "A campaign has up to " . CAMPAIGN_COGMS_MAX . " co-GMs."]);
+        // A GM doesn't sit at the table: their seat opens up, keeping its character (theirs now counts as a GM's).
+        campaign_update($pdo, $row, function (array $state) use ($target) {
+          foreach ($state["seats"] as $i => $seat) if (($seat["userId"] ?? null) === $target) unset($state["seats"][$i]["userId"]);
+          return $state;
+        });
+      } else {
+        // A player again: a new seat (when there's room).
+        $cap = campaign_seat_cap($pdo, $owner);
+        $displayName = user_display_names($pdo, [$target])[$target] ?? null;
+        campaign_update($pdo, $row, function (array $state) use ($cap, $target, $displayName) {
+          if (count($state["seats"]) >= $cap) respond_error(409, "campaign_full", ["max" => $cap]);
+          $state["seats"][] = ["id" => campaign_new_item_id(), "name" => $displayName ?? "Player", "userId" => $target];
+          return $state;
+        });
+      }
+      $pdo->prepare("UPDATE " . CAMPAIGN_MEMBERS_TABLE . " SET role = :r WHERE campaign_id = :c AND user_id = :u")->execute([":r" => $newRole, ":c" => $row["id"], ":u" => $target]);
+      campaign_respond($pdo, 200, $row["id"], $user);
+    }
+    respond_error(405, "method_not_allowed");
   }
 
+  if ($part === "transfer" && count($tail) === 3) {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    $requireOwner();
+    $target = (string)(parse_body()["userId"] ?? "");
+    if (campaign_member_role($pdo, (string)$row["id"], $target) !== "gm") respond_error(409, "not_a_cogm", ["message" => "Make them a co-GM first."]);
+    $count = $pdo->prepare("SELECT COUNT(*) FROM " . CAMPAIGNS_TABLE . " WHERE owner_user_id = :u");
+    $count->execute([":u" => $target]);
+    if ((int)$count->fetchColumn() >= CAMPAIGNS_OWNED_MAX) respond_error(409, "too_many_campaigns", ["max" => CAMPAIGNS_OWNED_MAX, "message" => "They already run " . CAMPAIGNS_OWNED_MAX . " campaigns."]);
+    $pdo->beginTransaction();
+    $pdo->prepare("UPDATE " . CAMPAIGNS_TABLE . " SET owner_user_id = :t, updated_at = :now WHERE id = :id AND owner_user_id = :o")->execute([":t" => $target, ":now" => gmdate("c"), ":id" => $row["id"], ":o" => $uid]);
+    $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND user_id = :u")->execute([":c" => $row["id"], ":u" => $target]);
+    $pdo->prepare("INSERT INTO " . CAMPAIGN_MEMBERS_TABLE . " (campaign_id, user_id, joined_at, role) VALUES (:c, :u, :now, 'gm')")->execute([":c" => $row["id"], ":u" => $uid, ":now" => gmdate("c")]);
+    $pdo->commit();
+    campaign_respond($pdo, 200, $row["id"], $user);
+  }
+
+  if ($part === "party" && count($tail) === 3) {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    rate_limit(1200, 3600, "campaign-party");
+    campaign_party_change($pdo, $row, $uid, parse_body());
+  }
+
+  if ($part === "downtime") campaign_downtime_route($pdo, $row, $tail, $method, $gm, $uid, $user);
+
+  if ($part === "journal") campaign_journal_route($pdo, $row, $tail, $method, $gm, $uid);
+
   respond_error(404, "not_found");
+}
+
+// ---- the party -------------------------------------------------------------------------------------
+
+/** "Medkit ×2" */
+function campaign_party_item_text(array $item): string {
+  return $item["name"] . (($item["quantity"] ?? 1) > 1 ? " ×" . $item["quantity"] : "");
+}
+function campaign_credits_text(int $n): string {
+  return number_format($n) . " cr";
+}
+
+/** Applies one party change (sdk withCampaignPartyChange does the same in the browser) and responds { party, taken? }. */
+function campaign_party_change(PDO $pdo, array $row, string $uid, array $body): void {
+  $op = $body["op"] ?? null;
+  $taken = null;
+  $state = campaign_update($pdo, $row, function (array $state) use ($pdo, $uid, $body, $op, &$taken) {
+    $party = $state["party"];
+    $by = campaign_actor_name($pdo, $state, $uid);
+    $note = null;
+    switch ($op) {
+      case "credits":
+        $add = campaign_int($body["add"] ?? null, -CAMPAIGN_LIMITS["credits"], CAMPAIGN_LIMITS["credits"], null);
+        if (!$add) respond_error(400, "invalid_party", ["message" => "How many credits?"]);
+        if ($party["credits"] + $add < 0) respond_error(409, "not_enough_credits", ["message" => "The party has " . campaign_credits_text($party["credits"]) . ".", "credits" => $party["credits"]]);
+        $party["credits"] = min(CAMPAIGN_LIMITS["credits"], $party["credits"] + $add);
+        $note = $add > 0 ? "put in " . campaign_credits_text($add) : "took " . campaign_credits_text(-$add);
+        break;
+      case "add":
+        $items = [];
+        foreach (is_array($body["items"] ?? null) && array_is_list($body["items"]) ? $body["items"] : [] as $raw) {
+          $item = is_array($raw) ? campaign_clean_party_item($raw) : null;
+          if ($item !== null) $items[] = ["id" => campaign_new_item_id()] + $item;
+        }
+        $credits = campaign_int($body["credits"] ?? null, 0, CAMPAIGN_LIMITS["credits"], 0);
+        if (!$items && !$credits) respond_error(400, "invalid_party", ["message" => "Nothing to put in the stash."]);
+        if (count($party["items"]) + count($items) > CAMPAIGN_LIMITS["partyItems"]) respond_error(409, "party_full", ["max" => CAMPAIGN_LIMITS["partyItems"], "message" => "The stash holds up to " . CAMPAIGN_LIMITS["partyItems"] . " things."]);
+        $party["items"] = array_merge($party["items"], $items);
+        $party["credits"] = min(CAMPAIGN_LIMITS["credits"], $party["credits"] + $credits);
+        $what = array_map("campaign_party_item_text", $items);
+        if ($credits) $what[] = campaign_credits_text($credits);
+        $from = campaign_str($body["from"] ?? null, 80);
+        $note = "put in " . implode(", ", $what) . ($from !== null ? " from {$from}" : "");
+        break;
+      case "quantity":
+        $itemId = (string)($body["itemId"] ?? "");
+        $i = array_search($itemId, array_column($party["items"], "id"), true);
+        if ($i === false) respond_error(404, "item_not_found", ["message" => "That's no longer in the stash."]);
+        $quantity = campaign_int($body["quantity"] ?? null, 0, 999, null);
+        if ($quantity === null) respond_error(400, "invalid_party");
+        $item = $party["items"][$i];
+        if ($quantity === 0) {
+          array_splice($party["items"], $i, 1);
+          $note = "took out " . campaign_party_item_text($item);
+        } else {
+          if ($quantity > 1) $party["items"][$i]["quantity"] = $quantity;
+          else unset($party["items"][$i]["quantity"]);
+          $note = "made it " . campaign_party_item_text($party["items"][$i]) . " (was " . ($item["quantity"] ?? 1) . ")";
+        }
+        break;
+      case "take":
+        $ids = campaign_ids($body["itemIds"] ?? null);
+        $credits = campaign_int($body["credits"] ?? null, 0, CAMPAIGN_LIMITS["credits"], 0);
+        if ($credits > $party["credits"]) respond_error(409, "not_enough_credits", ["message" => "The party has " . campaign_credits_text($party["credits"]) . ".", "credits" => $party["credits"]]);
+        $taken = array_values(array_filter($party["items"], fn($it) => in_array($it["id"], $ids, true)));
+        if (!$taken && !$credits) respond_error(404, "item_not_found", ["message" => "That's no longer in the stash."]);
+        $party["items"] = array_values(array_filter($party["items"], fn($it) => !in_array($it["id"], $ids, true)));
+        $party["credits"] -= $credits;
+        $what = array_map("campaign_party_item_text", $taken);
+        if ($credits) $what[] = campaign_credits_text($credits);
+        $to = campaign_str($body["to"] ?? null, 80);
+        $note = "took out " . implode(", ", $what) . ($to !== null ? " to {$to}" : "");
+        break;
+      case "ship":
+        $ship = $body["ship"] ?? null;
+        if ($ship === null) {
+          unset($party["ship"]);
+          $note = "cleared the ship";
+        } else {
+          $name = is_array($ship) ? campaign_str($ship["name"] ?? null, 120) : null;
+          if ($name === null) respond_error(400, "invalid_party", ["message" => "Name the ship."]);
+          $before = $party["ship"] ?? null;
+          $party["ship"] = ["name" => $name];
+          if (($notes = campaign_str($ship["notes"] ?? null, CAMPAIGN_LIMITS["text"])) !== null) $party["ship"]["notes"] = $notes;
+          $note = $before === null ? "named the ship {$name}" : ($before["name"] !== $name ? "renamed the ship {$name}" : "changed the ship's notes");
+        }
+        break;
+      default:
+        respond_error(400, "invalid_party", ["message" => "Unknown change."]);
+    }
+    $party["history"][] = ["at" => gmdate("c"), "by" => $by, "text" => $note];
+    $party["history"] = array_slice($party["history"], -CAMPAIGN_LIMITS["partyHistory"]);
+    $state["party"] = $party;
+    return $state;
+  });
+  respond(200, ["party" => $state["party"]] + ($taken !== null ? ["taken" => $taken] : []));
+}
+
+// ---- downtime ----------------------------------------------------------------------------------------
+
+function campaign_downtime_route(PDO $pdo, array $row, array $tail, string $method, bool $gm, string $uid, array $user): void {
+  rate_limit(600, 3600, "campaign-downtime");
+  if (count($tail) === 3) {
+    if ($method !== "PUT") respond_error(405, "method_not_allowed");
+    if (!$gm) respond_error(403, "gm_only");
+    $body = parse_body();
+    campaign_update($pdo, $row, function (array $state) use ($body) {
+      if (array_key_exists("open", $body)) $state["downtime"]["open"] = $body["open"] === true;
+      if (array_key_exists("note", $body)) {
+        unset($state["downtime"]["note"]);
+        if (($note = campaign_str($body["note"], 1000)) !== null) $state["downtime"]["note"] = $note;
+      }
+      if (($body["clearDone"] ?? false) === true) $state["downtime"]["actions"] = array_values(array_filter($state["downtime"]["actions"], fn($a) => !$a["done"]));
+      return $state;
+    });
+    campaign_respond($pdo, 200, $row["id"], $user);
+  }
+  if (($tail[3] ?? null) !== "actions") respond_error(404, "not_found");
+  $body = $method === "DELETE" ? [] : parse_body();
+  if (count($tail) === 4) {
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    $text = campaign_str($body["text"] ?? null, CAMPAIGN_LIMITS["downtimeText"]);
+    if ($text === null) respond_error(400, "invalid_downtime", ["message" => "What does your character do?"]);
+    campaign_update($pdo, $row, function (array $state) use ($gm, $uid, $body, $text) {
+      if ($gm) {
+        $seatId = (string)($body["seatId"] ?? "");
+        campaign_seat_index($state, $seatId);
+      } else {
+        $seat = campaign_seat_of($state, $uid);
+        if (!$seat) respond_error(409, "no_seat", ["message" => "You don't have a seat in this campaign."]);
+        if (!$state["downtime"]["open"]) respond_error(409, "downtime_closed", ["message" => "The GM hasn't opened downtime."]);
+        $seatId = $seat["id"];
+      }
+      if (count(array_filter($state["downtime"]["actions"], fn($a) => $a["seatId"] === $seatId)) >= CAMPAIGN_LIMITS["downtimePerSeat"]) respond_error(409, "too_many_actions", ["max" => CAMPAIGN_LIMITS["downtimePerSeat"]]);
+      if (count($state["downtime"]["actions"]) >= CAMPAIGN_LIMITS["downtimeActions"]) respond_error(409, "too_many_actions", ["max" => CAMPAIGN_LIMITS["downtimeActions"]]);
+      $state["downtime"]["actions"][] = ["id" => campaign_new_item_id(), "seatId" => $seatId, "text" => $text, "done" => false];
+      return $state;
+    });
+    campaign_respond($pdo, 201, $row["id"], $user);
+  }
+  if (count($tail) !== 5) respond_error(404, "not_found");
+  $actionId = (string)$tail[4];
+  if ($method !== "PUT" && $method !== "DELETE") respond_error(405, "method_not_allowed");
+  campaign_update($pdo, $row, function (array $state) use ($gm, $uid, $body, $actionId, $method) {
+    $i = array_search($actionId, array_column($state["downtime"]["actions"], "id"), true);
+    if ($i === false) respond_error(404, "action_not_found");
+    $action = $state["downtime"]["actions"][$i];
+    if (!$gm) {
+      $seat = campaign_seat_of($state, $uid);
+      if (!$seat || $seat["id"] !== $action["seatId"]) respond_error(404, "action_not_found");
+      if ($action["done"]) respond_error(409, "action_done", ["message" => "The GM has answered that one."]);
+    }
+    if ($method === "DELETE") {
+      array_splice($state["downtime"]["actions"], $i, 1);
+      return $state;
+    }
+    if (array_key_exists("text", $body)) {
+      $text = campaign_str($body["text"], CAMPAIGN_LIMITS["downtimeText"]);
+      if ($text === null) respond_error(400, "invalid_downtime", ["message" => "What does your character do?"]);
+      $action["text"] = $text;
+    }
+    if ($gm && array_key_exists("result", $body)) {
+      unset($action["result"]);
+      if (($result = campaign_str($body["result"], CAMPAIGN_LIMITS["downtimeText"])) !== null) $action["result"] = $result;
+    }
+    if ($gm && array_key_exists("done", $body)) $action["done"] = $body["done"] === true;
+    $state["downtime"]["actions"][$i] = $action;
+    return $state;
+  });
+  campaign_respond($pdo, 200, $row["id"], $user);
+}
+
+// ---- journal -----------------------------------------------------------------------------------------
+
+function campaign_journal_public(array $r, string $uid, array $names): array {
+  return [
+    "id" => $r["id"],
+    "authorId" => $r["user_id"],
+    "authorName" => $names[$r["user_id"]] ?? null,
+    "title" => $r["title"],
+    "text" => $r["body"],
+    "shared" => (int)$r["shared"] === 1,
+    "mine" => $r["user_id"] === $uid,
+    "createdAt" => $r["created_at"],
+    "updatedAt" => $r["updated_at"],
+  ];
+}
+
+/** Authors' names as the table knows them: their seat's name, else their account's. */
+function campaign_journal_names(PDO $pdo, array $row, array $userIds): array {
+  $names = user_display_names($pdo, $userIds);
+  foreach (campaign_state($row)["seats"] as $seat) if (isset($seat["userId"]) && in_array($seat["userId"], $userIds, true)) $names[$seat["userId"]] = $seat["name"];
+  return $names;
+}
+
+function campaign_journal_route(PDO $pdo, array $row, array $tail, string $method, bool $gm, string $uid): void {
+  $table = CAMPAIGN_JOURNAL_TABLE;
+  $cid = (string)$row["id"];
+  $fields = function (array $body, bool $partial): array {
+    $out = [];
+    if (!$partial || array_key_exists("title", $body)) $out["title"] = campaign_str($body["title"] ?? null, 200) ?? "Untitled";
+    if (!$partial || array_key_exists("text", $body)) $out["body"] = campaign_str($body["text"] ?? null, CAMPAIGN_LIMITS["journalText"]) ?? "";
+    if (!$partial || array_key_exists("shared", $body)) $out["shared"] = ($body["shared"] ?? false) === true ? 1 : 0;
+    return $out;
+  };
+  $one = function (string $id) use ($pdo, $table, $cid): array {
+    $stmt = $pdo->prepare("SELECT * FROM {$table} WHERE id = :id AND campaign_id = :c");
+    $stmt->execute([":id" => $id, ":c" => $cid]);
+    $r = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$r) respond_error(404, "entry_not_found");
+    return $r;
+  };
+  $out = fn(array $r) => campaign_journal_public($r, $uid, campaign_journal_names($pdo, $row, [$r["user_id"]]));
+  if (count($tail) === 3) {
+    if ($method === "GET") {
+      $stmt = $pdo->prepare("SELECT * FROM {$table} WHERE campaign_id = :c AND (user_id = :u OR shared = 1) ORDER BY updated_at DESC");
+      $stmt->execute([":c" => $cid, ":u" => $uid]);
+      $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+      $names = campaign_journal_names($pdo, $row, array_values(array_unique(array_column($rows, "user_id"))));
+      respond(200, ["items" => array_map(fn($r) => campaign_journal_public($r, $uid, $names), $rows)]);
+    }
+    if ($method !== "POST") respond_error(405, "method_not_allowed");
+    rate_limit(300, 3600, "campaign-journal");
+    $count = $pdo->prepare("SELECT COUNT(*) FROM {$table} WHERE campaign_id = :c AND user_id = :u");
+    $count->execute([":c" => $cid, ":u" => $uid]);
+    if ((int)$count->fetchColumn() >= CAMPAIGN_LIMITS["journal"]) respond_error(409, "journal_full", ["max" => CAMPAIGN_LIMITS["journal"], "message" => "You have " . CAMPAIGN_LIMITS["journal"] . " journal entries in this campaign: remove one first."]);
+    $f = $fields(parse_body(), false);
+    if ($f["body"] === "" && $f["title"] === "Untitled") respond_error(400, "invalid_entry", ["message" => "Write something first."]);
+    $id = uuid4();
+    $now = gmdate("c");
+    $pdo->prepare("INSERT INTO {$table} (id, campaign_id, user_id, title, body, shared, created_at, updated_at) VALUES (:id, :c, :u, :t, :b, :s, :now, :now2)")
+      ->execute([":id" => $id, ":c" => $cid, ":u" => $uid, ":t" => $f["title"], ":b" => $f["body"], ":s" => $f["shared"], ":now" => $now, ":now2" => $now]);
+    respond(201, ["entry" => $out($one($id))]);
+  }
+  if (count($tail) !== 4) respond_error(404, "not_found");
+  $entry = $one((string)$tail[3]);
+  $mine = $entry["user_id"] === $uid;
+  if ($method === "PUT") {
+    if (!$mine) respond_error($entry["shared"] ? 403 : 404, $entry["shared"] ? "not_yours" : "entry_not_found");
+    rate_limit(600, 3600, "campaign-journal-edit");
+    $f = $fields(parse_body(), true);
+    $sets = ["updated_at = :now"];
+    $params = [":now" => gmdate("c"), ":id" => $entry["id"]];
+    foreach ($f as $k => $v) {
+      $sets[] = "{$k} = :{$k}";
+      $params[":{$k}"] = $v;
+    }
+    $pdo->prepare("UPDATE {$table} SET " . implode(", ", $sets) . " WHERE id = :id")->execute($params);
+    respond(200, ["entry" => $out($one($entry["id"]))]);
+  }
+  if ($method === "DELETE") {
+    // The author, or a GM tidying up what was shared with the table.
+    if (!$mine && !($gm && (int)$entry["shared"] === 1)) respond_error($entry["shared"] ? 403 : 404, $entry["shared"] ? "not_yours" : "entry_not_found");
+    $pdo->prepare("DELETE FROM {$table} WHERE id = :id")->execute([":id" => $entry["id"]]);
+    respond(200, ["ok" => true]);
+  }
+  respond_error(405, "method_not_allowed");
 }

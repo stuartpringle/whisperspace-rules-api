@@ -29,7 +29,7 @@ async function run() {
   const c = made.data.campaign;
   assert.equal(c.role, "gm");
   assert.equal(c.inviteCode, null, "no invites until the GM makes a code");
-  assert.deepEqual(c.state, { modules: [], quests: [], log: [], factions: [], seats: [], characterRule: "either", pregens: [], shown: [] });
+  assert.deepEqual(c.state, { modules: [], quests: [], log: [], factions: [], seats: [], characterRule: "either", pregens: [], shown: [], party: { credits: 0, items: [], history: [] }, downtime: { open: false, actions: [] }, merchants: [], lore: [] });
   assert.deepEqual(c.gm, { userId: gm.id, name: "Ada" });
   assert.deepEqual(c.limits, { seats: 12 });
 
@@ -107,6 +107,10 @@ async function run() {
     factions: [s.factions[0]],
     characterRule: "either",
     shown: [],
+    party: { credits: 0, items: [], history: [] },
+    downtime: { open: false, actions: [] },
+    merchants: [],
+    lore: [],
   }, "shown items only; no notes, no progress");
 
   // Linking seats to VTT players, and what the VTT shows players.
