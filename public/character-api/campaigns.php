@@ -74,6 +74,8 @@ const CAMPAIGN_SEATS_FREE = 12;
 const CAMPAIGN_SEATS_PAID = 48;
 const CAMPAIGNS_JOINED_MAX = 50;
 const CAMPAIGN_STATE_MAX = 262144;
+/** The VTT players a seat can be linked to, one per VTT: Owlbear's player, Foundry's user. */
+const CAMPAIGN_VTT_LINKS = ["obr", "foundry"];
 const CAMPAIGN_LIMITS = [
   "modules" => 10, "ids" => 500, "quests" => 100, "log" => 200, "factions" => 40, "text" => 4000, "notes" => 20000, "pregens" => 30, "shown" => 150, "shownText" => 3000,
   "partyItems" => 150, "partyHistory" => 60, "credits" => 1000000000, "homebrewEntry" => 16000, "downtimeActions" => 200, "downtimePerSeat" => 10, "downtimeText" => 2000,
@@ -217,8 +219,10 @@ function campaign_clean_state($raw): array {
     if ($name === null) return null;
     $out = ["name" => $name];
     foreach (["userId", "characterId", "pregenId"] as $k) if (is_string($seat[$k] ?? null) && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $seat[$k])) $out[$k] = $seat[$k];
-    $obr = $seat["obr"] ?? null;
-    if (is_array($obr) && is_string($obr["id"] ?? null) && $obr["id"] !== "" && strlen($obr["id"]) <= 128) $out["obr"] = ["id" => $obr["id"], "name" => campaign_str($obr["name"] ?? null, 80) ?? ""];
+    foreach (CAMPAIGN_VTT_LINKS as $vtt) {
+      $link = campaign_vtt_link($seat[$vtt] ?? null);
+      if ($link !== null) $out[$vtt] = $link;
+    }
     return $out;
   });
   $state["characterRule"] = in_array($raw["characterRule"] ?? null, CAMPAIGN_CHARACTER_RULES, true) ? $raw["characterRule"] : "either";
@@ -366,18 +370,31 @@ function campaign_player_downtime(array $downtime, ?array $seat): array {
   return $out;
 }
 
+/** A seat's link to a VTT player ({id, name}), or null if `$link` isn't one. */
+function campaign_vtt_link(mixed $link): ?array {
+  if (!is_array($link) || !is_string($link["id"] ?? null) || $link["id"] === "" || strlen($link["id"]) > 128) return null;
+  return ["id" => $link["id"], "name" => campaign_str($link["name"] ?? null, 80) ?? ""];
+}
+
+/** The VTT player ids a seat is linked to (what things shown to one player name). */
+function campaign_seat_vtt_ids(?array $seat): array {
+  $ids = [];
+  foreach (CAMPAIGN_VTT_LINKS as $vtt) if (is_string($seat[$vtt]["id"] ?? null)) $ids[] = $seat[$vtt]["id"];
+  return $ids;
+}
+
 /** What a player sees of the state: shown quests, log entries, factions and what was shown to them; no GM notes, progress or pregens' ids. */
 function campaign_player_state(array $state, ?array $seat): array {
   $shown = fn(array $items) => array_values(array_filter($items, fn($i) => ($i["shown"] ?? false) === true));
-  $obrId = $seat["obr"]["id"] ?? null;
+  $vttIds = campaign_seat_vtt_ids($seat);
   return [
     "modules" => array_map(fn($m) => ["listId" => $m["listId"]], $state["modules"] ?? []),
     "quests" => $shown($state["quests"] ?? []),
     "log" => $shown($state["log"] ?? []),
     "factions" => $shown($state["factions"] ?? []),
     "characterRule" => $state["characterRule"] ?? "either",
-    // Shown to the whole table, or to this player's VTT player.
-    "shown" => array_values(array_filter($state["shown"] ?? [], fn($s) => !isset($s["to"]) || ($obrId !== null && in_array($obrId, $s["to"], true)))),
+    // Shown to the whole table, or to this player's VTT player (in any VTT).
+    "shown" => array_values(array_filter($state["shown"] ?? [], fn($s) => !isset($s["to"]) || array_intersect($vttIds, $s["to"]) !== [])),
     "party" => $state["party"],
     "downtime" => campaign_player_downtime($state["downtime"], $seat),
     "merchants" => $shown($state["merchants"] ?? []),
@@ -479,7 +496,7 @@ function campaign_public(PDO $pdo, array $row, string $role, array $user): array
       "character" => $ok ? ["id" => $seat["characterId"], "name" => $c["name"], "gmHeld" => $held, "shared" => $c["shared"]] : null,
     ];
     if (isset($seat["pregenId"])) $out["pregenId"] = $seat["pregenId"];
-    if ($gm && isset($seat["obr"])) $out["obr"] = $seat["obr"];
+    if ($gm) foreach (CAMPAIGN_VTT_LINKS as $vtt) if (isset($seat[$vtt])) $out[$vtt] = $seat[$vtt];
     return $out;
   }, $state["seats"]);
   $pregens = [];
@@ -871,14 +888,14 @@ function handle_campaigns(PDO $pdo, array $tail): void {
         $i = campaign_seat_index($state, $seatId);
         $seat = $state["seats"][$i];
         if ($name !== false) $seat["name"] = $name;
-        if (array_key_exists("obr", $body)) {
-          $obr = $body["obr"];
-          unset($seat["obr"]);
-          if (is_array($obr) && is_string($obr["id"] ?? null) && $obr["id"] !== "") {
-            $seat["obr"] = ["id" => substr($obr["id"], 0, 128), "name" => campaign_str($obr["name"] ?? null, 80) ?? ""];
-            // One seat a VTT player.
-            foreach ($state["seats"] as $j => $other) if ($j !== $i && ($other["obr"]["id"] ?? null) === $seat["obr"]["id"]) unset($state["seats"][$j]["obr"]);
-          }
+        foreach (CAMPAIGN_VTT_LINKS as $vtt) {
+          if (!array_key_exists($vtt, $body)) continue;
+          unset($seat[$vtt]);
+          $link = campaign_vtt_link($body[$vtt]);
+          if ($link === null) continue;
+          $seat[$vtt] = $link;
+          // One seat a VTT player.
+          foreach ($state["seats"] as $j => $other) if ($j !== $i && ($other[$vtt]["id"] ?? null) === $link["id"]) unset($state["seats"][$j][$vtt]);
         }
         if ($characterId !== false) {
           unset($seat["characterId"], $seat["pregenId"]);

@@ -139,6 +139,19 @@ async function run() {
   assert.ok((await A.req("GET", `/campaigns/${c.id}`)).data.campaign.state.shown.some((x) => x.title === "For Cass"), "follows the VTT link");
   assert.equal((await G.req("DELETE", `/campaigns/${c.id}/shown/${gmShown[0].id}`)).status, 200);
   assert.equal((await G.req("GET", `/campaigns/${c.id}`)).data.campaign.state.shown.length, 4);
+  // A seat links to one player in each VTT: Foundry's user beside Owlbear's player.
+  const both = await G.req("PUT", `/campaigns/${c.id}/seats/${seen.mySeatId}`, { json: { foundry: { id: "fvtt-bodie", name: "Bodie" } } });
+  const linkedBoth = both.data.campaign.seats.find((x) => x.id === seen.mySeatId);
+  assert.deepEqual([linkedBoth.obr?.id, linkedBoth.foundry], ["obr-cass", { id: "fvtt-bodie", name: "Bodie" }], "both links kept");
+  const fvttMoved = await G.req("PUT", `/campaigns/${c.id}/seats/${cassSeat.id}`, { json: { foundry: { id: "fvtt-bodie", name: "Bodie" } } });
+  assert.equal(fvttMoved.data.campaign.seats.find((x) => x.id === seen.mySeatId).foundry, undefined, "one seat a Foundry user");
+  await G.req("PUT", `/campaigns/${c.id}/seats/${seen.mySeatId}`, { json: { foundry: { id: "fvtt-bodie", name: "Bodie" } } });
+  assert.equal((await A.req("GET", `/campaigns/${c.id}`)).data.campaign.seats.find((x) => x.id === seen.mySeatId).foundry, undefined, "players don't see VTT links");
+  const forFoundry = await G.req("POST", `/campaigns/${c.id}/shown`, { json: { kind: "handout", title: "In Foundry", text: "Hi.", to: ["fvtt-bodie"] } });
+  assert.ok((await A.req("GET", `/campaigns/${c.id}`)).data.campaign.state.shown.some((x) => x.title === "In Foundry"), "shown to their Foundry user");
+  await G.req("DELETE", `/campaigns/${c.id}/shown/${forFoundry.data.item.id}`);
+  const unlinked = await G.req("PUT", `/campaigns/${c.id}/seats/${seen.mySeatId}`, { json: { foundry: null } });
+  assert.equal(unlinked.data.campaign.seats.find((x) => x.id === seen.mySeatId).foundry, undefined, "unlinked");
   assert.equal((await A.req("PUT", `/campaigns/${c.id}`, { json: { name: "Mine now" } })).status, 403, "GM only");
   assert.equal((await A.req("POST", `/campaigns/${c.id}/progress`, { json: { listId: "list-1", found: { add: ["c9"] } } })).status, 403);
   assert.equal((await A.req("POST", `/campaigns/${c.id}/invite`)).status, 403);
