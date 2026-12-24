@@ -170,8 +170,9 @@ function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $par
     // Modules (modules.php): the viewer's version of the module; browsing gets only whether it is one.
     if ($withModule) {
       $fields = module_list_fields($pdo, $row, $viewer);
-      // A place that isn't yours: what players may read, until its GM content is asked for (places.php).
-      if (isset($fields["module"]["place"]) && !$item["owned"] && empty($_GET["gm"])) $fields = ["module" => place_player_module($fields["module"]), "gmHidden" => true, "official" => []] + $fields;
+      // A place that isn't yours (or yours with ?gm=0): what players may read, until its GM content is asked for (places.php).
+      $asGm = isset($_GET["gm"]) ? $_GET["gm"] === "1" : $item["owned"];
+      if (isset($fields["module"]["place"]) && !$asGm) $fields = ["module" => place_player_module($fields["module"]), "gmHidden" => true, "official" => []] + $fields;
       return $item + $fields;
     }
     $card = empty($row["module"]) ? null : json_decode((string)($row["module_card"] ?? ""), true);

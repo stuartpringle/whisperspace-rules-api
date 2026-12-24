@@ -14,7 +14,7 @@ declare(strict_types=1);
 // a loop. Yours links up to it; nothing of theirs changes.
 //
 //   GET /community/lists/:id           for a place that isn't yours: what players may read (place_player_module)
-//                                      with gmHidden: true; ?gm=1 for all of it
+//                                      with gmHidden: true; ?gm=1 for all of it (yours is whole, unless ?gm=0)
 //   GET /community/lists/:id/place     { path: [{ id|null, name, kind? }] from the outermost in, inside: [{ id,
 //                                      name, kind, cover?, blurb?, author, byAuthor }] }
 //   GET /community/lists?type=place&kind=<kind>   browsing (community.php)

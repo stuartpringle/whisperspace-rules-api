@@ -46,6 +46,7 @@ async function run() {
     assert.deepEqual([asked.gmHidden, asked.module.synopsis, asked.module.sections.length], [undefined, "The dockmaster is the traitor.", 1]);
   }
   assert.equal((await A.req("GET", `/community/lists/${station.id}`)).data.list.module.synopsis, "The dockmaster is the traitor.", "the author has it all");
+  assert.equal((await A.req("GET", `/community/lists/${station.id}?gm=0`)).data.list.module.synopsis, undefined, "or can look at it as players do");
   const followed = await B.req("PUT", `/community/lists/${station.id}/follow`, { json: {} });
   assert.doesNotMatch(JSON.stringify(followed.data), /traitor/, "following doesn't show it either");
   assert.doesNotMatch(JSON.stringify((await B.req("GET", "/npc-lists")).data), /traitor/, "nor does the list of what you follow");
