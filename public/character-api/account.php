@@ -143,8 +143,8 @@ function account_confirm_email_change(PDO $pdo, string $token): bool {
   $taken = find_user_by_email($pdo, $newEmail);
   if ($taken && $taken["id"] !== $row["user_id"]) respond_error(409, "user_exists", ["message" => "Another account uses that address now."]);
   $now = gmdate("c");
-  $pdo->prepare("UPDATE users SET email = :email, email_verified_at = :now, updated_at = :now WHERE id = :id")
-    ->execute([":email" => $newEmail, ":now" => $now, ":id" => $row["user_id"]]);
+  $pdo->prepare("UPDATE users SET email = :email, email_verified_at = :verified, updated_at = :now WHERE id = :id")
+    ->execute([":email" => $newEmail, ":verified" => $now, ":now" => $now, ":id" => $row["user_id"]]);
   $app = mail_app_name();
   respond_then(200, ["ok" => true, "email" => $newEmail], fn() => account_notice(
     (string)$oldEmail,
