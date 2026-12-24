@@ -7,7 +7,7 @@ declare(strict_types=1);
 //
 // A version is a snapshot of the module and its members (the rows as they were) with a changelog.
 // Once a module has a version, everyone but its owner sees a version, never the work in progress:
-// followers the one they picked (npc_list_follows.version_id; following picks the latest), anyone
+// followers the latest or the one they stay on (follows.php), anyone
 // else the latest. Only members others can see (public, official) go into a snapshot. Members later
 // hidden by moderation drop out of every snapshot; members the author deletes stay (a GM's table
 // keeps working). A list that stops being a module serves its live members again (versions kept).
@@ -51,11 +51,11 @@ declare(strict_types=1);
 //   POST /npc-lists/:id/versions      { label?, changelog } publish a version          owner
 //   PATCH  /npc-lists/:id/versions/:vid  { label?, changelog? } relabel / reword         owner
 //   DELETE /npc-lists/:id/versions/:vid  withdraw it (not the only one): its followers  owner
-//          move to the latest; its snapshot's pictures go once nothing else uses them
+//          on it move to the latest; its snapshot's pictures go once nothing else uses them
 //   GET  /npc-lists/:id/changes       unpublished changes (live vs latest version), skipped count  owner
 //   GET  /community/lists/:id/versions                     versions (anyone who can see the list)
 //   GET  /community/lists/:id/changes?from=<vid>&to=<vid>  what changed between two versions
-//   PUT  /community/lists/:id/follow  { versionId? }        follow / switch version (community.php)
+//   PUT  /community/lists/:id/follow, /seen               follow, switch version, read what's new (follows.php)
 //   GET  /npcs?list=, /homebrew?list=, /homebrew?scope=lists serve the viewer's version.
 
 const NPC_LIST_VERSIONS_TABLE = "npc_list_versions";
@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS {$q(NPC_LIST_VERSIONS_TABLE)} (
 SQL
   );
   create_index_if_missing($pdo, NPC_LIST_VERSIONS_TABLE, "idx_npc_list_versions_list", "list_id");
+  ensure_follow_schema($pdo);
   if ($backfillCards) {
     foreach ($pdo->query("SELECT id FROM " . NPC_LISTS_TABLE . " WHERE module IS NOT NULL AND module <> ''")->fetchAll(PDO::FETCH_COLUMN) ?: [] as $listId) {
       module_card_refresh($pdo, (string)$listId);
@@ -667,8 +668,6 @@ function module_publish(PDO $pdo, array $list, array $user): void {
     respond_error(400, "private_places", ["message" => implode(", ", $private) . (count($private) === 1 ? " isn't" : " aren't") . " shared, so others would get this module with holes in it. Share " . (count($private) === 1 ? "it" : "them") . " first, or take " . (count($private) === 1 ? "it" : "them") . " out.", "names" => $private]);
   }
   $snapshot = json_encode([
-    // The version of each place it was written against.
-    "places" => array_map(fn($p) => ["id" => $p["id"], "version" => module_latest_version($pdo, $p["id"])["id"] ?? null], $module["places"] ?? []),
     "list" => ["name" => $list["name"], "description" => $list["description"]],
     "module" => $module,
     "npcs" => $npcRows,
@@ -678,8 +677,9 @@ function module_publish(PDO $pdo, array $list, array $user): void {
   if (strlen($snapshot) > MODULE_SNAPSHOT_MAX) respond_error(413, "module_too_large", ["message" => "This module is too large to publish (8 MB)."]);
   $id = uuid4();
   $now = gmdate("c");
-  $pdo->prepare("INSERT INTO " . NPC_LIST_VERSIONS_TABLE . " (id, list_id, number, label, changelog, snapshot, created_at) VALUES (:id, :list, :number, :label, :changelog, :snapshot, :now)")
-    ->execute([":id" => $id, ":list" => $list["id"], ":number" => $number, ":label" => $label, ":changelog" => $changelog, ":snapshot" => $snapshot, ":now" => $now]);
+  $pdo->prepare("INSERT INTO " . NPC_LIST_VERSIONS_TABLE . " (id, list_id, number, label, changelog, snapshot, places, created_at) VALUES (:id, :list, :number, :label, :changelog, :snapshot, :places, :now)")
+    ->execute([":id" => $id, ":list" => $list["id"], ":number" => $number, ":label" => $label, ":changelog" => $changelog, ":snapshot" => $snapshot, ":places" => follow_note_places($pdo, $module), ":now" => $now]);
+  follow_first_version($pdo, $list["id"], $id);
   npc_list_touch($pdo, $list["id"]);
   module_card_refresh($pdo, $list["id"]);
   respond(201, ["version" => ["id" => $id, "number" => $number, "label" => $label, "changelog" => $changelog, "createdAt" => $now], "skipped" => $skipped]);
@@ -697,10 +697,8 @@ function module_version_for(PDO $pdo, array $list, ?array $user): ?string {
   $latest = module_latest_version($pdo, $list["id"]);
   if (!$latest) return $cache[$key] = null;
   if ($user) {
-    $stmt = $pdo->prepare("SELECT version_id FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :uid AND list_id = :list");
-    $stmt->execute([":uid" => $user["id"], ":list" => $list["id"]]);
-    $pinned = $stmt->fetchColumn();
-    if (is_string($pinned) && $pinned !== "" && module_snapshot($pdo, $pinned) !== null) return $cache[$key] = $pinned;
+    $held = follow_held_version($pdo, (string)$user["id"], (string)$list["id"]);
+    if ($held !== null && module_snapshot($pdo, $held) !== null) return $cache[$key] = $held;
   }
   return $cache[$key] = $latest["id"];
 }
@@ -863,10 +861,7 @@ function module_version_edit(PDO $pdo, array $list, string $versionId, string $m
     $snap->execute([":id" => $versionId]);
     $media = homebrew_media_files(["data" => (string)$snap->fetchColumn()]);
     $pdo->prepare("DELETE FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE id = :id")->execute([":id" => $versionId]);
-    // Its followers move to the latest, pinned there like any follower (not left to track new ones).
-    $latest = module_latest_version($pdo, $list["id"]);
-    $pdo->prepare("UPDATE " . NPC_LIST_FOLLOWS_TABLE . " SET version_id = :latest WHERE list_id = :list AND version_id = :id")
-      ->execute([":latest" => $latest["id"] ?? null, ":list" => $list["id"], ":id" => $versionId]);
+    follow_version_withdrawn($pdo, $list["id"], array_column($versions, null, "id")[$versionId], module_versions($pdo, $list["id"]));
     npc_list_touch($pdo, $list["id"]);
     module_card_refresh($pdo, $list["id"]);
     npc_cleanup_media($pdo, $media);
@@ -928,13 +923,4 @@ function handle_module_public(PDO $pdo, array $list, ?array $user, array $tail):
     respond(200, module_changes($pdo, $list, $from, $to));
   }
   respond_error(404, "not_found");
-}
-
-/** Follow's version choice: a version of this list, or the latest. */
-function module_follow_version(PDO $pdo, array $list, $raw): ?string {
-  if (is_string($raw) && $raw !== "") {
-    if (!in_array($raw, array_column(module_versions($pdo, $list["id"]), "id"), true)) respond_error(404, "version_not_found");
-    return $raw;
-  }
-  return module_latest_version($pdo, $list["id"])["id"] ?? null;
 }

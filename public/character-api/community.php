@@ -14,8 +14,9 @@ declare(strict_types=1);
 //          (type: only modules, or only plain lists; length: modules of that length, MODULE_LENGTHS;
 //          browsing gives each module's card, not the module itself)
 //   GET    /community/lists/:id                 one public list (or your own; admins: any, hidden ones too)
-//   PUT    /community/lists/:id/follow          follow a public list (not your own)
+//   PUT    /community/lists/:id/follow          follow a public list, not your own (versions: follows.php)
 //   DELETE /community/lists/:id/follow
+//   PUT    /community/lists/:id/seen            read what's new in one you follow (follows.php)
 //   GET    /npcs?list=<id>                      (npcs.php) members you can see; public lists need no login
 //   PUT    /npc-lists/:id { visibility }        (npc-lists.php) private | public
 
@@ -173,7 +174,7 @@ function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $par
       // A place that isn't yours (or yours with ?gm=0): what players may read, until its GM content is asked for (places.php).
       $asGm = isset($_GET["gm"]) ? $_GET["gm"] === "1" : $item["owned"];
       if (isset($fields["module"]["place"]) && !$asGm) $fields = ["module" => place_player_module($fields["module"]), "gmHidden" => true, "official" => []] + $fields;
-      return $item + $fields;
+      return $item + $fields + follow_list_fields($pdo, $row, $viewer);
     }
     $card = empty($row["module"]) ? null : json_decode((string)($row["module_card"] ?? ""), true);
     return $item + ["isModule" => !empty($row["module"]) && empty($row["place_kind"]), "isPlace" => !empty($row["place_kind"]), "card" => is_array($card) ? $card : null, "latestVersion" => module_latest_version($pdo, $row["id"])];
@@ -284,25 +285,15 @@ function handle_community(PDO $pdo, array $tail): void {
   if (count($tail) === 4 && $tail[3] === "setting") handle_setting_public($pdo, $list, $user);
   if (count($tail) === 6 && $tail[3] === "files" && $tail[5] === "link") handle_module_file_link($pdo, $list, $user, (string)$tail[4]);
 
-  if (count($tail) === 4 && $tail[3] === "follow") {
+  if (count($tail) === 4 && in_array($tail[3], ["follow", "seen"], true)) {
     $user = require_auth($pdo);
     require_csrf();
     if ($method === "PUT") {
       if (($list["visibility"] ?? "private") !== "public") respond_error(404, "list_not_found");
       if ($list["owner_user_id"] === $user["id"]) respond_error(400, "own_list", ["message" => "That's your own list."]);
       rate_limit(300, 3600, "list-follow");
-      // A module with versions: the version picked ({ versionId }), else the latest.
-      $versionId = module_follow_version($pdo, $list, parse_body()["versionId"] ?? null);
-      $exists = $pdo->prepare("SELECT 1 FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :uid AND list_id = :list");
-      $exists->execute([":uid" => $user["id"], ":list" => $list["id"]]);
-      if (!$exists->fetchColumn()) {
-        $pdo->prepare("INSERT INTO " . NPC_LIST_FOLLOWS_TABLE . " (user_id, list_id, followed_at, version_id) VALUES (:uid, :list, :now, :version)")
-          ->execute([":uid" => $user["id"], ":list" => $list["id"], ":now" => gmdate("c"), ":version" => $versionId]);
-      } else {
-        $pdo->prepare("UPDATE " . NPC_LIST_FOLLOWS_TABLE . " SET version_id = :version WHERE user_id = :uid AND list_id = :list")
-          ->execute([":version" => $versionId, ":uid" => $user["id"], ":list" => $list["id"]]);
-      }
-    } elseif ($method === "DELETE") {
+      follow_save($pdo, $list, $user, parse_body(), $tail[3] === "seen");
+    } elseif ($method === "DELETE" && $tail[3] === "follow") {
       $pdo->prepare("DELETE FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :uid AND list_id = :list")
         ->execute([":uid" => $user["id"], ":list" => $list["id"]]);
     } else {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Module API regression test: a list with module details and sections, published versions
-// (snapshots), followers pinned to a version, what changed between versions, copying from a version,
+// (snapshots), followers staying on a version (automatic updates: test-updates.mjs), what changed between versions, copying from a version,
 // moderation reaching into snapshots, and media kept while a version refers to it.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -165,7 +165,8 @@ async function run() {
   assert.equal(v1.data.skipped, 1);
   assert.equal(v1.data.version.label, "1.0");
 
-  // A follower is pinned to v1.
+  // A follower who updates by hand stays on v1.
+  assert.equal((await G.req("PATCH", "/account/preferences", { json: { preferences: { autoUpdate: false } } })).status, 200);
   const followed = await G.req("PUT", `/community/lists/${list.id}/follow`, { json: {} });
   assert.equal(followed.status, 200);
   assert.equal(followed.data.list.version.id, v1.data.version.id);
