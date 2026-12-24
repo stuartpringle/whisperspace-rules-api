@@ -5,10 +5,12 @@ declare(strict_types=1);
 // Access rules shared by everything players and GMs make and share: NPCs (npcs.php) and homebrew
 // gear (homebrew.php). Rows carry owner_user_id and visibility:
 //   private  — the owner (and admins) only
+//   module   — kept out of the community, but part of its owner's shared modules and places (npc-lists.php):
+//              whoever reads one of those has it, once they ask for GM content (?gm=1, content_split_gm)
 //   public   — anyone can read and copy it; credited to the owner's display name
 //   official — admin-curated, part of the game; only admins edit it
 
-const CONTENT_VISIBILITIES = ["private", "public", "official"];
+const CONTENT_VISIBILITIES = ["private", "module", "public", "official"];
 
 /** The visibility a create/update asks for (?visibility= or body.visibility), or $fallback. */
 function content_requested_visibility(array &$body, ?string $fallback): ?string {
@@ -20,6 +22,45 @@ function content_requested_visibility(array &$body, ?string $fallback): ?string 
     respond_error(400, "invalid_visibility", ["allowed" => CONTENT_VISIBILITIES]);
   }
   return $value;
+}
+
+/** Shared with others in some way (and so credited to its owner, reportable, hidden by a moderator). */
+function content_is_shared(string $visibility): bool {
+  return $visibility === "public" || $visibility === "module";
+}
+
+/** SQL: what others see of the members (alias $m: npcs or homebrew) of a list (alias $l). */
+function content_member_shared_sql(string $m, string $l): string {
+  return "({$m}.visibility IN ('public', 'official') OR ({$m}.visibility = 'module' AND {$m}.owner_user_id = {$l}.owner_user_id AND {$l}.module IS NOT NULL AND {$l}.module <> ''))";
+}
+
+/** Did the request ask for GM content (?gm=1)? */
+function content_gm_asked(): bool {
+  return ($_GET["gm"] ?? "") === "1";
+}
+
+/**
+ * Rows of someone else's module or place without what's "modules only", unless GM content was asked for:
+ * [rows, how many were left out]. Yours, and an admin's view, are whole.
+ */
+function content_split_gm(array $rows, ?array $user, bool $isAdmin): array {
+  if ($isAdmin || content_gm_asked()) return [$rows, 0];
+  $kept = array_values(array_filter($rows, fn($r) => ($r["visibility"] ?? "") !== "module" || content_owned_by($r, $user)));
+  return [$kept, count($rows) - count($kept)];
+}
+
+/**
+ * Can the viewer read a "modules only" entry through a module or place of its owner's: the shared one
+ * named ($listId), or one they have (follow, or used by one they run)? $type: npc | homebrew.
+ */
+function content_in_shared_module(PDO $pdo, string $type, array $row, ?array $user, ?string $listId): bool {
+  if (($row["visibility"] ?? "") !== "module") return false;
+  [$items, $column] = $type === "npc" ? [NPC_LIST_ITEMS_TABLE, "npc_id"] : [NPC_LIST_HOMEBREW_TABLE, "homebrew_id"];
+  $stmt = $pdo->prepare("SELECT l.id FROM {$items} i JOIN " . NPC_LISTS_TABLE . " l ON l.id = i.list_id WHERE i.{$column} = :id AND l.owner_user_id = :owner AND l.visibility = 'public' AND l.module IS NOT NULL AND l.module <> ''");
+  $stmt->execute([":id" => $row["id"], ":owner" => $row["owner_user_id"]]);
+  $in = $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+  if ($listId !== null && in_array($listId, $in, true)) return true;
+  return $in && $user !== null && isset($user["id"]) && array_intersect($in, array_keys(module_lists_of($pdo, $user))) !== [];
 }
 
 /** $noun names the kind in the error, e.g. "NPCs". */
@@ -34,7 +75,7 @@ function require_content_visibility_allowed(string $visibility, ?array $user, bo
  * can't share it again. $visibility is what the update asks for.
  */
 function content_require_shareable(array $row, string $visibility, ?array $user, bool $hasValidApiKey): void {
-  if ($visibility === "public" && !empty($row["hidden_at"]) && !content_is_admin($user, $hasValidApiKey)) {
+  if (content_is_shared($visibility) && !empty($row["hidden_at"]) && !content_is_admin($user, $hasValidApiKey)) {
     respond_error(403, "hidden_by_moderator", ["message" => "A moderator hid this from the community, so it can't be shared again."]);
   }
 }
@@ -60,7 +101,7 @@ function content_can_edit(array $row, ?array $user, bool $hasValidApiKey): bool 
 /** Display names of the owners of public (community) rows among $rows: owner id => name. */
 function content_authors(PDO $pdo, array $rows): array {
   $ids = [];
-  foreach ($rows as $row) if (($row["visibility"] ?? "") === "public") $ids[] = $row["owner_user_id"] ?? null;
+  foreach ($rows as $row) if (content_is_shared($row["visibility"] ?? "")) $ids[] = $row["owner_user_id"] ?? null;
   return user_display_names($pdo, $ids);
 }
 
@@ -101,7 +142,7 @@ function content_meta(array $row, ?array $user, bool $hasValidApiKey, array $aut
   return [
     "visibility" => $row["visibility"],
     // Community content is credited to its owner's display name (never an email).
-    "author" => ($row["visibility"] ?? "") === "public" ? ($authors[$row["owner_user_id"] ?? ""] ?? null) : null,
+    "author" => content_is_shared($row["visibility"] ?? "") ? ($authors[$row["owner_user_id"] ?? ""] ?? null) : null,
     "owned" => content_owned_by($row, $user),
     "editable" => content_can_edit($row, $user, $hasValidApiKey),
     // Hidden by a moderator (moderation.php); only its owner and admins can see it then.

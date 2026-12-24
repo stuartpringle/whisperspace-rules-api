@@ -61,6 +61,10 @@ function ensure_moderation_schema(PDO $pdo): void {
     if (!column_exists($pdo, $target["table"], "hidden_at")) {
       $pdo->exec("ALTER TABLE {$target["table"]} ADD COLUMN hidden_at {$time} NULL");
     }
+    // How it was shared when it was hidden (null: public), to restore it the same way.
+    if (!column_exists($pdo, $target["table"], "hidden_from")) {
+      $pdo->exec("ALTER TABLE {$target["table"]} ADD COLUMN hidden_from {$short} NULL");
+    }
   }
   $pdo->exec(<<<SQL
 CREATE TABLE IF NOT EXISTS content_reports (
@@ -104,7 +108,7 @@ function moderation_report(PDO $pdo): void {
   [$type, $target] = moderation_target_type($body["type"] ?? null);
   $row = moderation_fetch_target($pdo, $target, (string)($body["id"] ?? ""));
   // Only shared entries can be reported; anything else looks missing.
-  if (!$row || ($row["visibility"] ?? "") !== "public") respond_error(404, "not_found");
+  if (!$row || !content_is_shared($row["visibility"] ?? "")) respond_error(404, "not_found");
   if (($row["owner_user_id"] ?? null) === $user["id"]) respond_error(400, "own_content", ["message" => "That's yours."]);
   $reason = $body["reason"] ?? null;
   if (is_string($reason) && in_array($reason, REPORT_RETIRED_REASONS, true)) $reason = "other"; // builder pages loaded before the change
@@ -234,10 +238,10 @@ function moderation_resolve(PDO $pdo, array $admin, bool $hasValidApiKey): void 
 
   if ($action === "hide") {
     if (($row["visibility"] ?? "") === "official") respond_error(400, "official", ["message" => "Official entries aren't hidden; make it private by editing it."]);
-    $pdo->prepare("UPDATE {$table} SET visibility = 'private', hidden_at = :now WHERE id = :id")->execute([":now" => $now, ":id" => $id]);
+    $pdo->prepare("UPDATE {$table} SET hidden_from = CASE WHEN visibility = 'private' THEN hidden_from ELSE visibility END, visibility = 'private', hidden_at = :now WHERE id = :id")->execute([":now" => $now, ":id" => $id]);
   } elseif ($action === "restore") {
     if (empty($row["hidden_at"])) respond_error(400, "not_hidden");
-    $pdo->prepare("UPDATE {$table} SET visibility = 'public', hidden_at = NULL WHERE id = :id")->execute([":id" => $id]);
+    $pdo->prepare("UPDATE {$table} SET visibility = COALESCE(hidden_from, 'public'), hidden_at = NULL, hidden_from = NULL WHERE id = :id")->execute([":id" => $id]);
   } elseif ($action === "promote") {
     if (!$target["promote"]) respond_error(400, "not_promotable", ["message" => "Lists can't be official."]);
     content_require_ai_free_for_official($pdo, $type, $row);
@@ -365,7 +369,7 @@ function handle_admin_users(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     $hidden = 0;
     if (!empty($body["hideShared"])) {
       foreach (moderation_targets() as $target) {
-        $stmt = $pdo->prepare("UPDATE {$target["table"]} SET visibility = 'private', hidden_at = :now WHERE owner_user_id = :uid AND visibility = 'public'");
+        $stmt = $pdo->prepare("UPDATE {$target["table"]} SET hidden_from = visibility, visibility = 'private', hidden_at = :now WHERE owner_user_id = :uid AND visibility IN ('public', 'module')");
         $stmt->execute([":now" => gmdate("c", $now), ":uid" => $user["id"]]);
         $hidden += $stmt->rowCount();
       }

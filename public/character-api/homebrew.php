@@ -468,7 +468,7 @@ function homebrew_write(PDO $pdo, string $id, array $clean, string $visibility, 
   );
   // First made public (or official): the "newest" order of the community pages.
   $published = $previous["published_at"] ?? null;
-  if ($visibility !== "private" && $published === null) $published = $now;
+  if (in_array($visibility, ["public", "official"], true) && $published === null) $published = $now;
   $params = [
     ":id" => $id,
     ":visibility" => $visibility,
@@ -512,9 +512,11 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
   // What the viewer can see of an entry in a list: shared ones, and their own.
   $visibleInList = function () use ($mine, $isAdmin, $user, &$params): string {
     if ($isAdmin) return "1 = 1";
-    if (!$mine) return "visibility IN ('public', 'official')";
+    // Modules-only entries: in their owner's modules and places.
+    $inModule = "(visibility = 'module' AND id IN (SELECT mh.homebrew_id FROM " . NPC_LIST_HOMEBREW_TABLE . " mh JOIN " . NPC_LISTS_TABLE . " ml ON ml.id = mh.list_id WHERE ml.owner_user_id = homebrew.owner_user_id AND ml.visibility = 'public' AND ml.module IS NOT NULL AND ml.module <> ''))";
+    if (!$mine) return "(visibility IN ('public', 'official') OR {$inModule})";
     $params[":viewer"] = $user["id"];
-    return "(visibility IN ('public', 'official') OR owner_user_id = :viewer)";
+    return "(visibility IN ('public', 'official') OR {$inModule} OR owner_user_id = :viewer)";
   };
   $listsOf = null; // scope=lists: the caller's own and followed list ids
   $snapshotRows = null; // ?list= of a module with versions: the viewer's version (modules.php)
@@ -541,7 +543,7 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
         break;
       case "lists":
         if (!$mine) respond_error(401, "unauthenticated");
-        $listsOf = homebrew_user_list_ids($pdo, $user);
+        $listsOf = module_lists_of($pdo, $user);
         if (!$listsOf) respond(200, ["items" => []]);
         $marks = [];
         foreach (array_keys($listsOf) as $i => $id) {
@@ -593,6 +595,8 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
     $stmt->execute($params);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
   }
+  $gmHidden = 0;
+  if (isset($_GET["list"]) || $listsOf !== null) [$rows, $gmHidden] = content_split_gm($rows, $user, $isAdmin);
   $uses = content_uses($pdo, "homebrew", $rows);
   if ($sort === "popular") {
     usort($rows, fn($a, $b) => ($uses[$b["id"]] <=> $uses[$a["id"]]) ?: strcmp((string)$b["published_at"], (string)$a["published_at"]));
@@ -603,6 +607,8 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
   // Versioned modules' entries join the rest (an entry already there just gains the list).
   $have = array_flip(array_column($rows, "id"));
   foreach ($versioned as $listId => $listRows) {
+    [$listRows, $left] = content_split_gm($listRows, $user, $isAdmin);
+    $gmHidden += $left;
     foreach (array_filter($listRows, $matches) as $row) {
       if (!isset($have[$row["id"]])) {
         $rows[] = $row;
@@ -619,17 +625,7 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
     $view = homebrew_view($pdo, $row, $user, $hasValidApiKey, $authors) + ["uses" => $uses[$row["id"]] ?? 0];
     if ($listsOf !== null) $view["lists"] = $inLists[$row["id"]] ?? [];
     return $view;
-  }, $rows)]);
-}
-
-/** The user's own lists and the public lists they follow: id => name. */
-function homebrew_user_list_ids(PDO $pdo, array $user): array {
-  $stmt = $pdo->prepare("SELECT id, name FROM " . NPC_LISTS_TABLE . " WHERE owner_user_id = :owner"
-    . " OR (visibility = 'public' AND id IN (SELECT list_id FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :follower))");
-  $stmt->execute([":owner" => $user["id"], ":follower" => $user["id"]]);
-  $out = [];
-  foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) $out[$row["id"]] = $row["name"];
-  return $out;
+  }, $rows)] + ($gmHidden ? ["gmHidden" => $gmHidden] : []));
 }
 
 /** homebrew id => [{ id, name }] of the lists among $lists (id => name) that hold it. */
@@ -656,7 +652,7 @@ function homebrew_create(PDO $pdo, bool $hasValidApiKey): void {
   $body = parse_body();
   $visibility = content_requested_visibility($body, "private");
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "gear");
-  if ($visibility === "public") require_can_share($user);
+  if (content_is_shared($visibility)) require_can_share($user);
   $clean = homebrew_clean_body($body);
   if ($visibility === "official" && ($clean["aiUse"] ?? null) === "some") content_require_ai_free_for_official($pdo, "homebrew", ["data" => json_encode($clean)]);
   rate_limit(120, 3600, "homebrew-write");
@@ -669,7 +665,7 @@ function homebrew_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKe
   $body = parse_body();
   $visibility = content_requested_visibility($body, $row["visibility"]);
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "gear");
-  if ($visibility === "public" && $row["visibility"] !== "public") require_can_share($user);
+  if (content_is_shared($visibility) && !content_is_shared($row["visibility"])) require_can_share($user);
   content_require_shareable($row, $visibility, $user, $hasValidApiKey);
   $clean = homebrew_clean_body($body);
   if ($visibility === "official" && ($clean["aiUse"] ?? null) === "some") content_require_ai_free_for_official($pdo, "homebrew", ["data" => json_encode($clean)]);
@@ -734,7 +730,8 @@ function handle_homebrew(PDO $pdo, array $tail, bool $hasValidApiKey): void {
 
   $row = homebrew_fetch_row($pdo, (string)$tail[1]);
   // Someone else's private entries are indistinguishable from missing ones.
-  if (!$row || !content_can_view($row, $user, $hasValidApiKey)) respond_error(404, "not_found");
+  $reading = (count($tail) === 2 && $method === "GET") || (count($tail) === 3 && $tail[2] === "copy");
+  if (!$row || !(content_can_view($row, $user, $hasValidApiKey) || ($reading && content_in_shared_module($pdo, "homebrew", $row, $user, isset($_GET["list"]) ? (string)$_GET["list"] : null)))) respond_error(404, "not_found");
 
   if (count($tail) === 2) {
     if ($method === "GET") homebrew_respond($pdo, 200, $row, $user, $hasValidApiKey);

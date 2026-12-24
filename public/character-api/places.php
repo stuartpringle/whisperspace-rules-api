@@ -18,11 +18,22 @@ declare(strict_types=1);
 //   GET /community/lists/:id/place     { path: [{ id|null, name, kind? }] from the outermost in, inside: [{ id,
 //                                      name, kind, cover?, blurb?, author, byAuthor }] }
 //   GET /community/lists?type=place&kind=<kind>   browsing (community.php)
+//   GET /community/lists/:id/setting   { places: [{ id, name, kind, used, author, owned, version, module, official,
+//                                      gmHidden? }] }: the places a module uses (used), then what those are
+//                                      inside; for a place, what it's inside. Each as GET /community/lists/:id has it.
+//
+// A module uses places: module.places [{ id, name }], its author's own or public ones. Its sections can then
+// hold their NPCs, homebrew, rules entries, files and merchants (blocks with `place`: the place's id), read
+// from the place as each reader has it: nothing is copied. Its author can't publish it with a private place.
+// A campaign has the places of the modules it runs, what those are inside, and ones its GMs add (campaigns.php).
 
 const PLACE_KINDS = ["station", "planet", "city", "town", "whisperspace", "site"];
 /** How many places deep, itself included. */
 const PLACE_DEPTH_MAX = 6;
 const PLACE_INSIDE_MAX = 200;
+/** Places a module uses; places a campaign has. */
+const MODULE_PLACES_MAX = 10;
+const CAMPAIGN_PLACES_MAX = 30;
 
 function ensure_place_schema(PDO $pdo): void {
   $mysql = is_mysql_driver(db_driver());
@@ -133,4 +144,177 @@ function handle_place_public(PDO $pdo, array $list, ?array $user): void {
   $place = place_for($pdo, (string)$list["id"], $user);
   if ($place === null) respond_error(404, "not_a_place");
   respond(200, ["path" => array_reverse(place_ancestors($pdo, $place["place"], $user)), "inside" => place_inside($pdo, $list, $place["place"], $user)]);
+}
+
+// ---- places in modules --------------------------------------------------------------------------
+
+/**
+ * The places a module uses, from what was sent: ones its author can open, named as they are now. One it
+ * already used that's since gone or private stays, by its name.
+ */
+function module_clean_places(PDO $pdo, $raw, ?array $previous, array $user): array {
+  $before = array_column($previous["places"] ?? [], "name", "id");
+  $out = [];
+  foreach (module_list($raw, MODULE_PLACES_MAX, "places") as $p) {
+    $id = $p["id"] ?? null;
+    if (!is_string($id) || isset($out[$id])) continue;
+    $found = place_for($pdo, $id, $user);
+    if ($found === null && !isset($before[$id])) respond_error(400, "invalid_place", ["message" => "One of the places doesn't exist, or isn't shared."]);
+    $out[$id] = ["id" => $id, "name" => $found["name"] ?? $before[$id]];
+  }
+  return array_values($out);
+}
+
+/**
+ * What a place holds, as the viewer has it, GM content and all: ids as keys, by type ("npc", "homebrew",
+ * "official", "file", "merchant"). Null when they can't open it, or it isn't a place.
+ */
+function place_parts(PDO $pdo, string $placeId, ?array $user): ?array {
+  static $cache = [];
+  $key = $placeId . "|" . ($user["id"] ?? "");
+  if (array_key_exists($key, $cache)) return $cache[$key];
+  $found = module_for_user($pdo, $placeId, $user);
+  if (!isset($found["module"]["place"])) return $cache[$key] = null;
+  $list = $found["list"];
+  $ids = fn(array $rows) => array_fill_keys(array_column($rows, "id"), true);
+  if (($versionId = module_version_for($pdo, $list, $user)) !== null) {
+    $snapshot = module_snapshot($pdo, $versionId);
+    $parts = ["npc" => $ids($snapshot["npcs"] ?? []), "homebrew" => $ids($snapshot["homebrew"] ?? []), "official" => array_fill_keys($snapshot["official"] ?? [], true)];
+  } elseif ($user && $list["owner_user_id"] === $user["id"]) {
+    $parts = module_member_ids($pdo, $placeId);
+  } else {
+    $now = module_publishable($pdo, $list);
+    $parts = ["npc" => $ids($now["npcs"]), "homebrew" => $ids($now["homebrew"]), "official" => array_fill_keys($now["official"], true)];
+  }
+  $parts["file"] = $ids($found["module"]["files"] ?? []);
+  $parts["merchant"] = $ids($found["module"]["place"]["merchants"] ?? []);
+  return $cache[$key] = $parts;
+}
+
+/** What a section block shows, as [type, id] in place_parts; null for text. */
+function module_block_part(array $block): ?array {
+  return match ($block["type"] ?? null) {
+    "member" => [$block["member"]["type"] ?? "", $block["member"]["id"] ?? ""],
+    "file" => ["file", $block["fileId"] ?? ""],
+    "merchant" => ["merchant", $block["merchantId"] ?? ""],
+    default => null,
+  };
+}
+
+/** Parts of each place in `$places`, by its id; null for one the viewer can't open. */
+function module_place_parts(PDO $pdo, array $places, ?array $user): array {
+  $out = [];
+  foreach ($places as $p) $out[$p["id"]] = place_parts($pdo, (string)$p["id"], $user);
+  return $out;
+}
+
+/** The names of those of `$places` that say they have AI content, or hold something we know was made with AI. */
+function places_with_ai(PDO $pdo, array $places, ?array $user): array {
+  $out = [];
+  foreach ($places as $p) {
+    $module = module_for_user($pdo, (string)$p["id"], $user)["module"] ?? null;
+    if ($module === null) continue;
+    $drawn = array_filter($module["files"] ?? [], fn($f) => !empty($f["ai"]));
+    if (($module["aiUse"] ?? null) === "some" || $drawn || list_ai_member_names($pdo, (string)$p["id"])) $out[] = $p["name"];
+  }
+  return $out;
+}
+
+/** The names of the places a module uses that others can't open. */
+function module_private_places(PDO $pdo, array $module): array {
+  return array_values(array_column(array_filter($module["places"] ?? [], fn($p) => place_for($pdo, (string)$p["id"], null) === null), "name"));
+}
+
+/**
+ * The places around a list, each as the viewer has it: the ones a module uses (`used`), or a campaign's
+ * (`$start`: ids), then what those are inside, nearest first, each once.
+ */
+function places_setting(PDO $pdo, array $start, ?array $user): array {
+  $out = [];
+  $above = [];
+  foreach ($start as $id) {
+    $found = place_for($pdo, (string)$id, $user);
+    if ($found === null) continue;
+    $out[$id] = $found + ["used" => true];
+    foreach (place_ancestors($pdo, $found["place"], $user) as $p) if ($p["id"] !== null) $above[$p["id"]] = true;
+  }
+  foreach (array_keys($above) as $id) if (!isset($out[$id])) $out[$id] = place_for($pdo, (string)$id, $user) + ["used" => false];
+  return array_values($out);
+}
+
+/** GET /community/lists/:id/setting */
+function handle_setting_public(PDO $pdo, array $list, ?array $user): void {
+  if ($_SERVER["REQUEST_METHOD"] !== "GET") respond_error(405, "method_not_allowed");
+  $module = module_for_user($pdo, (string)$list["id"], $user)["module"] ?? null;
+  if ($module === null) respond_error(404, "not_a_module");
+  $own = isset($module["place"]);
+  $start = $own ? array_column(array_filter(place_ancestors($pdo, $module["place"], $user), fn($p) => $p["id"] !== null), "id") : array_column($module["places"] ?? [], "id");
+  $setting = places_setting($pdo, $start, $user);
+  $items = [];
+  foreach ($setting as $p) {
+    $row = community_list_rows($pdo, $user, "l.id = :id", [":id" => $p["id"]], "l.name", 1, 0)[0] ?? null;
+    if ($row) $items[] = ["kind" => $p["place"]["kind"], "used" => $p["used"] && !$own] + $row;
+  }
+  respond(200, ["places" => $items]);
+}
+
+/**
+ * The modules and places a user has: their own lists, the public ones they follow, and the places those
+ * modules use. id => name.
+ */
+function module_lists_of(PDO $pdo, array $user): array {
+  static $cache = [];
+  if (isset($cache[$user["id"]])) return $cache[$user["id"]];
+  $stmt = $pdo->prepare("SELECT id, name, module FROM " . NPC_LISTS_TABLE . " WHERE owner_user_id = :owner"
+    . " OR (visibility = 'public' AND id IN (SELECT list_id FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :follower))");
+  $stmt->execute([":owner" => $user["id"], ":follower" => $user["id"]]);
+  $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+  $out = array_column($rows, "name", "id");
+  foreach ($rows as $row) {
+    if (empty($row["module"])) continue;
+    foreach (module_for_user($pdo, $row["id"], $user)["module"]["places"] ?? [] as $p) {
+      if (!isset($out[$p["id"]]) && ($place = place_for($pdo, (string)$p["id"], $user)) !== null) $out[$p["id"]] = $place["name"];
+    }
+  }
+  return $cache[$user["id"]] = $out;
+}
+
+// ---- places in campaigns ------------------------------------------------------------------------
+
+/**
+ * A campaign's places, each as the first of its GMs who can open it has it: the ones its modules use, the ones
+ * the GMs added (state.places), and what those are inside. GMs get all of each (without sections and files);
+ * players only those shown, and only what players may read of them.
+ */
+function campaign_places(PDO $pdo, array $state, array $gmIds, bool $gm): array {
+  $shown = [];
+  $added = [];
+  foreach ($state["places"] ?? [] as $p) {
+    $shown[$p["listId"]] = $p["shown"];
+    if ($p["added"]) $added[$p["listId"]] = true;
+  }
+  $via = [];
+  foreach ($state["modules"] ?? [] as $m) {
+    foreach ($gmIds as $gmId) {
+      $found = module_for_user($pdo, (string)$m["listId"], ["id" => (string)$gmId]);
+      if ($found === null) continue;
+      foreach ($found["module"]["places"] ?? [] as $p) $via[$p["id"]] ??= $found["name"];
+      break;
+    }
+  }
+  $out = [];
+  foreach ($gmIds as $gmId) {
+    foreach (places_setting($pdo, array_keys($added + $via), ["id" => (string)$gmId]) as $p) {
+      if (isset($out[$p["id"]])) continue;
+      $module = module_for_user($pdo, $p["id"], ["id" => (string)$gmId])["module"];
+      $read = $gm ? $module : place_player_module($module);
+      $out[$p["id"]] = ["listId" => $p["id"], "name" => $p["name"], "shown" => $shown[$p["id"]] ?? false, "added" => isset($added[$p["id"]])]
+        + (isset($via[$p["id"]]) ? ["from" => $via[$p["id"]]] : [])
+        + ["place" => $read["place"], "lore" => $read["lore"] ?? []]
+        + array_intersect_key($read, ["cover" => 1, "blurb" => 1] + ($gm ? ["synopsis" => 1] : []));
+    }
+  }
+  $order = array_flip(array_merge(array_keys($added), array_keys($via)));
+  uasort($out, fn($a, $b) => ($order[$a["listId"]] ?? 999) <=> ($order[$b["listId"]] ?? 999));
+  return array_values(array_filter($out, fn($p) => $gm || $p["shown"]));
 }

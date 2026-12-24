@@ -73,7 +73,7 @@ SQL
 /** Files an email on the first shared entry it names; returns [type, id] or null. */
 function report_email_link_entry(PDO $pdo, string $emailId, string $text): ?array {
   foreach (report_email_named_entries($pdo, $text) as [$type, $row]) {
-    if (($row["visibility"] ?? "") !== "public") continue;
+    if (!content_is_shared($row["visibility"] ?? "")) continue;
     $pdo->prepare("UPDATE report_emails SET target_type = :type, target_id = :target WHERE id = :id")
       ->execute([":type" => $type, ":target" => $row["id"], ":id" => $emailId]);
     return [$type, $row["id"]];

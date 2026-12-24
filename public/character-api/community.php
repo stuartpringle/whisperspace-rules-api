@@ -155,8 +155,8 @@ function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $par
   $items = NPC_LIST_ITEMS_TABLE;
   $follows = NPC_LIST_FOLLOWS_TABLE;
   $sql = "SELECT l.*, u.display_name AS author,"
-    . " (SELECT COUNT(*) FROM {$items} i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = l.id AND n.visibility IN ('public', 'official')) AS npc_count,"
-    . " (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " lh JOIN homebrew hb ON hb.id = lh.homebrew_id WHERE lh.list_id = l.id AND hb.visibility IN ('public', 'official')) AS homebrew_count,"
+    . " (SELECT COUNT(*) FROM {$items} i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = l.id AND " . content_member_shared_sql("n", "l") . ") AS npc_count,"
+    . " (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " lh JOIN homebrew hb ON hb.id = lh.homebrew_id WHERE lh.list_id = l.id AND " . content_member_shared_sql("hb", "l") . ") AS homebrew_count,"
     . " (SELECT COUNT(*) FROM {$follows} f WHERE f.list_id = l.id) AS follower_count";
   if ($viewer) {
     $sql .= ", (SELECT COUNT(*) FROM {$follows} mine WHERE mine.list_id = l.id AND mine.user_id = :viewer) AS is_following";
@@ -262,9 +262,9 @@ function handle_community(PDO $pdo, array $tail): void {
     // Hide modules their authors flag as mature.
     if (($_GET["mature"] ?? "") === "hide") $where .= " AND (l.module_card IS NULL OR l.module_card NOT LIKE '%\"mature\":true%')";
     // Empty lists (nothing others can see) aren't worth browsing; a module of files alone (a PDF, maps) is.
-    $where .= " AND (l.place_kind IS NOT NULL OR EXISTS (SELECT 1 FROM " . MODULE_FILES_TABLE . " mf WHERE mf.list_id = l.id AND mf.status = 'ready' AND l.module IS NOT NULL AND l.module <> '')"
-      . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND vn.visibility IN ('public', 'official'))"
-      . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_HOMEBREW_TABLE . " vh JOIN homebrew vhb ON vhb.id = vh.homebrew_id WHERE vh.list_id = l.id AND vhb.visibility IN ('public', 'official'))"
+    $where .= " AND (l.place_kind IS NOT NULL OR l.module_card LIKE '%\"places\":[%' OR EXISTS (SELECT 1 FROM " . MODULE_FILES_TABLE . " mf WHERE mf.list_id = l.id AND mf.status = 'ready' AND l.module IS NOT NULL AND l.module <> '')"
+      . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND " . content_member_shared_sql("vn", "l") . ")"
+      . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_HOMEBREW_TABLE . " vh JOIN homebrew vhb ON vhb.id = vh.homebrew_id WHERE vh.list_id = l.id AND " . content_member_shared_sql("vhb", "l") . ")"
       . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_OFFICIAL_TABLE . " vo WHERE vo.list_id = l.id))";
     $order = ($_GET["sort"] ?? "popular") === "new" ? "l.published_at DESC, l.name ASC" : "follower_count DESC, l.updated_at DESC";
     $limit = max(1, min(COMMUNITY_PAGE_MAX, (int)($_GET["limit"] ?? 50)));
@@ -281,6 +281,7 @@ function handle_community(PDO $pdo, array $tail): void {
 
   if (count($tail) === 4 && in_array($tail[3], ["versions", "changes"], true)) handle_module_public($pdo, $list, $user, $tail);
   if (count($tail) === 4 && $tail[3] === "place") handle_place_public($pdo, $list, $user);
+  if (count($tail) === 4 && $tail[3] === "setting") handle_setting_public($pdo, $list, $user);
   if (count($tail) === 6 && $tail[3] === "files" && $tail[5] === "link") handle_module_file_link($pdo, $list, $user, (string)$tail[4]);
 
   if (count($tail) === 4 && $tail[3] === "follow") {

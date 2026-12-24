@@ -61,7 +61,8 @@ declare(strict_types=1);
 //             (players: their seat's, everyone's actions in table mode, and answers shown to everyone; its own routes),
 //   merchants: [{ id, name, notes?, shop: { mode, pricePercent, sellPercent, hiddenCategories, hiddenItems, maxCost, stock? }, shown }],
 //   lore: [{ id, name, text?, shown }] }
-// A campaign also comes with moduleLore: [{ listId, name, lore }], the lore of the modules it runs (modules.php):
+//   places: [{ listId, shown, added }] (added: by a GM; else one of its modules', or what those are inside)
+// A campaign also comes with places (places.php campaign_places): the places it's set in, and moduleLore: [{ listId, name, lore }], the lore of the modules it runs (modules.php):
 // all of it for GMs, the shown entries for players.
 // Journal entries are rows of their own (campaign_journal): private to the author, or shared with the table.
 //
@@ -192,6 +193,14 @@ function campaign_clean_state($raw): array {
     if (($current = campaign_id_value($m["current"] ?? null)) !== null) $module["current"] = $current;
     $state["modules"][] = $module;
   }
+  $state["places"] = [];
+  foreach (is_array($raw["places"] ?? null) ? $raw["places"] : [] as $p) {
+    $listId = is_array($p) ? campaign_id_value($p["listId"] ?? null) : null;
+    if ($listId === null || isset($state["places"][$listId]) || count($state["places"]) >= CAMPAIGN_PLACES_MAX) continue;
+    $place = ["listId" => $listId, "shown" => ($p["shown"] ?? false) === true, "added" => ($p["added"] ?? false) === true];
+    if ($place["shown"] || $place["added"]) $state["places"][$listId] = $place;
+  }
+  $state["places"] = array_values($state["places"]);
   $state["quests"] = campaign_items($raw["quests"] ?? null, CAMPAIGN_LIMITS["quests"], function (array $q): ?array {
     $title = campaign_str($q["title"] ?? null, 200);
     if ($title === null) return null;
@@ -543,6 +552,7 @@ function campaign_public(PDO $pdo, array $row, string $role, array $user): array
     "pregens" => $pregens,
     "limits" => ["seats" => campaign_seat_cap($pdo, $owner)],
     "moduleLore" => campaign_module_lore($pdo, $state, $gmIds, $gm),
+    "places" => campaign_places($pdo, $state, $gmIds, $gm),
     "createdAt" => $row["created_at"],
     "updatedAt" => $row["updated_at"],
   ];

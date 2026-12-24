@@ -448,8 +448,9 @@ function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
   if (isset($_GET["list"])) {
     $list = npc_list_fetch_viewable($pdo, (string)$_GET["list"], $user);
     // A module with versions: the viewer's version (modules.php).
-    $versionRows = module_rows_for($pdo, $list, $user, "npcs");
-    npc_list_respond_rows($pdo, $versionRows ?? npc_list_member_rows($pdo, $list["id"], $user), $user, $hasValidApiKey);
+    $rows = module_rows_for($pdo, $list, $user, "npcs") ?? npc_list_member_rows($pdo, $list["id"], $user);
+    [$rows, $gmHidden] = content_split_gm($rows, $user, content_is_admin($user, $hasValidApiKey));
+    npc_list_respond_rows($pdo, $rows, $user, $hasValidApiKey, $gmHidden);
   }
   $scope = strtolower((string)($_GET["scope"] ?? "default"));
   $where = [];
@@ -483,7 +484,8 @@ function npc_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
   npc_list_respond_rows($pdo, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [], $user, $hasValidApiKey);
 }
 
-function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasValidApiKey): void {
+/** $gmHidden: how many were left out until GM content is asked for. */
+function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasValidApiKey, int $gmHidden = 0): void {
   $authors = content_authors($pdo, $rows);
   $uses = content_uses($pdo, "npc", $rows);
   $drawing = npc_images_pending($pdo, $rows, $user);
@@ -505,7 +507,7 @@ function npc_list_respond_rows(PDO $pdo, array $rows, ?array $user, bool $hasVal
       "uses" => $uses[$row["id"]] ?? 0,
     ] + (isset($drawing[$row["id"]]) ? ["imagesPending" => true] : []) + (($record["aiUse"] ?? null) === "some" ? ["aiUse" => "some"] : []) + npc_meta($row, $user, $hasValidApiKey, $authors) + npc_ai_meta($aiMade, $row["id"]);
   }
-  respond(200, ["items" => $items]);
+  respond(200, ["items" => $items] + ($gmHidden ? ["gmHidden" => $gmHidden] : []));
 }
 
 /** Ids (as keys) among $rows with an AI image still queued or being drawn: your NPCs, or any for an admin. */
@@ -528,7 +530,7 @@ function npc_create(PDO $pdo, bool $hasValidApiKey): void {
   $body = parse_body();
   $visibility = content_requested_visibility($body, "private");
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "NPCs");
-  if ($visibility === "public") require_can_share($user);
+  if (content_is_shared($visibility)) require_can_share($user);
   $now = gmdate("c");
   $body["id"] = is_string($body["id"] ?? null) && $body["id"] !== "" ? $body["id"] : uuid4();
   if (!preg_match('/^[A-Za-z0-9_-]{1,36}$/', $body["id"])) {
@@ -553,7 +555,7 @@ function npc_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): v
   if (($body["id"] ?? $row["id"]) !== $row["id"]) respond_error(400, "id_mismatch");
   $visibility = content_requested_visibility($body, $row["visibility"]);
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "NPCs");
-  if ($visibility === "public" && $row["visibility"] !== "public") require_can_share($user);
+  if (content_is_shared($visibility) && !content_is_shared($row["visibility"])) require_can_share($user);
   content_require_shareable($row, $visibility, $user, $hasValidApiKey);
 
   $ifUnmod = get_if_unmodified_since();
@@ -652,7 +654,8 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
   }
 
   $row = npc_fetch_row($pdo, (string)$tail[1]);
-  if (!$row || !content_can_view($row, $user, $hasValidApiKey)) {
+  $reading = (count($tail) === 2 && $method === "GET") || (count($tail) === 3 && $tail[2] === "copy");
+  if (!$row || !(content_can_view($row, $user, $hasValidApiKey) || ($reading && content_in_shared_module($pdo, "npc", $row, $user, isset($_GET["list"]) ? (string)$_GET["list"] : null)))) {
     // Private NPCs of other users are indistinguishable from missing ones.
     respond_error(404, "not_found");
   }
