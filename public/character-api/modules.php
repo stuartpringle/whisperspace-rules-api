@@ -15,7 +15,8 @@ declare(strict_types=1);
 //   PUT  /npc-lists/:id/module        { cover?, blurb?, tierMin?, tierMax?, playersMin?, playersMax?, length?, sections }
 //                                     (length: MODULE_LENGTHS), synopsis?, background?, hooks?
 //                                     [{id, text, handoutId?}], clocks? [{id, name, size 2-12, whenFull?,
-//                                     everyRounds?}], tools? (MODULE_TOOLS; left out: worked out from
+//                                     everyRounds?}], lore? [{id, name, text?, shown}] (linked from its
+//                                     text as [[Name]]; shown: players know it from the start), tools? (MODULE_TOOLS; left out: worked out from
 //                                     what the module uses), files? [{id (an uploaded file of the list,
 //                                     module-files.php), title?, kind: pdf|map|image|font, gridSize? (maps,
 //                                     pixels a square), playerFileId? (maps: the players' picture),
@@ -68,6 +69,7 @@ const MODULE_LENGTHS = ["oneshot", "short", "long", "campaign"];
 const MODULE_HOOKS_MAX = 20;
 const MODULE_CLOCKS_MAX = 20;
 const MODULE_CLUES_MAX = 30;
+const MODULE_LORE_MAX = 200;
 const MODULE_LEADS_MAX = 20;
 const MODULE_LINE_MAX = 1000;
 const MODULE_BLOCKS_MAX = 300;
@@ -201,6 +203,20 @@ function module_clean(array $body, array $members, array $files = []): array {
     $clocks[] = $clean;
   }
   if ($clocks) $module["clocks"] = $clocks;
+  // Lore: named entries the module's text links to as [[Name]]; shown: players know it from the start.
+  $lore = [];
+  $loreIds = [];
+  foreach (module_list($body["lore"] ?? null, MODULE_LORE_MAX, "lore entries") as $entry) {
+    $loreName = module_text($entry["name"] ?? null, 120);
+    if ($loreName === null) continue;
+    $id = module_id($entry["id"] ?? null);
+    while (isset($loreIds[$id])) $id = module_id(null);
+    $loreIds[$id] = true;
+    $clean = ["id" => $id, "name" => $loreName, "shown" => ($entry["shown"] ?? false) === true];
+    if (($text = module_text($entry["text"] ?? null, MODULE_TEXT_MAX)) !== null) $clean["text"] = $text;
+    $lore[] = $clean;
+  }
+  if ($lore) $module["lore"] = $lore;
 
   // Files: uploads of this list, each once, described (what kind, a title, a map's grid and player version).
   $moduleFiles = [];
@@ -663,6 +679,18 @@ function module_row_from(PDO $pdo, string $listId, ?array $user, string $type, s
     if ($row["id"] === $id) return $row;
   }
   return null;
+}
+
+/** A module as `$userId` has it (their version; their own, live), with its list's name; null if they can't open it. */
+function module_for_user(PDO $pdo, string $listId, string $userId): ?array {
+  $stmt = $pdo->prepare("SELECT * FROM " . NPC_LISTS_TABLE . " WHERE id = :id");
+  $stmt->execute([":id" => $listId]);
+  $list = $stmt->fetch(PDO::FETCH_ASSOC);
+  if (!$list || empty($list["module"])) return null;
+  if ($list["owner_user_id"] !== $userId && ($list["visibility"] ?? "private") !== "public") return null; // hidden by a moderator: private too
+  $versionId = module_version_for($pdo, $list, ["id" => $userId]);
+  $module = $versionId === null ? module_decode($list["module"]) : (module_snapshot($pdo, $versionId)["module"] ?? null);
+  return is_array($module) ? ["name" => (string)$list["name"], "module" => $module] : null;
 }
 
 /** Module fields for a list view: the module (the viewer's version of it) and versions. */

@@ -61,6 +61,8 @@ declare(strict_types=1);
 //             (players: their seat's, everyone's actions in table mode, and answers shown to everyone; its own routes),
 //   merchants: [{ id, name, notes?, shop: { mode, pricePercent, sellPercent, hiddenCategories, hiddenItems, maxCost, stock? }, shown }],
 //   lore: [{ id, name, text?, shown }] }
+// A campaign also comes with moduleLore: [{ listId, name, lore }], the lore of the modules it runs (modules.php):
+// all of it for GMs, the shown entries for players.
 // Journal entries are rows of their own (campaign_journal): private to the author, or shared with the table.
 //
 // Seats: 12 a campaign, 48 when the GM has paid for anything (supporters.php).
@@ -474,6 +476,24 @@ function campaign_seat_of(array $state, string $userId): ?array {
   return null;
 }
 
+/**
+ * Lore of the modules a campaign runs, each as the first of its GMs who can open it has it: all of it
+ * for a GM, what players know from the start for a player. Modules without any are left out.
+ */
+function campaign_module_lore(PDO $pdo, array $state, array $gmIds, bool $gm): array {
+  $out = [];
+  foreach ($state["modules"] ?? [] as $m) {
+    foreach ($gmIds as $gmId) {
+      $found = module_for_user($pdo, (string)$m["listId"], (string)$gmId);
+      if ($found === null) continue;
+      $lore = array_values(array_filter($found["module"]["lore"] ?? [], fn($l) => $gm || ($l["shown"] ?? false) === true));
+      if ($lore) $out[] = ["listId" => $m["listId"], "name" => $found["name"], "lore" => $lore];
+      break;
+    }
+  }
+  return $out;
+}
+
 function campaign_public(PDO $pdo, array $row, string $role, array $user): array {
   $state = campaign_state($row);
   $gm = $role === "gm";
@@ -519,6 +539,7 @@ function campaign_public(PDO $pdo, array $row, string $role, array $user): array
     "seats" => $seats,
     "pregens" => $pregens,
     "limits" => ["seats" => campaign_seat_cap($pdo, $owner)],
+    "moduleLore" => campaign_module_lore($pdo, $state, $gmIds, $gm),
     "createdAt" => $row["created_at"],
     "updatedAt" => $row["updated_at"],
   ];
