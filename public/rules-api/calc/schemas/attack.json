@@ -6,7 +6,8 @@
     "total": {"type": "integer"},
     "useDC": {"type": "integer"},
     "weaponDamage": {"type": "integer"},
-    "label": {"type": "string"}
+    "label": {"type": "string"},
+    "extremeBy": {"type": "integer", "minimum": 4, "description": "How far over the DC a critical hit is: 4 (default), or 6 for a character at stress 6-8"}
   },
   "additionalProperties": false
 }

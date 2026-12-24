@@ -40,6 +40,8 @@ export function buildAttackOutcome(opts: {
   useDC: number;
   weaponDamage: number;
   label?: string;
+  /** How far over the DC a critical hit is: 4, or 6 for a character in the PTSD range (stress 6-8). */
+  extremeBy?: number;
 }): AttackOutcome {
   const total = Math.trunc(opts.total ?? 0);
   const useDC = Math.trunc(opts.useDC ?? 0);
@@ -48,7 +50,7 @@ export function buildAttackOutcome(opts: {
 
   const margin = total - useDC;
   const hit = total >= useDC;
-  const critExtra = hit ? critExtraForMargin(margin) : 0;
+  const critExtra = margin >= Math.max(4, Math.trunc(opts.extremeBy ?? 4)) ? critExtraForMargin(margin) : 0;
   const isCrit = hit && critExtra > 0;
   const totalDamage = hit ? baseDamage + critExtra : 0;
   const stressDelta = isCrit ? 1 : 0;
@@ -111,11 +113,11 @@ export function applyDamageAndStressCore(opts: {
   let heavy = before.heavy ?? 0;
 
   let remaining = afterArmour;
-  let addedLight = 0, addedModerate = 0, addedHeavy = 0;
+  let addedModerate = 0, addedHeavy = 0;
 
   const lightCap = 4;
   const addL = Math.min(remaining, Math.max(0, lightCap - light));
-  light += addL; remaining -= addL; addedLight = addL;
+  light += addL; remaining -= addL;
 
   const modCap = 2;
   const addM = Math.min(remaining, Math.max(0, modCap - moderate));
@@ -128,9 +130,9 @@ export function applyDamageAndStressCore(opts: {
   const nextWounds = { light, moderate, heavy };
 
   let stressInc = 0;
-  if (addedHeavy > 0) stressInc = 4;
-  else if (addedModerate > 0) stressInc = 2;
-  else if (addedLight > 0) stressInc = 1;
+  // Rules, Stress From Damage: by the worst wound the hit made (light 0, moderate 1, heavy 3).
+  if (addedHeavy > 0) stressInc = 3;
+  else if (addedModerate > 0) stressInc = 1;
 
   if (opts.stressDelta && opts.stressDelta > 0) {
     stressInc += Math.trunc(opts.stressDelta);

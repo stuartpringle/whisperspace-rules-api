@@ -153,10 +153,9 @@ function build_attack_outcome(array $body): array {
 
   $margin = $total - $useDC;
   $hit = $total >= $useDC;
-  $critExtra = 0;
-  if ($margin >= 9) $critExtra = 4;
-  else if ($margin >= 7) $critExtra = 3;
-  else if ($margin >= 4) $critExtra = 2;
+  // An extreme success (a critical hit) is 4 over the DC; 6 for a character in the PTSD range (stress 6-8).
+  $extremeBy = max(4, (int)($body["extremeBy"] ?? 4));
+  $critExtra = $margin >= $extremeBy ? crit_extra_for_margin($margin) : 0;
 
   $isCrit = $hit && $critExtra > 0;
   $baseDamage = $weaponDamage;
@@ -219,7 +218,6 @@ function apply_damage_and_stress(array $body): array {
   $heavy = (int)($wounds["heavy"] ?? 0);
 
   $remaining = $afterArmour;
-  $addedLight = 0;
   $addedModerate = 0;
   $addedHeavy = 0;
 
@@ -227,7 +225,7 @@ function apply_damage_and_stress(array $body): array {
   $caps = is_array($body["woundCaps"] ?? null) ? $body["woundCaps"] : [];
   $lightCap = max(0, (int)($caps["light"] ?? 4));
   $addL = min($remaining, max(0, $lightCap - $light));
-  $light += $addL; $remaining -= $addL; $addedLight = $addL;
+  $light += $addL; $remaining -= $addL;
 
   $modCap = max(0, (int)($caps["moderate"] ?? 2));
   $addM = min($remaining, max(0, $modCap - $moderate));
@@ -240,9 +238,9 @@ function apply_damage_and_stress(array $body): array {
   $nextWounds = ["light" => $light, "moderate" => $moderate, "heavy" => $heavy];
 
   $stressInc = 0;
-  if ($addedHeavy > 0) $stressInc = 4;
-  else if ($addedModerate > 0) $stressInc = 2;
-  else if ($addedLight > 0) $stressInc = 1;
+  // Rules, Stress From Damage: by the worst wound the hit made (light 0, moderate 1, heavy 3).
+  if ($addedHeavy > 0) $stressInc = 3;
+  else if ($addedModerate > 0) $stressInc = 1;
 
   if ($stressDelta > 0) $stressInc += $stressDelta;
 
