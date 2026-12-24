@@ -555,7 +555,7 @@ function npc_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): v
   if (($body["id"] ?? $row["id"]) !== $row["id"]) respond_error(400, "id_mismatch");
   $visibility = content_requested_visibility($body, $row["visibility"]);
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "NPCs");
-  if (content_is_shared($visibility) && !content_is_shared($row["visibility"])) require_can_share($user);
+  if (content_shares_more($row["visibility"], $visibility)) require_can_share($user);
   content_require_shareable($row, $visibility, $user, $hasValidApiKey);
 
   $ifUnmod = get_if_unmodified_since();
@@ -655,7 +655,13 @@ function handle_npcs(PDO $pdo, array $tail, bool $hasValidApiKey): void {
 
   $row = npc_fetch_row($pdo, (string)$tail[1]);
   $reading = (count($tail) === 2 && $method === "GET") || (count($tail) === 3 && $tail[2] === "copy");
-  if (!$row || !(content_can_view($row, $user, $hasValidApiKey) || ($reading && content_in_shared_module($pdo, "npc", $row, $user, isset($_GET["list"]) ? (string)$_GET["list"] : null)))) {
+  // "Modules only", and not yours: as the module or place you have it from does.
+  if ($row && $reading && !content_can_view($row, $user, $hasValidApiKey)) {
+    $row = content_shared_module_row($pdo, "npc", $row, $user, isset($_GET["list"]) ? (string)$_GET["list"] : null);
+  } elseif ($row && !content_can_view($row, $user, $hasValidApiKey)) {
+    $row = null;
+  }
+  if (!$row) {
     // Private NPCs of other users are indistinguishable from missing ones.
     respond_error(404, "not_found");
   }

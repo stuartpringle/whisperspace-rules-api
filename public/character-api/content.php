@@ -50,17 +50,28 @@ function content_split_gm(array $rows, ?array $user, bool $isAdmin): array {
 }
 
 /**
- * Can the viewer read a "modules only" entry through a module or place of its owner's: the shared one
- * named ($listId), or one they have (follow, or used by one they run)? $type: npc | homebrew.
+ * A "modules only" entry as the viewer has it through its owner's modules and places: the shared one named
+ * ($listId), or one they have (follow, or used by one they run). As their version of it has the entry, so
+ * never an unpublished draft; null when none of those has it. $type: npc | homebrew.
  */
-function content_in_shared_module(PDO $pdo, string $type, array $row, ?array $user, ?string $listId): bool {
-  if (($row["visibility"] ?? "") !== "module") return false;
-  [$items, $column] = $type === "npc" ? [NPC_LIST_ITEMS_TABLE, "npc_id"] : [NPC_LIST_HOMEBREW_TABLE, "homebrew_id"];
-  $stmt = $pdo->prepare("SELECT l.id FROM {$items} i JOIN " . NPC_LISTS_TABLE . " l ON l.id = i.list_id WHERE i.{$column} = :id AND l.owner_user_id = :owner AND l.visibility = 'public' AND l.module IS NOT NULL AND l.module <> ''");
+function content_shared_module_row(PDO $pdo, string $type, array $row, ?array $user, ?string $listId): ?array {
+  if (($row["visibility"] ?? "") !== "module") return null;
+  [$items, $column, $rows] = $type === "npc" ? [NPC_LIST_ITEMS_TABLE, "npc_id", "npcs"] : [NPC_LIST_HOMEBREW_TABLE, "homebrew_id", "homebrew"];
+  $stmt = $pdo->prepare("SELECT l.* FROM {$items} i JOIN " . NPC_LISTS_TABLE . " l ON l.id = i.list_id WHERE i.{$column} = :id AND l.owner_user_id = :owner AND l.visibility = 'public' AND l.module IS NOT NULL AND l.module <> ''");
   $stmt->execute([":id" => $row["id"], ":owner" => $row["owner_user_id"]]);
-  $in = $stmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
-  if ($listId !== null && in_array($listId, $in, true)) return true;
-  return $in && $user !== null && isset($user["id"]) && array_intersect($in, array_keys(module_lists_of($pdo, $user))) !== [];
+  foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $list) {
+    if ($list["id"] !== $listId && !($user !== null && isset($user["id"]) && isset(module_lists_of($pdo, $user)[$list["id"]]))) continue;
+    $version = module_rows_for($pdo, $list, $user, $rows);
+    if ($version === null) return $row; // no versions: as it is now
+    foreach ($version as $r) if ($r["id"] === $row["id"]) return $r;
+  }
+  return null;
+}
+
+/** Would this visibility share an entry with more people than it is now? (Then its owner has to be allowed to share.) */
+function content_shares_more(string $from, string $to): bool {
+  $reach = ["module" => 1, "public" => 2];
+  return isset($reach[$to]) && $reach[$to] > ($reach[$from] ?? 0);
 }
 
 /** $noun names the kind in the error, e.g. "NPCs". */

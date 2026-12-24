@@ -196,11 +196,13 @@ function campaign_clean_state($raw): array {
   $state["places"] = [];
   foreach (is_array($raw["places"] ?? null) ? $raw["places"] : [] as $p) {
     $listId = is_array($p) ? campaign_id_value($p["listId"] ?? null) : null;
-    if ($listId === null || isset($state["places"][$listId]) || count($state["places"]) >= CAMPAIGN_PLACES_MAX) continue;
+    if ($listId === null || isset($state["places"][$listId])) continue;
     $place = ["listId" => $listId, "shown" => ($p["shown"] ?? false) === true, "added" => ($p["added"] ?? false) === true];
     if ($place["shown"] || $place["added"]) $state["places"][$listId] = $place;
   }
   $state["places"] = array_values($state["places"]);
+  if (count(array_filter($state["places"], fn($p) => $p["added"])) > CAMPAIGN_PLACES_MAX) respond_error(400, "invalid_campaign", ["message" => "Up to " . CAMPAIGN_PLACES_MAX . " places can be added to a campaign."]);
+  if (count($state["places"]) > CAMPAIGN_PLACES_SHOWN_MAX) respond_error(400, "invalid_campaign", ["message" => "Too many places are shown to the players."]);
   $state["quests"] = campaign_items($raw["quests"] ?? null, CAMPAIGN_LIMITS["quests"], function (array $q): ?array {
     $title = campaign_str($q["title"] ?? null, 200);
     if ($title === null) return null;
@@ -492,12 +494,12 @@ function campaign_seat_of(array $state, string $userId): ?array {
  * Lore of the modules a campaign runs, each as the first of its GMs who can open it has it: all of it
  * for a GM, what players know from the start for a player. Modules without any are left out.
  */
-function campaign_module_lore(PDO $pdo, array $state, array $gmIds, bool $gm): array {
+function campaign_module_lore(PDO $pdo, array $state, array $gmIds, bool $gm, array $viewer): array {
   $out = [];
   foreach ($state["modules"] ?? [] as $m) {
     foreach ($gmIds as $gmId) {
       $found = module_for_user($pdo, (string)$m["listId"], ["id" => (string)$gmId]);
-      if ($found === null) continue;
+      if ($found === null || !campaign_may_read($found["list"], $viewer)) continue;
       $lore = array_values(array_filter($found["module"]["lore"] ?? [], fn($l) => $gm || ($l["shown"] ?? false) === true));
       if ($lore) $out[] = ["listId" => $m["listId"], "name" => $found["name"], "lore" => $lore];
       break;
@@ -551,8 +553,8 @@ function campaign_public(PDO $pdo, array $row, string $role, array $user): array
     "seats" => $seats,
     "pregens" => $pregens,
     "limits" => ["seats" => campaign_seat_cap($pdo, $owner)],
-    "moduleLore" => campaign_module_lore($pdo, $state, $gmIds, $gm),
-    "places" => campaign_places($pdo, $state, $gmIds, $gm),
+    "moduleLore" => campaign_module_lore($pdo, $state, $gmIds, $gm, $user),
+    "places" => campaign_places($pdo, $state, $gmIds, $gm, $user),
     "createdAt" => $row["created_at"],
     "updatedAt" => $row["updated_at"],
   ];

@@ -8,8 +8,9 @@ declare(strict_types=1);
 // follower sees: on, the latest; off, the one they're on (version_id) until they take another. One they
 // chose to stay on (stay) is kept either way. seen_version_id is the last version they've read about: the
 // newer ones they've been given since are the list's `updated` ("Updated: what changed").
-// A place reached only through modules they're keeping back is kept back with them, at the version noted
-// when the module's was published (npc_list_versions.places).
+// A place reached only through modules they're keeping back is kept back with them: at the version they had when
+// they stopped (npc_list_follows.places), or, for an older version of the module they went back to, the one
+// noted when that was published (npc_list_versions.places).
 //
 //   PUT /community/lists/:id/follow  { versionId?, stay? }   follow, or change version (stay: default true for an older one)
 //   PUT /community/lists/:id/seen    { versionId? }          read what's new, up to that version (default: the one they see)
@@ -23,6 +24,9 @@ function ensure_follow_schema(PDO $pdo): void {
   }
   if (!column_exists($pdo, NPC_LIST_FOLLOWS_TABLE, "stay")) {
     $pdo->exec("ALTER TABLE " . NPC_LIST_FOLLOWS_TABLE . " ADD COLUMN stay INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!column_exists($pdo, NPC_LIST_FOLLOWS_TABLE, "places")) {
+    $pdo->exec("ALTER TABLE " . NPC_LIST_FOLLOWS_TABLE . " ADD COLUMN places TEXT NULL");
   }
   if (!column_exists($pdo, NPC_LIST_FOLLOWS_TABLE, "seen_version_id")) {
     $pdo->exec("ALTER TABLE " . NPC_LIST_FOLLOWS_TABLE . " ADD COLUMN seen_version_id {$key} NULL");
@@ -52,14 +56,20 @@ function follow_auto_update(PDO $pdo, string $userId): bool {
 function follow_auto_update_changing(PDO $pdo, string $userId, array $before, array $after): void {
   $on = fn(array $prefs) => ($prefs[PREF_AUTO_UPDATE] ?? true) !== false;
   if (!$on($before) || $on($after)) return;
-  $pdo->prepare("UPDATE " . NPC_LIST_FOLLOWS_TABLE . " SET version_id = " . follow_latest_sql() . " WHERE user_id = :id AND stay = 0")->execute([":id" => $userId]);
+  $pdo->prepare("UPDATE " . NPC_LIST_FOLLOWS_TABLE . " SET version_id = " . follow_latest_sql() . ", places = NULL WHERE user_id = :id AND stay = 0")->execute([":id" => $userId]);
+  $keep = $pdo->prepare("UPDATE " . NPC_LIST_FOLLOWS_TABLE . " SET places = :places WHERE user_id = :id AND list_id = :list");
+  foreach (follow_rows($pdo, $userId, true) as $follow) {
+    if ((int)$follow["stay"] === 1 || empty($follow["version_id"])) continue;
+    if ($places = follow_places_now($pdo, $follow["version_id"])) $keep->execute([":places" => $places, ":id" => $userId, ":list" => $follow["list_id"]]);
+  }
+  follow_rows($pdo, $userId, true);
 }
 
 /** What a user follows: list id => its row. Read once a request ($fresh: again, after a change). */
 function follow_rows(PDO $pdo, string $userId, bool $fresh = false): array {
   static $cache = [];
   if ($fresh || !isset($cache[$userId])) {
-    $stmt = $pdo->prepare("SELECT list_id, version_id, seen_version_id, stay FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :id");
+    $stmt = $pdo->prepare("SELECT list_id, version_id, seen_version_id, stay, places FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :id");
     $stmt->execute([":id" => $userId]);
     $cache[$userId] = array_column($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [], null, "list_id");
   }
@@ -104,7 +114,13 @@ function follow_held_places(PDO $pdo, string $userId): array {
   if (!$held) return $cache[$userId] = [];
   $current = array_flip(array_column(follow_noted_places($pdo, "list_id", array_keys(array_diff_key($follows, $held))), 0));
   $found = [];
-  $next = array_column($held, "version_id");
+  // As they were when the reader stopped there; otherwise as noted by the version they're on.
+  foreach ($held as $f) {
+    foreach (json_decode((string)($f["places"] ?? ""), true) ?: [] as $p) {
+      if (!isset($follows[$p["id"]]) && !isset($current[$p["id"]]) && $p["number"] > ($found[$p["id"]][1] ?? 0)) $found[$p["id"]] = [$p["version"], $p["number"]];
+    }
+  }
+  $next = array_column(array_filter($held, fn($f) => empty($f["places"])), "version_id");
   for ($depth = 0; $next && $depth <= PLACE_DEPTH_MAX; $depth++) {
     $noted = follow_noted_places($pdo, "id", $next);
     $next = [];
@@ -115,6 +131,22 @@ function follow_held_places(PDO $pdo, string $userId): array {
     }
   }
   return $cache[$userId] = array_map(fn($f) => $f[0], $found);
+}
+
+/** The places that come with a version, and what those are inside, each at its version now; null for none. */
+function follow_places_now(PDO $pdo, string $versionId): ?string {
+  $now = [];
+  $next = [$versionId];
+  for ($depth = 0; $next && $depth <= PLACE_DEPTH_MAX; $depth++) {
+    $noted = follow_noted_places($pdo, "id", $next);
+    $next = [];
+    foreach ($noted as [$place]) {
+      if (isset($now[$place]) || !($latest = module_latest_version($pdo, (string)$place))) continue;
+      $now[$place] = ["id" => $place, "version" => $latest["id"], "number" => $latest["number"]];
+      $next[] = $latest["id"];
+    }
+  }
+  return $now ? json_encode(array_values($now)) : null;
 }
 
 /** What a version notes of the places its module uses, or its place is inside: each one's version now. Null for none. */
@@ -148,7 +180,7 @@ function follow_first_version(PDO $pdo, string $listId, string $versionId): void
 /** A version is withdrawn ($left: the others, newest first): who was on it goes to the latest; who'd read up to it has read up to the one before. */
 function follow_version_withdrawn(PDO $pdo, string $listId, array $version, array $left): void {
   $table = NPC_LIST_FOLLOWS_TABLE;
-  $pdo->prepare("UPDATE {$table} SET version_id = :latest, stay = 0 WHERE list_id = :list AND version_id = :id")
+  $pdo->prepare("UPDATE {$table} SET version_id = :latest, stay = 0, places = NULL WHERE list_id = :list AND version_id = :id")
     ->execute([":latest" => $left[0]["id"] ?? null, ":list" => $listId, ":id" => $version["id"]]);
   $before = array_values(array_filter($left, fn($v) => $v["number"] < $version["number"]))[0]["id"] ?? null;
   $pdo->prepare("UPDATE {$table} SET seen_version_id = :before WHERE list_id = :list AND seen_version_id = :id")
@@ -174,12 +206,14 @@ function follow_save(PDO $pdo, array $list, array $user, array $body, bool $seen
     $latest = $versions[0]["id"] ?? null;
     $version = $asked ?? $latest;
     $stay = $version !== null && (is_bool($body["stay"] ?? null) ? $body["stay"] : $version !== $latest);
-    $values = [":uid" => $user["id"], ":list" => $list["id"], ":version" => $version, ":seen" => $read($version), ":stay" => $stay ? 1 : 0];
+    // Kept on the latest: its places as they are now. (On an older one: as noted when it was published.)
+    $kept = $version !== null && $version === $latest && ($stay || !follow_auto_update($pdo, (string)$user["id"]));
+    $values = [":uid" => $user["id"], ":list" => $list["id"], ":version" => $version, ":seen" => $read($version), ":stay" => $stay ? 1 : 0, ":places" => $kept ? follow_places_now($pdo, $version) : null];
     if ($follow === null) {
-      $pdo->prepare("INSERT INTO {$table} (user_id, list_id, followed_at, version_id, seen_version_id, stay) VALUES (:uid, :list, :now, :version, :seen, :stay)")
+      $pdo->prepare("INSERT INTO {$table} (user_id, list_id, followed_at, version_id, seen_version_id, stay, places) VALUES (:uid, :list, :now, :version, :seen, :stay, :places)")
         ->execute($values + [":now" => gmdate("c")]);
     } else {
-      $pdo->prepare("UPDATE {$table} SET version_id = :version, seen_version_id = :seen, stay = :stay WHERE user_id = :uid AND list_id = :list")->execute($values);
+      $pdo->prepare("UPDATE {$table} SET version_id = :version, seen_version_id = :seen, stay = :stay, places = :places WHERE user_id = :uid AND list_id = :list")->execute($values);
     }
   }
   follow_rows($pdo, (string)$user["id"], true);

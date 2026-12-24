@@ -366,11 +366,13 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
         $params = [":id" => $list["id"], ":now" => gmdate("c")];
         foreach ($fields as $k => $v) $params[":{$k}"] = $v;
         $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET {$sets}, updated_at = :now WHERE id = :id")->execute($params);
+        if (!empty($list["place_kind"]) && array_intersect_key($fields, ["name" => 1, "visibility" => 1])) place_name_refresh($pdo, $list["id"]);
       }
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }
     if ($method === "DELETE") {
       npc_list_delete($pdo, $list);
+      if (!empty($list["place_kind"])) place_name_refresh($pdo, $list["id"]);
       respond(200, ["ok" => true]);
     }
     respond_error(405, "method_not_allowed");

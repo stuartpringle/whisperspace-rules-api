@@ -238,15 +238,17 @@ function moderation_resolve(PDO $pdo, array $admin, bool $hasValidApiKey): void 
 
   if ($action === "hide") {
     if (($row["visibility"] ?? "") === "official") respond_error(400, "official", ["message" => "Official entries aren't hidden; make it private by editing it."]);
-    $pdo->prepare("UPDATE {$table} SET hidden_from = CASE WHEN visibility = 'private' THEN hidden_from ELSE visibility END, visibility = 'private', hidden_at = :now WHERE id = :id")->execute([":now" => $now, ":id" => $id]);
+    $pdo->prepare("UPDATE {$table} SET hidden_from = CASE WHEN visibility = 'private' AND hidden_at IS NOT NULL THEN hidden_from ELSE visibility END, visibility = 'private', hidden_at = :now WHERE id = :id")->execute([":now" => $now, ":id" => $id]);
   } elseif ($action === "restore") {
     if (empty($row["hidden_at"])) respond_error(400, "not_hidden");
     $pdo->prepare("UPDATE {$table} SET visibility = COALESCE(hidden_from, 'public'), hidden_at = NULL, hidden_from = NULL WHERE id = :id")->execute([":id" => $id]);
   } elseif ($action === "promote") {
     if (!$target["promote"]) respond_error(400, "not_promotable", ["message" => "Lists can't be official."]);
     content_require_ai_free_for_official($pdo, $type, $row);
-    $pdo->prepare("UPDATE {$table} SET visibility = 'official', hidden_at = NULL WHERE id = :id")->execute([":id" => $id]);
+    $pdo->prepare("UPDATE {$table} SET visibility = 'official', hidden_at = NULL, hidden_from = NULL WHERE id = :id")->execute([":id" => $id]);
   }
+
+  if ($table === NPC_LISTS_TABLE && in_array($action, ["hide", "restore"], true)) place_name_refresh($pdo, $id);
 
   $pdo->prepare("UPDATE content_reports SET resolved_at = :now, resolution = :resolution, resolved_by_user_id = :admin WHERE target_type = :type AND target_id = :id AND resolved_at IS NULL")
     ->execute([":now" => $now, ":resolution" => REPORT_ACTIONS[$action], ":admin" => $admin["id"] ?? null, ":type" => $type, ":id" => $id]);
@@ -368,11 +370,15 @@ function handle_admin_users(PDO $pdo, array $tail, bool $hasValidApiKey): void {
     ]);
     $hidden = 0;
     if (!empty($body["hideShared"])) {
+      $places = $pdo->prepare("SELECT id FROM " . NPC_LISTS_TABLE . " WHERE owner_user_id = :uid AND visibility = 'public' AND place_kind IS NOT NULL");
+      $places->execute([":uid" => $user["id"]]);
+      $places = $places->fetchAll(PDO::FETCH_COLUMN) ?: [];
       foreach (moderation_targets() as $target) {
         $stmt = $pdo->prepare("UPDATE {$target["table"]} SET hidden_from = visibility, visibility = 'private', hidden_at = :now WHERE owner_user_id = :uid AND visibility IN ('public', 'module')");
         $stmt->execute([":now" => gmdate("c", $now), ":uid" => $user["id"]]);
         $hidden += $stmt->rowCount();
       }
+      foreach ($places as $placeId) place_name_refresh($pdo, $placeId);
     }
     respond(200, ["user" => admin_user_public(admin_fetch_user($pdo, $user["id"])), "hidden" => $hidden]);
   }

@@ -34,6 +34,10 @@ const PLACE_INSIDE_MAX = 200;
 /** Places a module uses; places a campaign has. */
 const MODULE_PLACES_MAX = 10;
 const CAMPAIGN_PLACES_MAX = 30;
+/** How many places a campaign can say are shown (its modules' and what they're inside, besides those added). */
+const CAMPAIGN_PLACES_SHOWN_MAX = 500;
+/** Writing sent with one request for the places around a module or in a campaign, in bytes; past it, what's furthest out is left out. */
+const SETTING_BYTES_MAX = 4 * 1024 * 1024;
 
 function ensure_place_schema(PDO $pdo): void {
   $mysql = is_mysql_driver(db_driver());
@@ -59,9 +63,29 @@ function place_clean($raw): ?array {
 
 /** A place as a viewer has it: ["id", "name", "place"], or null if they can't open it or it isn't one. */
 function place_for(PDO $pdo, string $listId, ?array $user): ?array {
+  static $cache = []; // (a place saved in this request isn't read through here again)
+  $key = $listId . "|" . ($user["id"] ?? "");
+  if (array_key_exists($key, $cache)) return $cache[$key];
   $found = module_for_user($pdo, $listId, $user);
   $place = $found["module"]["place"] ?? null;
-  return is_array($place) ? ["id" => $listId, "name" => $found["name"], "place" => $place] : null;
+  return $cache[$key] = is_array($place) ? ["id" => $listId, "name" => $found["name"], "place" => $place] : null;
+}
+
+/** A place without the name of the one it's inside when a moderator hid that one (its author still sees it). */
+function place_without_hidden_parent(PDO $pdo, array $module): array {
+  if (!isset($module["place"]["parent"])) return $module;
+  $stmt = $pdo->prepare("SELECT hidden_at FROM " . NPC_LISTS_TABLE . " WHERE id = :id");
+  $stmt->execute([":id" => $module["place"]["parent"]]);
+  if ($stmt->fetchColumn()) unset($module["place"]["parent"], $module["place"]["parentName"]);
+  return $module;
+}
+
+/** After a place is renamed, shared, made private, hidden or deleted: what browsing says of the places inside it and the modules that use it. */
+function place_name_refresh(PDO $pdo, string $placeId): void {
+  $like = '%"' . $placeId . '"%';
+  $stmt = $pdo->prepare("SELECT id FROM " . NPC_LISTS_TABLE . " WHERE id <> :self AND module IS NOT NULL AND (place_parent_id = :parent OR module LIKE :live OR id IN (SELECT list_id FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE places LIKE :noted)) LIMIT 2000");
+  $stmt->execute([":self" => $placeId, ":parent" => $placeId, ":live" => $like, ":noted" => $like]);
+  foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) ?: [] as $id) module_card_refresh($pdo, (string)$id);
 }
 
 /** The places `$place` is inside, the nearest first: [{ id|null, name, kind? }]. One that's gone or private is only its name, and ends it. */
@@ -90,6 +114,8 @@ function place_check_parent(PDO $pdo, string $listId, array $place, ?array $prev
   $refuse = fn(string $message) => respond_error(400, "invalid_place", ["message" => $message]);
   if ($place["parent"] === $listId) $refuse("A place can't be inside itself.");
   $parent = place_for($pdo, $place["parent"], $user);
+  // Where it already was: fine to save, whatever has happened to the places around it since.
+  if ($parent !== null && ($previous["parent"] ?? null) === $place["parent"]) return ["parentName" => $parent["name"]] + $place;
   if ($parent === null) {
     if (($previous["parent"] ?? null) !== $place["parent"]) $refuse("That place doesn't exist, or isn't shared.");
     if (isset($previous["parentName"])) $place["parentName"] = $previous["parentName"];
@@ -105,16 +131,16 @@ function place_check_parent(PDO $pdo, string $listId, array $place, ?array $prev
 /** The places directly inside one that the viewer can open: its author's, then others' (unless its author turned those off). */
 function place_inside(PDO $pdo, array $list, array $place, ?array $user): array {
   $stmt = $pdo->prepare("SELECT l.id, l.name, l.place_kind, l.module_card, l.owner_user_id, u.display_name FROM " . NPC_LISTS_TABLE . " l JOIN users u ON u.id = l.owner_user_id"
-    . " WHERE l.place_parent_id = :id AND l.place_kind IS NOT NULL AND (l.visibility = 'public' OR l.owner_user_id = :viewer) ORDER BY l.name LIMIT " . PLACE_INSIDE_MAX);
-  $stmt->execute([":id" => $list["id"], ":viewer" => $user["id"] ?? ""]);
+    . " WHERE l.place_parent_id = :id AND l.place_kind IS NOT NULL AND (l.visibility = 'public' OR l.owner_user_id = :viewer)"
+    . (($place["listOthers"] ?? true) === false ? " AND l.owner_user_id = :only" : "")
+    . " ORDER BY CASE WHEN l.owner_user_id = :author THEN 0 ELSE 1 END, l.name LIMIT " . PLACE_INSIDE_MAX);
+  $stmt->execute([":id" => $list["id"], ":viewer" => $user["id"] ?? "", ":author" => $list["owner_user_id"]] + (($place["listOthers"] ?? true) === false ? [":only" => $list["owner_user_id"]] : []));
   $out = [];
   foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $row) {
     $byAuthor = $row["owner_user_id"] === $list["owner_user_id"];
-    if (!$byAuthor && ($place["listOthers"] ?? true) === false) continue;
     $card = json_decode((string)$row["module_card"], true) ?: [];
     $out[] = ["id" => $row["id"], "name" => $row["name"], "kind" => $row["place_kind"], "author" => $row["display_name"], "byAuthor" => $byAuthor] + array_intersect_key($card, ["cover" => 1, "blurb" => 1]);
   }
-  usort($out, fn($a, $b) => $b["byAuthor"] <=> $a["byAuthor"]);
   return $out;
 }
 
@@ -251,11 +277,20 @@ function handle_setting_public(PDO $pdo, array $list, ?array $user): void {
   $start = $own ? array_column(array_filter(place_ancestors($pdo, $module["place"], $user), fn($p) => $p["id"] !== null), "id") : array_column($module["places"] ?? [], "id");
   $setting = places_setting($pdo, $start, $user);
   $items = [];
+  $bytes = 0;
+  $left = 0;
   foreach ($setting as $p) {
+    // The ones it uses always; what those are inside while there's room.
+    if ($bytes > SETTING_BYTES_MAX && ($own || !$p["used"])) {
+      $left++;
+      continue;
+    }
     $row = community_list_rows($pdo, $user, "l.id = :id", [":id" => $p["id"]], "l.name", 1, 0)[0] ?? null;
-    if ($row) $items[] = ["kind" => $p["place"]["kind"], "used" => $p["used"] && !$own] + $row;
+    if (!$row) continue;
+    $items[] = ["kind" => $p["place"]["kind"], "used" => $p["used"] && !$own] + $row;
+    $bytes += strlen((string)json_encode($row["module"]));
   }
-  respond(200, ["places" => $items]);
+  respond(200, ["places" => $items] + ($left ? ["left" => $left] : []));
 }
 
 /**
@@ -281,40 +316,53 @@ function module_lists_of(PDO $pdo, array $user): array {
 
 // ---- places in campaigns ------------------------------------------------------------------------
 
+/** A GM's list for someone else in the campaign: not once a moderator has hidden it. */
+function campaign_may_read(array $list, array $viewer): bool {
+  return empty($list["hidden_at"]) || $list["owner_user_id"] === ($viewer["id"] ?? null);
+}
+
 /**
  * A campaign's places, each as the first of its GMs who can open it has it: the ones its modules use, the ones
  * the GMs added (state.places), and what those are inside. GMs get all of each (without sections and files);
- * players only those shown, and only what players may read of them.
+ * players only those shown, and only what players may read of them: not what else there is, by name or otherwise.
  */
-function campaign_places(PDO $pdo, array $state, array $gmIds, bool $gm): array {
+function campaign_places(PDO $pdo, array $state, array $gmIds, bool $gm, array $viewer): array {
   $shown = [];
   $added = [];
   foreach ($state["places"] ?? [] as $p) {
     $shown[$p["listId"]] = $p["shown"];
     if ($p["added"]) $added[$p["listId"]] = true;
   }
+  if (!$gm && !array_filter($shown)) return [];
   $via = [];
   foreach ($state["modules"] ?? [] as $m) {
     foreach ($gmIds as $gmId) {
       $found = module_for_user($pdo, (string)$m["listId"], ["id" => (string)$gmId]);
-      if ($found === null) continue;
+      if ($found === null || !campaign_may_read($found["list"], $viewer)) continue;
       foreach ($found["module"]["places"] ?? [] as $p) $via[$p["id"]] ??= $found["name"];
       break;
     }
   }
   $out = [];
+  $bytes = 0;
   foreach ($gmIds as $gmId) {
     foreach (places_setting($pdo, array_keys($added + $via), ["id" => (string)$gmId]) as $p) {
-      if (isset($out[$p["id"]])) continue;
-      $module = module_for_user($pdo, $p["id"], ["id" => (string)$gmId])["module"];
+      if (isset($out[$p["id"]]) || (!$gm && !($shown[$p["id"]] ?? false))) continue;
+      $found = module_for_user($pdo, $p["id"], ["id" => (string)$gmId]);
+      if ($found === null || !campaign_may_read($found["list"], $viewer)) continue;
+      $module = place_without_hidden_parent($pdo, $found["module"]);
       $read = $gm ? $module : place_player_module($module);
+      $lore = $read["lore"] ?? [];
+      $bytes += strlen((string)json_encode($lore));
       $out[$p["id"]] = ["listId" => $p["id"], "name" => $p["name"], "shown" => $shown[$p["id"]] ?? false, "added" => isset($added[$p["id"]])]
-        + (isset($via[$p["id"]]) ? ["from" => $via[$p["id"]]] : [])
-        + ["place" => $read["place"], "lore" => $read["lore"] ?? []]
+        + ($gm && isset($via[$p["id"]]) ? ["from" => $via[$p["id"]]] : [])
+        + ["place" => $read["place"], "lore" => $bytes > SETTING_BYTES_MAX ? [] : $lore]
         + array_intersect_key($read, ["cover" => 1, "blurb" => 1] + ($gm ? ["synopsis" => 1] : []));
     }
   }
+  // Players hear where a place is only when they've been shown that place too.
+  if (!$gm) foreach ($out as $id => $p) if (!isset($out[$p["place"]["parent"] ?? ""])) unset($out[$id]["place"]["parent"], $out[$id]["place"]["parentName"]);
   $order = array_flip(array_merge(array_keys($added), array_keys($via)));
   uasort($out, fn($a, $b) => ($order[$a["listId"]] ?? 999) <=> ($order[$b["listId"]] ?? 999));
-  return array_values(array_filter($out, fn($p) => $gm || $p["shown"]));
+  return array_values($out);
 }
