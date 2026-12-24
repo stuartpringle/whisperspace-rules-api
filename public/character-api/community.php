@@ -10,7 +10,7 @@ declare(strict_types=1);
 //
 //   PUT    /account/display-name                { displayName }   unique (ignoring case and . _ - ' and spaces)
 //   GET    /account/preferences, PATCH { preferences: { key: value | null } }   (account.php)
-//   GET    /community/lists[?q=&sort=popular|new&limit=&offset=&type=module|list&length=]  public lists with at least one visible NPC
+//   GET    /community/lists[?q=&sort=popular|new&limit=&offset=&type=module|place|list&kind=&length=]  public lists with at least one visible NPC
 //          (type: only modules, or only plain lists; length: modules of that length, MODULE_LENGTHS;
 //          browsing gives each module's card, not the module itself)
 //   GET    /community/lists/:id                 one public list (or your own; admins: any, hidden ones too)
@@ -168,9 +168,14 @@ function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $par
   return array_map(function (array $row) use ($viewer, $pdo, $withModule) {
     $item = community_list_item($row, $viewer);
     // Modules (modules.php): the viewer's version of the module; browsing gets only whether it is one.
-    if ($withModule) return $item + module_list_fields($pdo, $row, $viewer);
+    if ($withModule) {
+      $fields = module_list_fields($pdo, $row, $viewer);
+      // A place that isn't yours: what players may read, until its GM content is asked for (places.php).
+      if (isset($fields["module"]["place"]) && !$item["owned"] && empty($_GET["gm"])) $fields = ["module" => place_player_module($fields["module"]), "gmHidden" => true, "official" => []] + $fields;
+      return $item + $fields;
+    }
     $card = empty($row["module"]) ? null : json_decode((string)($row["module_card"] ?? ""), true);
-    return $item + ["isModule" => !empty($row["module"]), "card" => is_array($card) ? $card : null, "latestVersion" => module_latest_version($pdo, $row["id"])];
+    return $item + ["isModule" => !empty($row["module"]) && empty($row["place_kind"]), "isPlace" => !empty($row["place_kind"]), "card" => is_array($card) ? $card : null, "latestVersion" => module_latest_version($pdo, $row["id"])];
   }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 }
 
@@ -234,9 +239,16 @@ function handle_community(PDO $pdo, array $tail): void {
       $params += [":q1" => $like, ":q2" => $like, ":q3" => $like];
     }
     $type = (string)($_GET["type"] ?? "");
-    if ($type === "module") $where .= " AND l.module IS NOT NULL AND l.module <> ''";
+    if ($type === "module") $where .= " AND l.module IS NOT NULL AND l.module <> '' AND l.place_kind IS NULL";
+    elseif ($type === "place") $where .= " AND l.place_kind IS NOT NULL";
     elseif ($type === "list") $where .= " AND (l.module IS NULL OR l.module = '')";
-    elseif ($type !== "") respond_error(400, "invalid_type", ["allowed" => ["module", "list"]]);
+    elseif ($type !== "") respond_error(400, "invalid_type", ["allowed" => ["module", "place", "list"]]);
+    $placeKind = (string)($_GET["kind"] ?? "");
+    if ($placeKind !== "") {
+      if (!in_array($placeKind, PLACE_KINDS, true)) respond_error(400, "invalid_kind", ["allowed" => PLACE_KINDS]);
+      $where .= " AND l.place_kind = :place_kind";
+      $params[":place_kind"] = $placeKind;
+    }
     $length = (string)($_GET["length"] ?? "");
     if ($length !== "") {
       if (!in_array($length, MODULE_LENGTHS, true)) respond_error(400, "invalid_length", ["allowed" => MODULE_LENGTHS]);
@@ -249,7 +261,7 @@ function handle_community(PDO $pdo, array $tail): void {
     // Hide modules their authors flag as mature.
     if (($_GET["mature"] ?? "") === "hide") $where .= " AND (l.module_card IS NULL OR l.module_card NOT LIKE '%\"mature\":true%')";
     // Empty lists (nothing others can see) aren't worth browsing; a module of files alone (a PDF, maps) is.
-    $where .= " AND (EXISTS (SELECT 1 FROM " . MODULE_FILES_TABLE . " mf WHERE mf.list_id = l.id AND mf.status = 'ready' AND l.module IS NOT NULL AND l.module <> '')"
+    $where .= " AND (l.place_kind IS NOT NULL OR EXISTS (SELECT 1 FROM " . MODULE_FILES_TABLE . " mf WHERE mf.list_id = l.id AND mf.status = 'ready' AND l.module IS NOT NULL AND l.module <> '')"
       . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND vn.visibility IN ('public', 'official'))"
       . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_HOMEBREW_TABLE . " vh JOIN homebrew vhb ON vhb.id = vh.homebrew_id WHERE vh.list_id = l.id AND vhb.visibility IN ('public', 'official'))"
       . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_OFFICIAL_TABLE . " vo WHERE vo.list_id = l.id))";
@@ -267,6 +279,7 @@ function handle_community(PDO $pdo, array $tail): void {
   }
 
   if (count($tail) === 4 && in_array($tail[3], ["versions", "changes"], true)) handle_module_public($pdo, $list, $user, $tail);
+  if (count($tail) === 4 && $tail[3] === "place") handle_place_public($pdo, $list, $user);
   if (count($tail) === 6 && $tail[3] === "files" && $tail[5] === "link") handle_module_file_link($pdo, $list, $user, (string)$tail[4]);
 
   if (count($tail) === 4 && $tail[3] === "follow") {

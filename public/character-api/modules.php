@@ -44,6 +44,7 @@ declare(strict_types=1);
 //                                     leads [{to, if?}] (to: a section id). Sections in the older shape
 //                                     (notes, readAloud, items, clues) are taken and turned into blocks,
 //                                     and every module is served with blocks (module_normalise).
+//                                     place? (what makes it a place rather than a module: places.php)
 //                                     (null: back to a plain list)                     owner
 //   GET  /npc-lists/:id/versions      the versions (no snapshots)                       owner
 //   POST /npc-lists/:id/versions      { label?, changelog } publish a version          owner
@@ -99,6 +100,7 @@ function ensure_module_schema(PDO $pdo): void {
     // TEXT holds 64 KB; modules may be up to MODULE_JSON_MAX.
     $pdo->exec("ALTER TABLE " . NPC_LISTS_TABLE . " MODIFY module MEDIUMTEXT NULL");
   }
+  ensure_place_schema($pdo);
   $backfillCards = !column_exists($pdo, NPC_LISTS_TABLE, "module_card");
   if ($backfillCards) $pdo->exec("ALTER TABLE " . NPC_LISTS_TABLE . " ADD COLUMN module_card TEXT NULL");
   if (!column_exists($pdo, NPC_LIST_FOLLOWS_TABLE, "version_id")) {
@@ -217,6 +219,7 @@ function module_clean(array $body, array $members, array $files = []): array {
     $lore[] = $clean;
   }
   if ($lore) $module["lore"] = $lore;
+  if (($place = place_clean($body["place"] ?? null)) !== null) $module["place"] = $place;
 
   // Files: uploads of this list, each once, described (what kind, a title, a map's grid and player version).
   $moduleFiles = [];
@@ -391,8 +394,10 @@ function module_card_refresh(PDO $pdo, string $listId): void {
     $module = is_array($snapshot["module"] ?? null) ? $snapshot["module"] : [];
   }
   $card = $module === null ? null : array_intersect_key($module, array_flip(MODULE_CARD_FIELDS));
-  $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET module_card = :card WHERE id = :id")
-    ->execute([":card" => $card === null ? null : json_encode((object)$card, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":id" => $listId]);
+  $place = $module["place"] ?? null;
+  if ($place) $card["place"] = array_intersect_key($place, ["kind" => 1, "parentName" => 1]);
+  $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET module_card = :card, place_kind = :kind, place_parent_id = :parent WHERE id = :id")
+    ->execute([":kind" => $place["kind"] ?? null, ":parent" => $place["parent"] ?? null, ":card" => $card === null ? null : json_encode((object)$card, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":id" => $listId]);
 }
 
 /** Member ids of a list: ["npc" => [id => true], "homebrew" => [id => true], "official" => [key => true]]. */
@@ -622,7 +627,8 @@ function module_publish(PDO $pdo, array $list, array $user): void {
   $publishable = module_publishable($pdo, $list);
   ["npcs" => $npcRows, "homebrew" => $homebrewRows, "official" => $officialKeys, "module" => $module, "skipped" => $skipped] = $publishable;
   // A module of files alone (the PDF and its maps) is worth publishing too.
-  if (!$npcRows && !$homebrewRows && !$officialKeys && empty($module["files"])) {
+  // A place can be all writing: a description and lore.
+  if (!$npcRows && !$homebrewRows && !$officialKeys && empty($module["files"]) && !isset($module["place"])) {
     respond_error(400, "module_empty", ["message" => "Nothing in it others can see yet: add files, or make its NPCs and homebrew public.", "skipped" => $skipped]);
   }
   $snapshot = json_encode([
@@ -681,14 +687,14 @@ function module_row_from(PDO $pdo, string $listId, ?array $user, string $type, s
   return null;
 }
 
-/** A module as `$userId` has it (their version; their own, live), with its list's name; null if they can't open it. */
-function module_for_user(PDO $pdo, string $listId, string $userId): ?array {
+/** A module as `$user` (null: a guest) has it (their version; their own, live), with its list's name; null if they can't open it. */
+function module_for_user(PDO $pdo, string $listId, ?array $user): ?array {
   $stmt = $pdo->prepare("SELECT * FROM " . NPC_LISTS_TABLE . " WHERE id = :id");
   $stmt->execute([":id" => $listId]);
   $list = $stmt->fetch(PDO::FETCH_ASSOC);
   if (!$list || empty($list["module"])) return null;
-  if ($list["owner_user_id"] !== $userId && ($list["visibility"] ?? "private") !== "public") return null; // hidden by a moderator: private too
-  $versionId = module_version_for($pdo, $list, ["id" => $userId]);
+  if ($list["owner_user_id"] !== ($user["id"] ?? null) && ($list["visibility"] ?? "private") !== "public") return null; // hidden by a moderator: private too
+  $versionId = module_version_for($pdo, $list, $user);
   $module = $versionId === null ? module_decode($list["module"]) : (module_snapshot($pdo, $versionId)["module"] ?? null);
   return is_array($module) ? ["name" => (string)$list["name"], "module" => $module] : null;
 }
@@ -843,6 +849,7 @@ function handle_module_owner(PDO $pdo, array $list, array $user, array $tail): v
     $body = parse_body();
     $previous = module_decode($list["module"] ?? null);
     $module = array_key_exists("module", $body) && $body["module"] === null ? null : module_clean($body, module_member_ids($pdo, $list["id"]), module_list_files($pdo, $list["id"]));
+    if (isset($module["place"])) $module["place"] = place_check_parent($pdo, (string)$list["id"], $module["place"], $previous["place"] ?? null, $user);
     // "Made without AI" can't stand beside NPCs or homebrew made with AI either (content-ai.php).
     if (($module["aiUse"] ?? null) === "none" && ($names = list_ai_member_names($pdo, $list["id"]))) {
       respond_error(400, "ai_content", ["message" => "This module holds things made with AI (" . implode(", ", array_slice($names, 0, 5)) . (count($names) > 5 ? ", …" : "") . "), so it can't say it was made without AI.", "names" => $names]);

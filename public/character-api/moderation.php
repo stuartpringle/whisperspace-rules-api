@@ -152,7 +152,7 @@ function moderation_target_summary(string $type, ?array $row, array $authors): ?
   ];
   if ($type === "homebrew") $summary["kind"] = $row["kind"];
   if ($type === "npc") $summary += ["tier" => (int)$row["tier"], "npcType" => $row["type"]];
-  if ($type === "list") $summary += ["description" => $row["description"] ?? null, "isModule" => !empty($row["module"])];
+  if ($type === "list") $summary += ["description" => $row["description"] ?? null, "isModule" => !empty($row["module"]) && empty($row["place_kind"]), "isPlace" => !empty($row["place_kind"])];
   return $summary;
 }
 

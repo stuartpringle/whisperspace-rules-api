@@ -244,13 +244,7 @@ function campaign_clean_state($raw): array {
     return $out;
   })];
   if (($note = campaign_str($downtime["note"] ?? null, 1000)) !== null) $state["downtime"]["note"] = $note;
-  $state["merchants"] = campaign_items($raw["merchants"] ?? null, CAMPAIGN_LIMITS["merchants"], function (array $m): ?array {
-    $name = campaign_str($m["name"] ?? null, 120);
-    if ($name === null) return null;
-    $out = ["name" => $name, "shop" => campaign_clean_shop($m["shop"] ?? null), "shown" => ($m["shown"] ?? false) === true];
-    if (($notes = campaign_str($m["notes"] ?? null, CAMPAIGN_LIMITS["text"])) !== null) $out["notes"] = $notes;
-    return $out;
-  });
+  $state["merchants"] = campaign_items($raw["merchants"] ?? null, CAMPAIGN_LIMITS["merchants"], "campaign_clean_merchant");
   $state["lore"] = campaign_items($raw["lore"] ?? null, CAMPAIGN_LIMITS["lore"], function (array $l): ?array {
     $name = campaign_str($l["name"] ?? null, 120);
     if ($name === null) return null;
@@ -324,6 +318,15 @@ function campaign_names($raw, int $max): array {
 }
 
 /** A merchant's shop, as sdk shop.ts parseShop reads it (unknown values fall back to the defaults). */
+/** A merchant: a named shop (a campaign's, or a place's: places.php). */
+function campaign_clean_merchant(array $m): ?array {
+  $name = campaign_str($m["name"] ?? null, 120);
+  if ($name === null) return null;
+  $out = ["name" => $name, "shop" => campaign_clean_shop($m["shop"] ?? null), "shown" => ($m["shown"] ?? false) === true];
+  if (($notes = campaign_str($m["notes"] ?? null, CAMPAIGN_LIMITS["text"])) !== null) $out["notes"] = $notes;
+  return $out;
+}
+
 function campaign_clean_shop($raw): array {
   $raw = is_array($raw) ? $raw : [];
   $shop = [
@@ -484,7 +487,7 @@ function campaign_module_lore(PDO $pdo, array $state, array $gmIds, bool $gm): a
   $out = [];
   foreach ($state["modules"] ?? [] as $m) {
     foreach ($gmIds as $gmId) {
-      $found = module_for_user($pdo, (string)$m["listId"], (string)$gmId);
+      $found = module_for_user($pdo, (string)$m["listId"], ["id" => (string)$gmId]);
       if ($found === null) continue;
       $lore = array_values(array_filter($found["module"]["lore"] ?? [], fn($l) => $gm || ($l["shown"] ?? false) === true));
       if ($lore) $out[] = ["listId" => $m["listId"], "name" => $found["name"], "lore" => $lore];

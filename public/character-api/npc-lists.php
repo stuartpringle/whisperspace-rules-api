@@ -267,6 +267,7 @@ function npc_list_duplicate(PDO $pdo, array $list, array $user): string {
     $insertFile->execute([":id" => $copy["id"], ":list" => $id, ":uid" => $user["id"], ":name" => $row["name"], ":mime" => $row["mime"], ":bytes" => $row["bytes"], ":w" => $row["width"], ":h" => $row["height"], ":sha" => $row["sha256"], ":now" => $now]);
     if (!empty($row["ai"])) $insertAiJob->execute([":id" => uuid4(), ":list" => $id, ":file" => $copy["id"], ":now" => $now, ":old" => $list["id"], ":oldfile" => $oldId]);
   }
+  if ($module !== null) module_card_refresh($pdo, $id);
   return $id;
 }
 
