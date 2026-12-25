@@ -201,7 +201,16 @@ function handle_codes(PDO $pdo, array $tail): void {
   // One shared code can't undo a refund; a code of their own can.
   if ($row["kind"] === "shared" && entitlement_was_taken_back($pdo, (string)$user["id"], (string)$list["id"])) respond_error(403, "taken_back", ["message" => "{$list["name"]} was taken back from your account, so this code doesn't open it for you. If that's a mistake, ask its author."]);
   $pdo->beginTransaction();
-  if ($row["kind"] === "single") {
+  if ($row["kind"] === "shared") {
+    // Still good now, and held so: one cancelled a moment ago lets nobody in, and cancelling waits for whoever is halfway.
+    $still = $pdo->prepare("SELECT 1 FROM " . PRODUCT_CODES_TABLE . " WHERE code_hash = :h AND cancelled_at IS NULL" . (is_mysql_driver(db_driver()) ? " LOCK IN SHARE MODE" : ""));
+    $still->execute([":h" => $row["code_hash"]]);
+    if ($still->fetchColumn() === false) {
+      $pdo->rollBack();
+      product_code_find($pdo, $code, null); // says why
+      respond_error(410, "code_cancelled");
+    }
+  } else {
     // Whoever gets here first has it.
     $spend = $pdo->prepare("UPDATE " . PRODUCT_CODES_TABLE . " SET used_by = :u, used_at = :now WHERE code_hash = :h AND used_at IS NULL AND cancelled_at IS NULL");
     $spend->execute([":u" => $user["id"], ":now" => gmdate("c"), ":h" => $row["code_hash"]]);
