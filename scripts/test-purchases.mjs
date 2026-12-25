@@ -120,7 +120,8 @@ async function run() {
   assert.equal(await look(B, first.purchase), "expired");
   // Three presses at once, with Stripe slow to answer: one form left that can be paid.
   slowly = 400;
-  const presses = (await Promise.all([buy(B), buy(B), buy(B)])).map((r) => ok(r, 201).purchase);
+  // (A moment apart: PHP's test server hands requests that arrive together to one worker, which takes them in turn.)
+  const presses = (await Promise.all([0, 100, 200].map((ms) => new Promise((go) => setTimeout(go, ms)).then(() => buy(B))))).map((r) => ok(r, 201).purchase);
   slowly = 0;
   const payable = () => [first.purchase, second.purchase, ...presses].filter((p) => session(p).status === "open");
   assert.equal(payable().length, 1, "never two that could both be paid");
