@@ -34,7 +34,7 @@ function ensure_purchases_schema(PDO $pdo): void {
   $key = $mysql ? "VARCHAR(36)" : "TEXT";
   $short = $mysql ? "VARCHAR(40)" : "TEXT";
   $long = $mysql ? "VARCHAR(255)" : "TEXT";
-  // status: open (not paid yet), paid, refunded (or a dispute lost), expired (never paid). amount: in cents, before tax.
+  // status: open (not paid yet), paid, refunded (or a dispute lost), expired (never paid). amount: in cents, what they pay, any sales tax included.
   $pdo->exec("CREATE TABLE IF NOT EXISTS " . PURCHASES_TABLE . " (id {$key} PRIMARY KEY, user_id {$key} NULL, item {$short} NOT NULL, list_id {$key} NULL, title {$long} NOT NULL, currency {$short} NOT NULL, amount INTEGER NOT NULL, mode {$short} NOT NULL, status {$short} NOT NULL, session_id {$long} NULL, payment_intent {$long} NULL, created_at {$short} NOT NULL, paid_at {$short} NULL, ended_at {$short} NULL)");
   create_index_if_missing($pdo, PURCHASES_TABLE, "idx_purchases_user", "user_id");
   create_index_if_missing($pdo, PURCHASES_TABLE, "idx_purchases_list", "list_id");
@@ -187,7 +187,7 @@ function purchases_under_way(PDO $pdo, string $listId): bool {
   return false;
 }
 
-/** What a module has sold, for its owner: per currency, before tax and fees, refunds taken off. Tests apart. */
+/** What a module has sold, for its owner: per currency, as paid (tax included, fees not taken off), without refunds. Tests apart. */
 function purchases_sales(PDO $pdo, string $listId): array {
   $stmt = $pdo->prepare("SELECT currency, mode, COUNT(*) AS n, SUM(amount) AS total FROM " . PURCHASES_TABLE . " WHERE list_id = :l AND status = 'paid' GROUP BY currency, mode ORDER BY mode, currency");
   $stmt->execute([":l" => $listId]);
@@ -314,7 +314,7 @@ function handle_purchases(PDO $pdo, array $tail): void {
     "redirect_on_completion" => "if_required",
     "return_url" => integration_builder_url("/buy/" . ($listId === null ? "supporter" : rawurlencode($listId)) . "?purchase={$id}"),
     "managed_payments" => ["enabled" => "true"],
-    "line_items" => [["quantity" => 1, "price_data" => ["currency" => $currency, "unit_amount" => $price[$currency], "tax_behavior" => "exclusive", "product_data" => ["name" => mb_substr($title, 0, 250), "tax_code" => STRIPE_TAX_CODE]]]],
+    "line_items" => [["quantity" => 1, "price_data" => ["currency" => $currency, "unit_amount" => $price[$currency], "tax_behavior" => "inclusive", "product_data" => ["name" => mb_substr($title, 0, 250), "tax_code" => STRIPE_TAX_CODE]]]],
     "customer_email" => $user["email"],
     "client_reference_id" => $id,
     "metadata" => ["purchase" => $id],

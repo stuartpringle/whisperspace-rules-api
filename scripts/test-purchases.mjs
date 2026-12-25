@@ -107,8 +107,8 @@ async function run() {
   assert.deepEqual([first.purchase.amount, first.purchase.currency, first.purchase.status, first.purchase.test, first.clientSecret], [2000, "cad", "open", true, "cs_test_1_secret"]);
   const asked = calls.at(-1);
   assert.deepEqual(
-    [asked.params["line_items[0][price_data][unit_amount]"], asked.params["line_items[0][price_data][currency]"], asked.params["managed_payments[enabled]"], asked.params.customer_email, asked.params["metadata[purchase]"], asked.params.return_url, asked.headers["idempotency-key"]],
-    ["2000", "cad", "true", "bodie@example.com", first.purchase.id, `https://builder.example/buy/${id}?purchase=${first.purchase.id}`, first.purchase.id],
+    [asked.params["line_items[0][price_data][unit_amount]"], asked.params["line_items[0][price_data][currency]"], asked.params["line_items[0][price_data][tax_behavior]"], asked.params["managed_payments[enabled]"], asked.params.customer_email, asked.params["metadata[purchase]"], asked.params.return_url, asked.headers["idempotency-key"]],
+    ["2000", "cad", "inclusive", "true", "bodie@example.com", first.purchase.id, `https://builder.example/buy/${id}?purchase=${first.purchase.id}`, first.purchase.id],
   );
   assert.equal(await look(B, first.purchase), "open");
   assert.equal(has(people.Bodie.id), null, "nothing until it's paid");
