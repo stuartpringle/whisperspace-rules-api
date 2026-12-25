@@ -314,7 +314,9 @@ function rate_limit(int $limit, int $windowSeconds, string $bucket = "", ?string
   }
 }
 
-rate_limit(120, 60);
+// Stripe sends everyone's payments from a few addresses, each message signed (purchases.php): a busy day isn't an attack.
+if (str_ends_with((string)parse_url($_SERVER["REQUEST_URI"] ?? "", PHP_URL_PATH), "/stripe/webhook")) rate_limit(3000, 60, "stripe-webhook");
+else rate_limit(120, 60);
 
 function get_provided_api_key(): string {
   $headers = function_exists("getallheaders") ? getallheaders() : [];
@@ -537,6 +539,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_supporters_table($pdo);
   ensure_products_schema($pdo);
   ensure_product_codes_schema($pdo);
+  ensure_purchases_schema($pdo);
   ensure_campaign_tables($pdo);
   ensure_homebrew_table($pdo);
   ensure_moderation_schema($pdo);
@@ -2683,6 +2686,7 @@ if (count($tail) === 0) {
       "PUT|DELETE /character-api/integrations/transcribinator (integration token: the Transcribinator's read key for the account)",
       "GET|PUT /character-api/campaigns/:id/transcribinator (GM), GET /character-api/campaigns/:id/recaps (members)",
       "POST /character-api/codes/check|redeem",
+      "GET|POST /character-api/purchases, GET /character-api/purchases/:id, POST /character-api/stripe/webhook (Stripe, signed)",
       "GET /character-api/integrations/modules, GET|POST|DELETE /character-api/integrations/modules/:id/codes (integration token made for codes)",
       "POST /character-api/integrations/npcs/drafts|generate, GET /character-api/integrations/npcs/generate/:id (integration token)",
     ],
@@ -2709,6 +2713,7 @@ require_once __DIR__ . "/session-link.php";
 require_once __DIR__ . "/supporters.php";
 require_once __DIR__ . "/products.php";
 require_once __DIR__ . "/product-codes.php";
+require_once __DIR__ . "/purchases.php";
 require_once __DIR__ . "/campaigns.php";
 require_once __DIR__ . "/account.php";
 
@@ -2772,6 +2777,12 @@ if ($tail[0] === "account") {
 }
 if ($tail[0] === "community") {
   handle_community($pdo, $tail);
+}
+if ($tail[0] === "purchases") {
+  handle_purchases($pdo, $tail);
+}
+if ($tail === ["stripe", "webhook"]) {
+  handle_stripe_webhook($pdo);
 }
 if ($tail[0] === "codes") {
   handle_codes($pdo, $tail);

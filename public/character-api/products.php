@@ -6,11 +6,12 @@ declare(strict_types=1);
 //
 // A module with a row in `products` is locked: its author, admins and whoever holds an entitlement open it; everyone
 // else gets module_preview() (cover, blurb, section titles, how much is in it, the sample sections' writing).
-// module_open() is the one question every way in asks; a campaign asks it for its GM. Nothing sells yet: people are
-// let in by hand (gift) or by a code (product-codes.php). Only admins lock modules until there are terms for other sellers.
+// module_open() is the one question every way in asks; a campaign asks it for its GM. People buy it
+// (purchases.php), use a code (product-codes.php) or are let in by hand (gift). Only admins lock modules until there are terms for other sellers.
 //
-//   GET    /npc-lists/:id/product                    its owner: { product, holders, codes, public }
-//   PUT    /npc-lists/:id/product  { offered?, sample? }   lock it, or change it (sample: section ids anyone may read)
+//   GET    /npc-lists/:id/product                    its owner: { product, holders, codes, public, sales }
+//   PUT    /npc-lists/:id/product  { offered?, sample?, price? }   lock it, or change it (sample: section ids anyone may read;
+//                                                    price: { usd, cad } in cents, null: not for sale)
 //   DELETE /npc-lists/:id/product                    open it to everyone again
 //   POST   /npc-lists/:id/holders  { displayName | email }   let someone in (and follow it for them)
 //   DELETE /npc-lists/:id/holders/:userId          take it back
@@ -27,9 +28,12 @@ function ensure_products_schema(PDO $pdo): void {
   $key = $mysql ? "VARCHAR(36)" : "TEXT";
   $short = $mysql ? "VARCHAR(40)" : "TEXT";
   $pdo->exec("CREATE TABLE IF NOT EXISTS " . PRODUCTS_TABLE . " (list_id {$key} PRIMARY KEY, offered INTEGER NOT NULL DEFAULT 1, sample TEXT NULL, created_at {$short} NOT NULL, updated_at {$short} NOT NULL)");
+  foreach (["price_usd", "price_cad"] as $column) {
+    if (!column_exists($pdo, PRODUCTS_TABLE, $column)) $pdo->exec("ALTER TABLE " . PRODUCTS_TABLE . " ADD COLUMN {$column} INTEGER NULL");
+  }
   $pdo->exec("CREATE TABLE IF NOT EXISTS " . ENTITLEMENTS_TABLE . " (user_id {$key} NOT NULL, list_id {$key} NOT NULL, how {$short} NOT NULL, since {$short} NOT NULL, PRIMARY KEY (user_id, list_id))");
   create_index_if_missing($pdo, ENTITLEMENTS_TABLE, "idx_entitlements_list", "list_id");
-  // via: the batch of codes it came from. revoked_at: taken back (kept, so a code everyone shares doesn't undo it).
+  // via: the batch of codes or the purchase it came from. revoked_at: taken back (kept, so a code everyone shares doesn't undo it).
   foreach (["via" => $key, "revoked_at" => $short] as $column => $type) {
     if (!column_exists($pdo, ENTITLEMENTS_TABLE, $column)) $pdo->exec("ALTER TABLE " . ENTITLEMENTS_TABLE . " ADD COLUMN {$column} {$type} NULL");
   }
@@ -57,6 +61,14 @@ function entitlements_of(PDO $pdo, string $userId, bool $fresh = false): array {
     $cache[$userId] = array_column($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [], null, "list_id");
   }
   return $cache[$userId];
+}
+
+/** Take it back; $via: only if it came from that purchase. */
+function entitlement_take_back(PDO $pdo, string $userId, string $listId, ?string $via = null): void {
+  $them = [":u" => $userId, ":l" => $listId];
+  $take = $pdo->prepare("UPDATE " . ENTITLEMENTS_TABLE . " SET revoked_at = :now WHERE user_id = :u AND list_id = :l AND revoked_at IS NULL" . ($via === null ? "" : " AND via = :via"));
+  $take->execute($them + [":now" => gmdate("c")] + ($via === null ? [] : [":via" => $via]));
+  if ($via === null || $take->rowCount()) $pdo->prepare("DELETE FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :u AND list_id = :l")->execute($them);
 }
 
 function entitlement_was_taken_back(PDO $pdo, string $userId, string $listId): bool {
@@ -116,7 +128,8 @@ function product_list_fields(PDO $pdo, array $list, ?array $user): array {
   $product = product_of($pdo, (string)$list["id"]);
   if ($product === null) return [];
   $have = $user !== null && isset($user["id"]) ? (entitlements_of($pdo, (string)$user["id"])[$list["id"]] ?? null) : null;
-  return ["product" => ["offered" => (int)$product["offered"] === 1] + ($have ? ["have" => ["how" => $have["how"], "since" => $have["since"]]] : [])];
+  $price = (int)$product["offered"] === 1 && payments_open_to($user) ? product_price($product) : null;
+  return ["product" => ["offered" => (int)$product["offered"] === 1] + ($price ? ["price" => $price] : []) + ($have ? ["have" => ["how" => $have["how"], "since" => $have["since"]]] : [])];
 }
 
 /** SQL: a list (alias $l) that's not withdrawn from offer. */
@@ -166,6 +179,7 @@ function product_holders(PDO $pdo, string $listId): array {
 /** Before its owner deletes a module, makes it private or a plain list: not while people have it, or a code for it. */
 function product_require_unheld(PDO $pdo, array $list): void {
   if (product_of($pdo, (string)$list["id"]) === null) return;
+  if (purchases_under_way($pdo, (string)$list["id"])) respond_error(409, "module_held", ["message" => "Someone may be paying for this module right now. Stop listing it, then try again in an hour."]);
   if (!($n = count(product_holders($pdo, (string)$list["id"])))) {
     if (!($codes = product_codes_waiting($pdo, (string)$list["id"]))) return;
     respond_error(409, "module_held", ["message" => ($codes === 1 ? "A code for this module still works" : number_format($codes) . " codes for this module haven't been used yet") . ". Cancel " . ($codes === 1 ? "it" : "them") . " first if nobody is waiting to use " . ($codes === 1 ? "it" : "one") . "."]);
@@ -224,7 +238,7 @@ function product_respond(PDO $pdo, array $list, array $more = []): void {
     $stmt->execute([":l" => $list["id"]]);
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $r) $open[] = ["type" => $table === "npcs" ? "npc" : "homebrew"] + $r;
   }
-  respond(200, ["product" => $product === null ? null : ["offered" => (int)$product["offered"] === 1, "sample" => product_sample($product)], "holders" => product_holders($pdo, (string)$list["id"]), "codes" => product_code_batches($pdo, (string)$list["id"]), "public" => $open] + $more);
+  respond(200, ["product" => $product === null ? null : ["offered" => (int)$product["offered"] === 1, "sample" => product_sample($product), "price" => product_price($product)], "sales" => purchases_sales($pdo, (string)$list["id"]), "holders" => product_holders($pdo, (string)$list["id"]), "codes" => product_code_batches($pdo, (string)$list["id"]), "public" => $open] + $more);
 }
 
 function handle_product_owner(PDO $pdo, array $list, array $user, array $tail): void {
@@ -246,6 +260,7 @@ function handle_product_owner(PDO $pdo, array $list, array $user, array $tail): 
     if (!is_array($sample) || !array_is_list($sample) || array_filter($sample, fn($id) => !is_string($id))) respond_error(400, "invalid_sample", ["message" => "The sample is a list of section ids."]);
     $sample = array_values(array_intersect(array_column($module["sections"] ?? [], "id"), $sample));
     $offered = is_bool($body["offered"] ?? null) ? $body["offered"] : (int)($product["offered"] ?? 1) === 1;
+    $price = array_key_exists("price", $body) ? purchase_clean_price($body["price"]) : product_price($product);
     $now = gmdate("c");
     $pdo->beginTransaction();
     if ($product === null) {
@@ -256,6 +271,7 @@ function handle_product_owner(PDO $pdo, array $list, array $user, array $tail): 
       $pdo->prepare("UPDATE " . PRODUCTS_TABLE . " SET offered = :o, sample = :s, updated_at = :now WHERE list_id = :l")
         ->execute([":l" => $list["id"], ":o" => $offered ? 1 : 0, ":s" => json_encode($sample), ":now" => $now]);
     }
+    $pdo->prepare("UPDATE " . PRODUCTS_TABLE . " SET price_usd = :usd, price_cad = :cad WHERE list_id = :l")->execute([":usd" => $price["usd"] ?? null, ":cad" => $price["cad"] ?? null, ":l" => $list["id"]]);
     $pdo->commit();
     product_respond($pdo, $list);
   }
@@ -276,9 +292,7 @@ function handle_product_owner(PDO $pdo, array $list, array $user, array $tail): 
       product_respond($pdo, $list);
     }
     if ($method === "DELETE" && count($tail) === 4) {
-      $them = [":u" => (string)$tail[3], ":l" => $list["id"]];
-      $pdo->prepare("UPDATE " . ENTITLEMENTS_TABLE . " SET revoked_at = :now WHERE user_id = :u AND list_id = :l AND revoked_at IS NULL")->execute($them + [":now" => gmdate("c")]);
-      $pdo->prepare("DELETE FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :u AND list_id = :l")->execute($them);
+      entitlement_take_back($pdo, (string)$tail[3], (string)$list["id"]);
       product_respond($pdo, $list);
     }
     respond_error(405, "method_not_allowed");

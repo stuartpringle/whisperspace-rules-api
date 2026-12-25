@@ -51,7 +51,7 @@ async function run() {
   const plain = ok(await A.req("POST", "/npc-lists", { json: { name: "Plain", visibility: "public" } }), 201).list.id;
   refused(await A.req("PUT", `/npc-lists/${plain}/product`, { json: {} }), 400, "not_a_module");
   const locked = ok(await A.req("PUT", `/npc-lists/${id}/product`, { json: { sample: ["s1", "nope"] } }));
-  assert.deepEqual([locked.product, locked.holders.map((h) => [h.name, h.how]).sort(), locked.public.map((p) => p.name)], [{ offered: true, sample: ["s1"] }, [["Cass", "had"], ["Dee", "had"]], ["Barkeep"]]);
+  assert.deepEqual([locked.product, locked.holders.map((h) => [h.name, h.how]).sort(), locked.public.map((p) => p.name)], [{ offered: true, sample: ["s1"], price: null }, [["Cass", "had"], ["Dee", "had"]], ["Barkeep"]]);
 
   // ---- every way in ----
   const ways = [
