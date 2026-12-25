@@ -8,6 +8,7 @@ For this repo:
 - Check before committing: `npm run rules-api:deploy -- --dry-run` from the root (every `scripts/test-*.mjs`, on throwaway databases)
 - Reaching users: `npm run rules-api:deploy` from the root (publishes main), after Stuart says go; the hourly cron also publishes main
 - Commit and push: `/hdd/sites/whisperspace/scripts/commit-push.sh /hdd/sites/whisperspace/rules-api "<message>"`
+- Codex reviews this repo: work on a branch, open a pull request, and merge once its review is complete with nothing open (workspace policy, step 4). The deploy scripts check.
 - Keep `README.md` short and about integration (endpoints, schemas, build and run); update the workspace `PROJECT-OVERVIEW.md` when contracts or release steps change.
 
 ## Repo notes
