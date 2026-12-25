@@ -175,11 +175,16 @@ function purchase_sync(PDO $pdo, array $p): ?array {
   return purchase_fetch($pdo, "id", (string)$p["id"]);
 }
 
-/** Someone may be paying for this module right now (a payment form is open an hour at most). */
+/** Someone may be paying for this module: a form is open (an hour at most), or a slow payment is on its way (days). Asked of Stripe. */
 function purchases_under_way(PDO $pdo, string $listId): bool {
-  $stmt = $pdo->prepare("SELECT 1 FROM " . PURCHASES_TABLE . " WHERE list_id = :l AND status = 'open' AND created_at > :since LIMIT 1");
-  $stmt->execute([":l" => $listId, ":since" => gmdate("c", time() - 3900)]);
-  return $stmt->fetchColumn() !== false;
+  $stmt = $pdo->prepare("SELECT * FROM " . PURCHASES_TABLE . " WHERE list_id = :l AND status = 'open' ORDER BY created_at DESC");
+  $stmt->execute([":l" => $listId]);
+  foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $p) {
+    // No form was ever made for it, or one is being made this minute.
+    if ($p["session_id"] === null && strtotime((string)$p["created_at"]) < time() - 120) continue;
+    if ((purchase_sync($pdo, $p) ?? $p)["status"] === "open") return true;
+  }
+  return false;
 }
 
 /** What a module has sold, for its owner: per currency, before tax and fees, refunds taken off. Tests apart. */
@@ -215,15 +220,30 @@ function purchase_clean_price($raw): ?array {
 
 // ---- routes ---------------------------------------------------------------------------------------
 
-/** Settle an earlier try at the same thing: paid after all, or closed so it can't be paid twice. */
+/**
+ * One purchase at a time per person, held until this request ends: two at once would each see no form to close and leave two
+ * that could both be paid. (A file, like the rate limits: the API runs on one server.)
+ */
+function purchase_hold(string $userId): void {
+  static $held = null;
+  $held = @fopen(sys_get_temp_dir() . "/whisperspace_purchase_" . hash("sha256", $userId), "c");
+  if (!$held || !flock($held, LOCK_EX)) respond_error(503, "try_again", ["message" => "Couldn't start that just now. Nothing was charged: try again in a minute."]);
+}
+
+/** Settle an earlier try at the same thing: paid after all, or closed so it can't be paid twice. The caller holds purchase_hold(). */
 function purchase_close_earlier(PDO $pdo, string $userId, string $item, ?string $listId): void {
   $stmt = $pdo->prepare("SELECT * FROM " . PURCHASES_TABLE . " WHERE user_id = :u AND item = :i AND status = 'open' AND " . ($listId === null ? "list_id IS NULL" : "list_id = :l"));
   $stmt->execute([":u" => $userId, ":i" => $item] + ($listId === null ? [] : [":l" => $listId]));
   foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $p) {
+    if ($p["session_id"] === null) {
+      // Its form never reached anyone (we hold the lock, so none is being made now).
+      $pdo->prepare("UPDATE " . PURCHASES_TABLE . " SET status = 'expired', ended_at = :now WHERE id = :id")->execute([":now" => gmdate("c"), ":id" => $p["id"]]);
+      continue;
+    }
     // Refused when it's been paid (or has run out) meanwhile: asking again says which.
-    if ($p["session_id"] !== null) stripe_request($p["mode"], "POST", "checkout/sessions/" . rawurlencode($p["session_id"]) . "/expire");
+    stripe_request($p["mode"], "POST", "checkout/sessions/" . rawurlencode($p["session_id"]) . "/expire");
     $p = purchase_sync($pdo, $p);
-    if ($p !== null && $p["status"] === "open" && $p["session_id"] !== null) respond_error(409, "payment_pending", ["message" => "Your last payment for this is still on its way. It opens by itself once it arrives; if it doesn't go through, you can try again then."]);
+    if ($p !== null && $p["status"] === "open") respond_error(409, "payment_pending", ["message" => "Your last payment for this is still on its way. It opens by itself once it arrives; if it doesn't go through, you can try again then."]);
     if ($p === null) respond_error(502, "payments_unavailable", ["message" => "The payment service isn't answering. Nothing was charged: try again in a minute."]);
     if ($p["status"] === "paid") respond_error(409, "already_have", ["message" => "You've paid for this already: it's yours.", "purchaseId" => $p["id"]]);
   }
@@ -263,6 +283,7 @@ function handle_purchases(PDO $pdo, array $tail): void {
   rate_limit(30, 3600, "purchase", $uid);
   $mode = payments_mode();
   if ($mode === null || !payments_open_to($user)) respond_error(403, "payments_closed", ["message" => "Nothing is for sale yet."]);
+  purchase_hold($uid);
   $body = parse_body();
   $currency = $body["currency"] ?? null;
   if (!in_array($currency, PURCHASE_CURRENCIES, true)) respond_error(400, "invalid_currency");

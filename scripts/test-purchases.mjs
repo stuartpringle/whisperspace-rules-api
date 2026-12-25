@@ -10,6 +10,7 @@ import { startCharacterApi } from "./lib/character-api-test.mjs";
 const sessions = new Map(); // id -> { params, status, payment_status, intent, charge, disputes }
 const calls = [];
 let down = false;
+let slowly = 0;
 const stripe = createServer((req, res) => {
   let body = "";
   req.on("data", (d) => (body += d));
@@ -25,7 +26,7 @@ const stripe = createServer((req, res) => {
     if (a === "checkout" && b === "sessions" && !id) {
       const s = { id: `cs_test_${sessions.size + 1}`, params, status: "open", payment_status: "unpaid", intent: null, charge: null, disputes: [] };
       sessions.set(s.id, s);
-      return say(200, view(s));
+      return void setTimeout(() => say(200, view(s)), slowly);
     }
     const s = sessions.get(id);
     if (a === "checkout" && s && verb === "expire") {
@@ -46,6 +47,8 @@ const SECRET = "whsec_standin";
 const { Client, base, signup, finish, resetRateLimits, makeAdmin, sql } = startCharacterApi("purchases", {
   WS_STRIPE_SECRET_KEY: "", WS_STRIPE_PUBLISHABLE_KEY: "", WS_STRIPE_WEBHOOK_SECRET: "",
   WS_STRIPE_TEST_SECRET_KEY: "sk_test_standin", WS_STRIPE_TEST_PUBLISHABLE_KEY: "pk_test_standin", WS_STRIPE_TEST_WEBHOOK_SECRET: SECRET,
+  // On MySQL (test-on-mysql.sh, as live), requests really at once.
+  ...(process.env.WS_TEST_DB_DRIVER === "mysql" ? { PHP_CLI_SERVER_WORKERS: "6" } : {}),
   WS_STRIPE_API_BASE: `http://127.0.0.1:${stripe.address().port}`, WS_BUILDER_URL: "https://builder.example",
 });
 
@@ -115,6 +118,13 @@ async function run() {
   const second = ok(await buy(B), 201);
   assert.equal(session(first.purchase).status, "expired");
   assert.equal(await look(B, first.purchase), "expired");
+  // Three presses at once, with Stripe slow to answer: one form left that can be paid.
+  slowly = 400;
+  const presses = (await Promise.all([buy(B), buy(B), buy(B)])).map((r) => ok(r, 201).purchase);
+  slowly = 0;
+  const payable = () => [first.purchase, second.purchase, ...presses].filter((p) => session(p).status === "open");
+  assert.equal(payable().length, 1, "never two that could both be paid");
+  second.purchase = payable()[0];
   // Paid in another tab, unknown to us, then Buy pressed again.
   pay(session(second.purchase));
   refused(await buy(B), 409, "already_have");
@@ -158,6 +168,11 @@ async function run() {
   ok(await tell({ object: "checkout.session", id: session(slow).id }));
   assert.equal(has(people.Dee.id), null);
   refused(await buy(D), 409, "payment_pending");
+  // Days later it's still on its way: the module can't be deleted, though nobody else has it.
+  sql("UPDATE purchases SET created_at = '2026-01-01T00:00:00+00:00' WHERE id = ?", slow.id);
+  sql("UPDATE entitlements SET revoked_at = 'later' WHERE revoked_at IS NULL");
+  refused(await A.req("DELETE", `/npc-lists/${id}`), 409, "module_held");
+  sql("UPDATE entitlements SET revoked_at = NULL WHERE revoked_at = 'later'");
   session(slow).intentStatus = "requires_payment_method";
   ok(await tell({ object: "checkout.session", id: session(slow).id }));
   assert.equal(await look(D, slow), "expired", "it failed: they can try again");
