@@ -7,7 +7,7 @@ declare(strict_types=1);
 //
 // A version is a snapshot of the module and its members (the rows as they were) with a changelog.
 // Once a module has a version, everyone but its owner sees a version, never the work in progress:
-// followers the one they picked (npc_list_follows.version_id; following picks the latest), anyone
+// followers the latest or the one they stay on (follows.php), anyone
 // else the latest. Only members others can see (public, official) go into a snapshot. Members later
 // hidden by moderation drop out of every snapshot; members the author deletes stay (a GM's table
 // keeps working). A list that stops being a module serves its live members again (versions kept).
@@ -15,7 +15,8 @@ declare(strict_types=1);
 //   PUT  /npc-lists/:id/module        { cover?, blurb?, tierMin?, tierMax?, playersMin?, playersMax?, length?, sections }
 //                                     (length: MODULE_LENGTHS), synopsis?, background?, hooks?
 //                                     [{id, text, handoutId?}], clocks? [{id, name, size 2-12, whenFull?,
-//                                     everyRounds?}], tools? (MODULE_TOOLS; left out: worked out from
+//                                     everyRounds?}], lore? [{id, name, text?, shown}] (linked from its
+//                                     text as [[Name]]; shown: players know it from the start), tools? (MODULE_TOOLS; left out: worked out from
 //                                     what the module uses), files? [{id (an uploaded file of the list,
 //                                     module-files.php), title?, kind: pdf|map|image|font, gridSize? (maps,
 //                                     pixels a square), playerFileId? (maps: the players' picture),
@@ -43,16 +44,18 @@ declare(strict_types=1);
 //                                     leads [{to, if?}] (to: a section id). Sections in the older shape
 //                                     (notes, readAloud, items, clues) are taken and turned into blocks,
 //                                     and every module is served with blocks (module_normalise).
+//                                     places? ([{ id }] it uses: places.php),
+//                                     place? (what makes it a place rather than a module: places.php)
 //                                     (null: back to a plain list)                     owner
 //   GET  /npc-lists/:id/versions      the versions (no snapshots)                       owner
 //   POST /npc-lists/:id/versions      { label?, changelog } publish a version          owner
 //   PATCH  /npc-lists/:id/versions/:vid  { label?, changelog? } relabel / reword         owner
 //   DELETE /npc-lists/:id/versions/:vid  withdraw it (not the only one): its followers  owner
-//          move to the latest; its snapshot's pictures go once nothing else uses them
+//          on it move to the latest; its snapshot's pictures go once nothing else uses them
 //   GET  /npc-lists/:id/changes       unpublished changes (live vs latest version), skipped count  owner
 //   GET  /community/lists/:id/versions                     versions (anyone who can see the list)
 //   GET  /community/lists/:id/changes?from=<vid>&to=<vid>  what changed between two versions
-//   PUT  /community/lists/:id/follow  { versionId? }        follow / switch version (community.php)
+//   PUT  /community/lists/:id/follow, /seen               follow, switch version, read what's new (follows.php)
 //   GET  /npcs?list=, /homebrew?list=, /homebrew?scope=lists serve the viewer's version.
 
 const NPC_LIST_VERSIONS_TABLE = "npc_list_versions";
@@ -62,12 +65,15 @@ const MODULE_TEXT_MAX = 4000;
 /** The module object as stored (npc_lists.module is MEDIUMTEXT on MySQL, up to 16 MB). */
 const MODULE_JSON_MAX = 1024 * 1024;
 const MODULE_SNAPSHOT_MAX = 8 * 1024 * 1024;
+/** Versions kept in memory while answering one request, in bytes of JSON. */
+const MODULE_SNAPSHOTS_KEPT = 8 * 1024 * 1024;
 const MODULE_VERSIONS_MAX = 200;
 /** How long a module runs (sdk MODULE_LENGTHS). */
 const MODULE_LENGTHS = ["oneshot", "short", "long", "campaign"];
 const MODULE_HOOKS_MAX = 20;
 const MODULE_CLOCKS_MAX = 20;
 const MODULE_CLUES_MAX = 30;
+const MODULE_LORE_MAX = 200;
 const MODULE_LEADS_MAX = 20;
 const MODULE_LINE_MAX = 1000;
 const MODULE_BLOCKS_MAX = 300;
@@ -97,6 +103,7 @@ function ensure_module_schema(PDO $pdo): void {
     // TEXT holds 64 KB; modules may be up to MODULE_JSON_MAX.
     $pdo->exec("ALTER TABLE " . NPC_LISTS_TABLE . " MODIFY module MEDIUMTEXT NULL");
   }
+  ensure_place_schema($pdo);
   $backfillCards = !column_exists($pdo, NPC_LISTS_TABLE, "module_card");
   if ($backfillCards) $pdo->exec("ALTER TABLE " . NPC_LISTS_TABLE . " ADD COLUMN module_card TEXT NULL");
   if (!column_exists($pdo, NPC_LIST_FOLLOWS_TABLE, "version_id")) {
@@ -116,6 +123,7 @@ CREATE TABLE IF NOT EXISTS {$q(NPC_LIST_VERSIONS_TABLE)} (
 SQL
   );
   create_index_if_missing($pdo, NPC_LIST_VERSIONS_TABLE, "idx_npc_list_versions_list", "list_id");
+  ensure_follow_schema($pdo);
   if ($backfillCards) {
     foreach ($pdo->query("SELECT id FROM " . NPC_LISTS_TABLE . " WHERE module IS NOT NULL AND module <> ''")->fetchAll(PDO::FETCH_COLUMN) ?: [] as $listId) {
       module_card_refresh($pdo, (string)$listId);
@@ -154,8 +162,15 @@ function module_list($raw, int $max, string $what): array {
 }
 
 /** A cleaned module from a request body; section items that aren't members are dropped. */
-function module_clean(array $body, array $members, array $files = []): array {
+function module_clean(array $body, array $members, array $files = [], array $places = [], array $placeParts = [], ?array $previous = null): array {
   $module = [];
+  // What it already shows of places: kept while the place doesn't have it (hidden, taken out for a while).
+  $shownBefore = [];
+  foreach ($previous["sections"] ?? [] as $section) {
+    foreach ($section["blocks"] ?? [] as $block) {
+      if (isset($block["place"]) && ($part = module_block_part($block)) !== null) $shownBefore["{$block["place"]}:{$part[0]}:{$part[1]}"] = true;
+    }
+  }
   if (isset($body["cover"]) && $body["cover"] !== "") {
     if (!npc_media_url_is_ours($body["cover"])) {
       respond_error(400, "invalid_module", ["message" => "The cover must be an image uploaded to Whisperspace."]);
@@ -201,6 +216,22 @@ function module_clean(array $body, array $members, array $files = []): array {
     $clocks[] = $clean;
   }
   if ($clocks) $module["clocks"] = $clocks;
+  // Lore: named entries the module's text links to as [[Name]]; shown: players know it from the start.
+  $lore = [];
+  $loreIds = [];
+  foreach (module_list($body["lore"] ?? null, MODULE_LORE_MAX, "lore entries") as $entry) {
+    $loreName = module_text($entry["name"] ?? null, 120);
+    if ($loreName === null) continue;
+    $id = module_id($entry["id"] ?? null);
+    while (isset($loreIds[$id])) $id = module_id(null);
+    $loreIds[$id] = true;
+    $clean = ["id" => $id, "name" => $loreName, "shown" => ($entry["shown"] ?? false) === true];
+    if (($text = module_text($entry["text"] ?? null, MODULE_TEXT_MAX)) !== null) $clean["text"] = $text;
+    $lore[] = $clean;
+  }
+  if ($lore) $module["lore"] = $lore;
+  if (($place = place_clean($body["place"] ?? null)) !== null) $module["place"] = $place;
+  elseif ($places) $module["places"] = $places;
 
   // Files: uploads of this list, each once, described (what kind, a title, a map's grid and player version).
   $moduleFiles = [];
@@ -280,6 +311,21 @@ function module_clean(array $body, array $members, array $files = []): array {
         if (++$clueCount > MODULE_CLUES_MAX) respond_error(400, "invalid_module", ["message" => "Up to " . MODULE_CLUES_MAX . " clues in a section."]);
         $clean = ["id" => $blockId, "type" => "clue", "text" => $text];
         if (is_string($block["to"] ?? null) && $block["to"] !== "") $clean["to"] = $block["to"];
+      } elseif (isset($block["place"]) || $type === "merchant") {
+        // Something of a place the module uses, or (a place's own section) one of its merchants.
+        $from = $block["place"] ?? null;
+        $part = module_block_part($block);
+        if ($part === null || !is_string($part[0]) || !is_string($part[1]) || $part[1] === "") continue;
+        if ($from === null) {
+          if (!in_array($part[1], array_column($module["place"]["merchants"] ?? [], "id"), true)) continue;
+        } elseif (!is_string($from) || !array_key_exists($from, $placeParts) || ($placeParts[$from] !== null && !isset($placeParts[$from][$part[0]][$part[1]]) && !isset($shownBefore["{$from}:{$part[0]}:{$part[1]}"]))) {
+          continue; // (null: it can't be opened now, so what was there stays)
+        }
+        $seen = "{$from}:{$part[0]}:{$part[1]}";
+        if (isset($seenMembers[$seen]) || count($seenMembers) >= MODULE_SECTION_ITEMS_MAX) continue;
+        $seenMembers[$seen] = true;
+        $clean = ["id" => $blockId, "type" => $type] + ($type === "member" ? ["member" => ["type" => $part[0], "id" => $part[1]]] : ($type === "file" ? ["fileId" => $part[1]] : ["merchantId" => $part[1]]));
+        if ($from !== null) $clean["place"] = $from;
       } elseif ($type === "file") {
         $fileId = $block["fileId"] ?? null;
         if (!is_string($fileId) || !isset($moduleFiles[$fileId]) || isset($seenMembers["file:{$fileId}"])) continue;
@@ -295,7 +341,7 @@ function module_clean(array $body, array $members, array $files = []): array {
         $seenMembers["{$memberType}:{$memberId}"] = true;
         $clean = ["id" => $blockId, "type" => "member", "member" => ["type" => $memberType, "id" => $memberId]];
       } else {
-        respond_error(400, "invalid_module", ["message" => "Blocks are text, readAloud, clue, member or file."]);
+        respond_error(400, "invalid_module", ["message" => "Blocks are text, readAloud, clue, member, file or merchant."]);
       }
       $blockIds[$blockId] = true;
       $blocks[] = $clean;
@@ -374,9 +420,15 @@ function module_card_refresh(PDO $pdo, string $listId): void {
     $snapshot = json_decode((string)$snap->fetchColumn(), true);
     $module = is_array($snapshot["module"] ?? null) ? $snapshot["module"] : [];
   }
+  if ($module !== null) $module = place_without_hidden_parent($pdo, $module);
   $card = $module === null ? null : array_intersect_key($module, array_flip(MODULE_CARD_FIELDS));
-  $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET module_card = :card WHERE id = :id")
-    ->execute([":card" => $card === null ? null : json_encode((object)$card, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":id" => $listId]);
+  $place = $module["place"] ?? null;
+  // The names of the shared places it uses; browsing also counts a module with any as having something in it.
+  $placeNames = $module === null ? [] : array_values(array_diff(array_column($module["places"] ?? [], "name"), module_private_places($pdo, $module)));
+  if ($placeNames) $card["places"] = $placeNames;
+  if ($place) $card["place"] = array_intersect_key($place, ["kind" => 1, "parentName" => 1]);
+  $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET module_card = :card, place_kind = :kind, place_parent_id = :parent WHERE id = :id")
+    ->execute([":kind" => $place["kind"] ?? null, ":parent" => $place["parent"] ?? null, ":card" => $card === null ? null : json_encode((object)$card, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":id" => $listId]);
 }
 
 /** Member ids of a list: ["npc" => [id => true], "homebrew" => [id => true], "official" => [key => true]]. */
@@ -531,13 +583,25 @@ function module_normalise(array $module): array {
   return $module;
 }
 
-/** The module as served: normalised, without blocks for members that left the list or hooks' handouts that did. */
-function module_prune(array $module, array $members): array {
+/**
+ * The module as served: normalised, without blocks for members that left the list or hooks' handouts that did.
+ * $placeParts (module_place_parts): what the viewer has of the places it uses; blocks for the rest go too.
+ */
+function module_prune(array $module, array $members, ?array $placeParts = null): array {
   $module = module_normalise($module);
-  $module["sections"] = array_map(function (array $section) use ($members) {
-    $section["blocks"] = array_values(array_filter($section["blocks"], fn($block) => ($block["type"] ?? null) !== "member" || isset($members[$block["member"]["type"] ?? ""][$block["member"]["id"] ?? ""])));
+  $keep = function (array $block) use ($members, $placeParts): bool {
+    $part = module_block_part($block);
+    if ($part === null) return true;
+    // From a place the module uses: there while the viewer's version of the place has it ($placeParts null: not checked).
+    if (isset($block["place"])) return $placeParts === null || isset($placeParts[$block["place"]][$part[0]][$part[1]]);
+    return $block["type"] !== "member" || isset($members[$part[0]][$part[1]]);
+  };
+  $module["sections"] = array_map(function (array $section) use ($keep) {
+    $section["blocks"] = array_values(array_filter($section["blocks"], $keep));
     return $section;
   }, $module["sections"]);
+  // A place the viewer can't open is left out.
+  if ($placeParts !== null && isset($module["places"])) $module["places"] = array_values(array_filter($module["places"], fn($p) => isset($placeParts[$p["id"]])));
   if (is_array($module["hooks"] ?? null)) {
     $module["hooks"] = array_map(function (array $hook) use ($members) {
       if (isset($hook["handoutId"]) && !isset($members["homebrew"][$hook["handoutId"]])) unset($hook["handoutId"]);
@@ -566,9 +630,10 @@ function module_latest_version(PDO $pdo, string $listId): ?array {
   return $row ? module_version_summary($row) : null;
 }
 
-/** A version's snapshot, with members since hidden by moderation dropped. Cached per request. */
+/** A version's snapshot, with members since hidden by moderation dropped. The last ones read are kept (up to MODULE_SNAPSHOTS_KEPT). */
 function module_snapshot(PDO $pdo, string $versionId): ?array {
   static $cache = [];
+  static $bytes = 0;
   if (array_key_exists($versionId, $cache)) return $cache[$versionId];
   $stmt = $pdo->prepare("SELECT * FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE id = :id");
   $stmt->execute([":id" => $versionId]);
@@ -588,6 +653,11 @@ function module_snapshot(PDO $pdo, string $versionId): ?array {
     $snapshot[$field] = array_values(array_filter($rows, fn($r) => !isset($hidden[$r["id"]])));
   }
   $snapshot["version"] = module_version_summary($row);
+  $bytes += strlen((string)$row["snapshot"]);
+  if ($bytes > MODULE_SNAPSHOTS_KEPT) {
+    $cache = [];
+    $bytes = strlen((string)$row["snapshot"]);
+  }
   return $cache[$versionId] = $snapshot;
 }
 
@@ -606,8 +676,16 @@ function module_publish(PDO $pdo, array $list, array $user): void {
   $publishable = module_publishable($pdo, $list);
   ["npcs" => $npcRows, "homebrew" => $homebrewRows, "official" => $officialKeys, "module" => $module, "skipped" => $skipped] = $publishable;
   // A module of files alone (the PDF and its maps) is worth publishing too.
-  if (!$npcRows && !$homebrewRows && !$officialKeys && empty($module["files"])) {
+  // A place can be all writing: a description and lore; a module can use only what its places have.
+  if (!$npcRows && !$homebrewRows && !$officialKeys && empty($module["files"]) && !isset($module["place"]) && empty($module["places"])) {
     respond_error(400, "module_empty", ["message" => "Nothing in it others can see yet: add files, or make its NPCs and homebrew public.", "skipped" => $skipped]);
+  }
+  if ($private = module_private_places($pdo, $module)) {
+    respond_error(400, "private_places", ["message" => implode(", ", $private) . (count($private) === 1 ? " isn't" : " aren't") . " shared, so others would get this module with holes in it. Share " . (count($private) === 1 ? "it" : "them") . " first, or take " . (count($private) === 1 ? "it" : "them") . " out.", "names" => $private]);
+  }
+  // Others' places may have been set inside it since: published, that would go round in a circle.
+  if (isset($module["place"]) && in_array($list["id"], array_column(place_ancestors($pdo, $module["place"], null), "id"), true)) {
+    respond_error(400, "invalid_place", ["message" => ($module["place"]["parentName"] ?? "The place it's inside") . " is now inside this place, so this can't be inside it. Change where it is first."]);
   }
   $snapshot = json_encode([
     "list" => ["name" => $list["name"], "description" => $list["description"]],
@@ -619,8 +697,9 @@ function module_publish(PDO $pdo, array $list, array $user): void {
   if (strlen($snapshot) > MODULE_SNAPSHOT_MAX) respond_error(413, "module_too_large", ["message" => "This module is too large to publish (8 MB)."]);
   $id = uuid4();
   $now = gmdate("c");
-  $pdo->prepare("INSERT INTO " . NPC_LIST_VERSIONS_TABLE . " (id, list_id, number, label, changelog, snapshot, created_at) VALUES (:id, :list, :number, :label, :changelog, :snapshot, :now)")
-    ->execute([":id" => $id, ":list" => $list["id"], ":number" => $number, ":label" => $label, ":changelog" => $changelog, ":snapshot" => $snapshot, ":now" => $now]);
+  $pdo->prepare("INSERT INTO " . NPC_LIST_VERSIONS_TABLE . " (id, list_id, number, label, changelog, snapshot, places, created_at) VALUES (:id, :list, :number, :label, :changelog, :snapshot, :places, :now)")
+    ->execute([":id" => $id, ":list" => $list["id"], ":number" => $number, ":label" => $label, ":changelog" => $changelog, ":snapshot" => $snapshot, ":places" => follow_note_places($pdo, $module), ":now" => $now]);
+  follow_first_version($pdo, $list["id"], $id);
   npc_list_touch($pdo, $list["id"]);
   module_card_refresh($pdo, $list["id"]);
   respond(201, ["version" => ["id" => $id, "number" => $number, "label" => $label, "changelog" => $changelog, "createdAt" => $now], "skipped" => $skipped]);
@@ -638,10 +717,8 @@ function module_version_for(PDO $pdo, array $list, ?array $user): ?string {
   $latest = module_latest_version($pdo, $list["id"]);
   if (!$latest) return $cache[$key] = null;
   if ($user) {
-    $stmt = $pdo->prepare("SELECT version_id FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :uid AND list_id = :list");
-    $stmt->execute([":uid" => $user["id"], ":list" => $list["id"]]);
-    $pinned = $stmt->fetchColumn();
-    if (is_string($pinned) && $pinned !== "" && module_snapshot($pdo, $pinned) !== null) return $cache[$key] = $pinned;
+    $held = follow_held_version($pdo, (string)$user["id"], (string)$list["id"]);
+    if ($held !== null && module_snapshot($pdo, $held) !== null) return $cache[$key] = $held;
   }
   return $cache[$key] = $latest["id"];
 }
@@ -665,6 +742,20 @@ function module_row_from(PDO $pdo, string $listId, ?array $user, string $type, s
   return null;
 }
 
+/** A module as `$user` (null: a guest) has it (their version; their own, live), with its list's name; null if they can't open it. */
+function module_for_user(PDO $pdo, string $listId, ?array $user): ?array {
+  $stmt = $pdo->prepare("SELECT * FROM " . NPC_LISTS_TABLE . " WHERE id = :id");
+  $stmt->execute([":id" => $listId]);
+  $list = $stmt->fetch(PDO::FETCH_ASSOC);
+  if (!$list || empty($list["module"])) return null;
+  if ($list["owner_user_id"] !== ($user["id"] ?? null) && ($list["visibility"] ?? "private") !== "public") return null; // hidden by a moderator: private too
+  $versionId = module_version_for($pdo, $list, $user);
+  $module = $versionId === null ? module_decode($list["module"]) : (module_snapshot($pdo, $versionId)["module"] ?? null);
+  if (!is_array($module)) return null;
+  if ($list["owner_user_id"] !== ($user["id"] ?? null)) $module = place_without_hidden_parent($pdo, $module);
+  return ["name" => (string)$list["name"], "module" => $module, "list" => $list];
+}
+
 /** Module fields for a list view: the module (the viewer's version of it) and versions. */
 function module_list_fields(PDO $pdo, array $listRow, ?array $user): array {
   $versionId = module_version_for($pdo, $listRow, $user);
@@ -673,13 +764,16 @@ function module_list_fields(PDO $pdo, array $listRow, ?array $user): array {
     $module = $snapshot["module"] ?? null;
     if ($module !== null) {
       $included = ["npc" => array_flip(array_column($snapshot["npcs"] ?? [], "id")), "homebrew" => array_flip(array_column($snapshot["homebrew"] ?? [], "id")), "official" => array_flip($snapshot["official"] ?? [])];
-      $module = module_prune($module, $included);
+      $module = place_without_hidden_parent($pdo, module_prune($module, $included, module_place_parts($pdo, $module["places"] ?? [], $user)));
     }
     return ["module" => $module, "version" => $snapshot["version"] ?? null, "latestVersion" => module_latest_version($pdo, $listRow["id"]), "official" => array_values($snapshot["official"] ?? [])];
   }
   $module = module_decode($listRow["module"] ?? null);
   $members = module_member_ids($pdo, $listRow["id"]);
-  if ($module !== null) $module = module_prune($module, $members);
+  // Its author keeps blocks from a place that's private or gone for now (so saving doesn't lose them).
+  $own = $user && $listRow["owner_user_id"] === $user["id"];
+  if ($module !== null) $module = module_prune($module, $members, $own ? null : module_place_parts($pdo, $module["places"] ?? [], $user));
+  if ($module !== null && !$own) $module = place_without_hidden_parent($pdo, $module);
   return ["module" => $module, "version" => null, "latestVersion" => module_latest_version($pdo, $listRow["id"]), "official" => array_keys($members["official"])];
 }
 
@@ -700,6 +794,7 @@ function module_diff(array $from, array $to): array {
     $describe = function (array $row) use ($type) {
       $item = ["type" => $type, "id" => $row["id"], "name" => $row["name"] ?? (json_decode((string)$row["data"], true)["name"] ?? "")];
       if ($type === "homebrew") $item["kind"] = $row["kind"];
+      if (($row["visibility"] ?? "") === "module") $item["gm"] = true;
       return $item;
     };
     foreach ($new as $id => $row) {
@@ -732,10 +827,9 @@ function module_changes(PDO $pdo, array $list, string $fromId, string $toId): ar
 
 /** The members a version published now would carry (others can see them) and how many it would skip. */
 function module_publishable(PDO $pdo, array $list): array {
-  $shared = "visibility IN ('public', 'official')";
-  $npcs = $pdo->prepare("SELECT n.* FROM npcs n JOIN " . NPC_LIST_ITEMS_TABLE . " i ON i.npc_id = n.id WHERE i.list_id = :id AND n.{$shared}");
+  $npcs = $pdo->prepare("SELECT n.* FROM npcs n JOIN " . NPC_LIST_ITEMS_TABLE . " i ON i.npc_id = n.id JOIN " . NPC_LISTS_TABLE . " l ON l.id = i.list_id WHERE i.list_id = :id AND " . content_member_shared_sql("n", "l"));
   $npcs->execute([":id" => $list["id"]]);
-  $homebrew = $pdo->prepare("SELECT h.* FROM homebrew h JOIN " . NPC_LIST_HOMEBREW_TABLE . " i ON i.homebrew_id = h.id WHERE i.list_id = :id AND h.{$shared}");
+  $homebrew = $pdo->prepare("SELECT h.* FROM homebrew h JOIN " . NPC_LIST_HOMEBREW_TABLE . " i ON i.homebrew_id = h.id JOIN " . NPC_LISTS_TABLE . " l ON l.id = i.list_id WHERE i.list_id = :id AND " . content_member_shared_sql("h", "l"));
   $homebrew->execute([":id" => $list["id"]]);
   $npcRows = $npcs->fetchAll(PDO::FETCH_ASSOC) ?: [];
   $homebrewRows = $homebrew->fetchAll(PDO::FETCH_ASSOC) ?: [];
@@ -792,10 +886,7 @@ function module_version_edit(PDO $pdo, array $list, string $versionId, string $m
     $snap->execute([":id" => $versionId]);
     $media = homebrew_media_files(["data" => (string)$snap->fetchColumn()]);
     $pdo->prepare("DELETE FROM " . NPC_LIST_VERSIONS_TABLE . " WHERE id = :id")->execute([":id" => $versionId]);
-    // Its followers move to the latest, pinned there like any follower (not left to track new ones).
-    $latest = module_latest_version($pdo, $list["id"]);
-    $pdo->prepare("UPDATE " . NPC_LIST_FOLLOWS_TABLE . " SET version_id = :latest WHERE list_id = :list AND version_id = :id")
-      ->execute([":latest" => $latest["id"] ?? null, ":list" => $list["id"], ":id" => $versionId]);
+    follow_version_withdrawn($pdo, $list["id"], array_column($versions, null, "id")[$versionId], module_versions($pdo, $list["id"]));
     npc_list_touch($pdo, $list["id"]);
     module_card_refresh($pdo, $list["id"]);
     npc_cleanup_media($pdo, $media);
@@ -814,10 +905,15 @@ function handle_module_owner(PDO $pdo, array $list, array $user, array $tail): v
     if ($method !== "PUT") respond_error(405, "method_not_allowed");
     $body = parse_body();
     $previous = module_decode($list["module"] ?? null);
-    $module = array_key_exists("module", $body) && $body["module"] === null ? null : module_clean($body, module_member_ids($pdo, $list["id"]), module_list_files($pdo, $list["id"]));
+    $places = isset($body["place"]) ? [] : module_clean_places($pdo, $body["places"] ?? null, $previous, $user);
+    $module = array_key_exists("module", $body) && $body["module"] === null ? null : module_clean($body, module_member_ids($pdo, $list["id"]), module_list_files($pdo, $list["id"]), $places, module_place_parts($pdo, $places, $user), $previous);
+    if (isset($module["place"])) $module["place"] = place_check_parent($pdo, (string)$list["id"], $module["place"], $previous["place"] ?? null, $user);
     // "Made without AI" can't stand beside NPCs or homebrew made with AI either (content-ai.php).
     if (($module["aiUse"] ?? null) === "none" && ($names = list_ai_member_names($pdo, $list["id"]))) {
       respond_error(400, "ai_content", ["message" => "This module holds things made with AI (" . implode(", ", array_slice($names, 0, 5)) . (count($names) > 5 ? ", …" : "") . "), so it can't say it was made without AI.", "names" => $names]);
+    }
+    if (($module["aiUse"] ?? null) === "none" && ($names = places_with_ai($pdo, $module["places"] ?? [], $user))) {
+      respond_error(400, "ai_content", ["message" => "It uses places with AI content (" . implode(", ", $names) . "), so it can't say it was made without AI.", "names" => $names]);
     }
     $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET module = :module, updated_at = :now WHERE id = :id")
       ->execute([":module" => $module === null ? null : json_encode($module, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ":now" => gmdate("c"), ":id" => $list["id"]]);
@@ -849,16 +945,17 @@ function handle_module_public(PDO $pdo, array $list, ?array $user, array $tail):
   if ($tail[3] === "changes") {
     $from = (string)($_GET["from"] ?? "");
     $to = (string)($_GET["to"] ?? (module_latest_version($pdo, $list["id"])["id"] ?? ""));
-    respond(200, module_changes($pdo, $list, $from, $to));
+    $changes = module_changes($pdo, $list, $from, $to);
+    // What's "modules only" is named to whoever asks for GM content; others hear how many.
+    $left = 0;
+    if (!content_gm_asked() && $list["owner_user_id"] !== ($user["id"] ?? null)) {
+      foreach (["added", "removed", "changed"] as $what) {
+        $kept = array_values(array_filter($changes[$what], fn($i) => empty($i["gm"])));
+        $left += count($changes[$what]) - count($kept);
+        $changes[$what] = $kept;
+      }
+    }
+    respond(200, $changes + ($left ? ["gmHidden" => $left] : []));
   }
   respond_error(404, "not_found");
-}
-
-/** Follow's version choice: a version of this list, or the latest. */
-function module_follow_version(PDO $pdo, array $list, $raw): ?string {
-  if (is_string($raw) && $raw !== "") {
-    if (!in_array($raw, array_column(module_versions($pdo, $list["id"]), "id"), true)) respond_error(404, "version_not_found");
-    return $raw;
-  }
-  return module_latest_version($pdo, $list["id"])["id"] ?? null;
 }

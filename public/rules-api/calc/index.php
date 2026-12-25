@@ -153,20 +153,22 @@ function build_attack_outcome(array $body): array {
 
   $margin = $total - $useDC;
   $hit = $total >= $useDC;
-  $critExtra = 0;
-  if ($margin >= 9) $critExtra = 4;
-  else if ($margin >= 7) $critExtra = 3;
-  else if ($margin >= 4) $critExtra = 2;
+  // An extreme success (a critical hit) is 4 over the DC; 6 for a character in the PTSD range (stress 6-8).
+  $extremeBy = max(4, (int)($body["extremeBy"] ?? 4));
+  $critExtra = $margin >= $extremeBy ? crit_extra_for_margin($margin) : 0;
 
   $isCrit = $hit && $critExtra > 0;
   $baseDamage = $weaponDamage;
+  // An Automatic weapon's burst deals no critical hit damage; its other critical effects stay.
+  if (($body["critDamage"] ?? true) === false) $critExtra = 0;
   $totalDamage = $hit ? $baseDamage + $critExtra : 0;
   $stressDelta = $isCrit ? 1 : 0;
 
   if (!$hit) {
     $message = "Miss. {$label} rolled {$total} vs DC {$useDC}.";
   } else if ($isCrit) {
-    $message = "Extreme success - crit! {$label} rolled {$total} vs DC {$useDC}. Damage: {$baseDamage}+{$critExtra}={$totalDamage}. (+1 Stress)";
+    $sum = $critExtra > 0 ? "{$baseDamage}+{$critExtra}={$totalDamage}" : (string)$totalDamage;
+    $message = "Extreme success - crit! {$label} rolled {$total} vs DC {$useDC}. Damage: {$sum}. (+1 Stress)";
   } else {
     $message = "Hit. {$label} rolled {$total} vs DC {$useDC}. Damage: {$baseDamage}.";
   }
@@ -192,6 +194,18 @@ function crit_extra_for_margin(int $margin): int {
   return 0;
 }
 
+/**
+ * The next circle damage fills (rules, Taking Damage): two light wounds, then a moderate one, two more light, a
+ * moderate one, and the heavy one last. Null: the track is full.
+ */
+function next_wound(array $wounds, array $caps): ?string {
+  $lightLeft = $wounds["light"] < $caps["light"];
+  if ($lightLeft && $wounds["light"] < 2 * ($wounds["moderate"] + 1)) return "light";
+  if ($wounds["moderate"] < $caps["moderate"]) return "moderate";
+  if ($lightLeft) return "light";
+  return $wounds["heavy"] < $caps["heavy"] ? "heavy" : null;
+}
+
 function apply_damage_and_stress(array $body): array {
   $incoming = isset($body["incomingDamage"]) ? (int)$body["incomingDamage"] : 0;
   $stressDelta = isset($body["stressDelta"]) ? (int)$body["stressDelta"] : 0;
@@ -211,46 +225,39 @@ function apply_damage_and_stress(array $body): array {
   }
 
   $armourBroken = (($armour["durability"]["current"] ?? 0) <= 0);
-  $prot = ($unmitigated || $armourBroken) ? 0 : (int)($armour["protection"] ?? 0);
+  // `protection`: the armour's Protection against this hit, already worked out by the caller (Resist, Vulnerable,
+  // Frontal Shielding, Piercing); without it, the armour's own.
+  $prot = ($unmitigated || $armourBroken) ? 0 : max(0, (int)($body["protection"] ?? $armour["protection"] ?? 0));
   $afterArmour = max(0, $incoming - $prot);
-
-  $light = (int)($wounds["light"] ?? 0);
-  $moderate = (int)($wounds["moderate"] ?? 0);
-  $heavy = (int)($wounds["heavy"] ?? 0);
-
-  $remaining = $afterArmour;
-  $addedLight = 0;
-  $addedModerate = 0;
-  $addedHeavy = 0;
 
   // Wound track size: the PC track by default; NPCs pass their tier's track as woundCaps.
   $caps = is_array($body["woundCaps"] ?? null) ? $body["woundCaps"] : [];
-  $lightCap = max(0, (int)($caps["light"] ?? 4));
-  $addL = min($remaining, max(0, $lightCap - $light));
-  $light += $addL; $remaining -= $addL; $addedLight = $addL;
-
-  $modCap = max(0, (int)($caps["moderate"] ?? 2));
-  $addM = min($remaining, max(0, $modCap - $moderate));
-  $moderate += $addM; $remaining -= $addM; $addedModerate = $addM;
-
-  $heavyCap = max(0, (int)($caps["heavy"] ?? 1));
-  $addH = min($remaining, max(0, $heavyCap - $heavy));
-  $heavy += $addH; $remaining -= $addH; $addedHeavy = $addH;
-
-  $nextWounds = ["light" => $light, "moderate" => $moderate, "heavy" => $heavy];
+  $caps = ["light" => max(0, (int)($caps["light"] ?? 4)), "moderate" => max(0, (int)($caps["moderate"] ?? 2)), "heavy" => max(0, (int)($caps["heavy"] ?? 1))];
+  $nextWounds = [];
+  foreach (["light", "moderate", "heavy"] as $kind) $nextWounds[$kind] = max(0, (int)($wounds[$kind] ?? 0));
+  $added = ["light" => 0, "moderate" => 0, "heavy" => 0];
+  $nonlethal = !empty($body["nonlethal"]);
+  for ($i = 0; $i < $afterArmour; $i++) {
+    $kind = next_wound($nextWounds, $caps);
+    // Nonlethal: "Any damage it may deal that would cause a moderate or heavy wound is ignored."
+    if ($kind === null || ($nonlethal && $kind !== "light")) break;
+    $nextWounds[$kind]++;
+    $added[$kind]++;
+  }
 
   $stressInc = 0;
-  if ($addedHeavy > 0) $stressInc = 4;
-  else if ($addedModerate > 0) $stressInc = 2;
-  else if ($addedLight > 0) $stressInc = 1;
+  // Rules, Stress From Damage: by the worst wound the hit made (light 0, moderate 1, heavy 3).
+  if ($added["heavy"] > 0) $stressInc = 3;
+  else if ($added["moderate"] > 0) $stressInc = 1;
 
   if ($stressDelta > 0) $stressInc += $stressDelta;
 
   $nextArmour = $armour;
-  if (!$unmitigated && !$armourBroken && $afterArmour > 0 && isset($armour["durability"])) {
-    $current = (int)($armour["durability"]["current"] ?? 0);
-    $nextArmour = $armour;
-    $nextArmour["durability"]["current"] = max(0, $current - 1);
+  // Durability: 1 when damage gets through; Shredding (X) takes X more, or 1 when nothing got through.
+  $shredding = max(0, (int)($body["shredding"] ?? 0));
+  $worn = $afterArmour > 0 ? 1 + $shredding : ($shredding > 0 && $incoming > 0 ? 1 : 0);
+  if (!$unmitigated && !$armourBroken && $worn > 0 && isset($armour["durability"])) {
+    $nextArmour["durability"]["current"] = max(0, (int)($armour["durability"]["current"] ?? 0) - $worn);
   }
 
   $nextStress = max(0, (int)($stress["current"] ?? 0) + $stressInc);

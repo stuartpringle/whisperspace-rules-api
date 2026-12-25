@@ -2651,6 +2651,8 @@ require_once __DIR__ . "/npcs.php";
 require_once __DIR__ . "/npc-lists.php";
 require_once __DIR__ . "/community.php";
 require_once __DIR__ . "/modules.php";
+require_once __DIR__ . "/places.php";
+require_once __DIR__ . "/follows.php";
 require_once __DIR__ . "/module-files.php";
 require_once __DIR__ . "/module-map-jobs.php";
 require_once __DIR__ . "/homebrew.php";

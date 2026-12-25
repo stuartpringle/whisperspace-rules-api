@@ -10,12 +10,13 @@ declare(strict_types=1);
 //
 //   PUT    /account/display-name                { displayName }   unique (ignoring case and . _ - ' and spaces)
 //   GET    /account/preferences, PATCH { preferences: { key: value | null } }   (account.php)
-//   GET    /community/lists[?q=&sort=popular|new&limit=&offset=&type=module|list&length=]  public lists with at least one visible NPC
+//   GET    /community/lists[?q=&sort=popular|new&limit=&offset=&type=module|place|list&kind=&length=]  public lists with at least one visible NPC
 //          (type: only modules, or only plain lists; length: modules of that length, MODULE_LENGTHS;
 //          browsing gives each module's card, not the module itself)
 //   GET    /community/lists/:id                 one public list (or your own; admins: any, hidden ones too)
-//   PUT    /community/lists/:id/follow          follow a public list (not your own)
+//   PUT    /community/lists/:id/follow          follow a public list, not your own (versions: follows.php)
 //   DELETE /community/lists/:id/follow
+//   PUT    /community/lists/:id/seen            read what's new in one you follow (follows.php)
 //   GET    /npcs?list=<id>                      (npcs.php) members you can see; public lists need no login
 //   PUT    /npc-lists/:id { visibility }        (npc-lists.php) private | public
 
@@ -155,8 +156,8 @@ function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $par
   $items = NPC_LIST_ITEMS_TABLE;
   $follows = NPC_LIST_FOLLOWS_TABLE;
   $sql = "SELECT l.*, u.display_name AS author,"
-    . " (SELECT COUNT(*) FROM {$items} i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = l.id AND n.visibility IN ('public', 'official')) AS npc_count,"
-    . " (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " lh JOIN homebrew hb ON hb.id = lh.homebrew_id WHERE lh.list_id = l.id AND hb.visibility IN ('public', 'official')) AS homebrew_count,"
+    . " (SELECT COUNT(*) FROM {$items} i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = l.id AND " . content_member_shared_sql("n", "l") . ") AS npc_count,"
+    . " (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " lh JOIN homebrew hb ON hb.id = lh.homebrew_id WHERE lh.list_id = l.id AND " . content_member_shared_sql("hb", "l") . ") AS homebrew_count,"
     . " (SELECT COUNT(*) FROM {$follows} f WHERE f.list_id = l.id) AS follower_count";
   if ($viewer) {
     $sql .= ", (SELECT COUNT(*) FROM {$follows} mine WHERE mine.list_id = l.id AND mine.user_id = :viewer) AS is_following";
@@ -168,9 +169,15 @@ function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $par
   return array_map(function (array $row) use ($viewer, $pdo, $withModule) {
     $item = community_list_item($row, $viewer);
     // Modules (modules.php): the viewer's version of the module; browsing gets only whether it is one.
-    if ($withModule) return $item + module_list_fields($pdo, $row, $viewer);
+    if ($withModule) {
+      $fields = module_list_fields($pdo, $row, $viewer);
+      // A place that isn't yours (or yours with ?gm=0): what players may read, until its GM content is asked for (places.php).
+      $asGm = isset($_GET["gm"]) ? $_GET["gm"] === "1" : $item["owned"];
+      if (isset($fields["module"]["place"]) && !$asGm) $fields = ["module" => place_player_module($fields["module"]), "gmHidden" => true, "official" => []] + $fields;
+      return $item + $fields + follow_list_fields($pdo, $row, $viewer);
+    }
     $card = empty($row["module"]) ? null : json_decode((string)($row["module_card"] ?? ""), true);
-    return $item + ["isModule" => !empty($row["module"]), "card" => is_array($card) ? $card : null, "latestVersion" => module_latest_version($pdo, $row["id"])];
+    return $item + ["isModule" => !empty($row["module"]) && empty($row["place_kind"]), "isPlace" => !empty($row["place_kind"]), "card" => is_array($card) ? $card : null, "latestVersion" => module_latest_version($pdo, $row["id"])];
   }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 }
 
@@ -234,9 +241,16 @@ function handle_community(PDO $pdo, array $tail): void {
       $params += [":q1" => $like, ":q2" => $like, ":q3" => $like];
     }
     $type = (string)($_GET["type"] ?? "");
-    if ($type === "module") $where .= " AND l.module IS NOT NULL AND l.module <> ''";
+    if ($type === "module") $where .= " AND l.module IS NOT NULL AND l.module <> '' AND l.place_kind IS NULL";
+    elseif ($type === "place") $where .= " AND l.place_kind IS NOT NULL";
     elseif ($type === "list") $where .= " AND (l.module IS NULL OR l.module = '')";
-    elseif ($type !== "") respond_error(400, "invalid_type", ["allowed" => ["module", "list"]]);
+    elseif ($type !== "") respond_error(400, "invalid_type", ["allowed" => ["module", "place", "list"]]);
+    $placeKind = (string)($_GET["kind"] ?? "");
+    if ($placeKind !== "") {
+      if (!in_array($placeKind, PLACE_KINDS, true)) respond_error(400, "invalid_kind", ["allowed" => PLACE_KINDS]);
+      $where .= " AND l.place_kind = :place_kind";
+      $params[":place_kind"] = $placeKind;
+    }
     $length = (string)($_GET["length"] ?? "");
     if ($length !== "") {
       if (!in_array($length, MODULE_LENGTHS, true)) respond_error(400, "invalid_length", ["allowed" => MODULE_LENGTHS]);
@@ -249,9 +263,9 @@ function handle_community(PDO $pdo, array $tail): void {
     // Hide modules their authors flag as mature.
     if (($_GET["mature"] ?? "") === "hide") $where .= " AND (l.module_card IS NULL OR l.module_card NOT LIKE '%\"mature\":true%')";
     // Empty lists (nothing others can see) aren't worth browsing; a module of files alone (a PDF, maps) is.
-    $where .= " AND (EXISTS (SELECT 1 FROM " . MODULE_FILES_TABLE . " mf WHERE mf.list_id = l.id AND mf.status = 'ready' AND l.module IS NOT NULL AND l.module <> '')"
-      . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND vn.visibility IN ('public', 'official'))"
-      . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_HOMEBREW_TABLE . " vh JOIN homebrew vhb ON vhb.id = vh.homebrew_id WHERE vh.list_id = l.id AND vhb.visibility IN ('public', 'official'))"
+    $where .= " AND (l.place_kind IS NOT NULL OR l.module_card LIKE '%\"places\":[%' OR EXISTS (SELECT 1 FROM " . MODULE_FILES_TABLE . " mf WHERE mf.list_id = l.id AND mf.status = 'ready' AND l.module IS NOT NULL AND l.module <> '')"
+      . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_ITEMS_TABLE . " vi JOIN npcs vn ON vn.id = vi.npc_id WHERE vi.list_id = l.id AND " . content_member_shared_sql("vn", "l") . ")"
+      . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_HOMEBREW_TABLE . " vh JOIN homebrew vhb ON vhb.id = vh.homebrew_id WHERE vh.list_id = l.id AND " . content_member_shared_sql("vhb", "l") . ")"
       . " OR EXISTS (SELECT 1 FROM " . NPC_LIST_OFFICIAL_TABLE . " vo WHERE vo.list_id = l.id))";
     $order = ($_GET["sort"] ?? "popular") === "new" ? "l.published_at DESC, l.name ASC" : "follower_count DESC, l.updated_at DESC";
     $limit = max(1, min(COMMUNITY_PAGE_MAX, (int)($_GET["limit"] ?? 50)));
@@ -267,27 +281,19 @@ function handle_community(PDO $pdo, array $tail): void {
   }
 
   if (count($tail) === 4 && in_array($tail[3], ["versions", "changes"], true)) handle_module_public($pdo, $list, $user, $tail);
+  if (count($tail) === 4 && $tail[3] === "place") handle_place_public($pdo, $list, $user);
+  if (count($tail) === 4 && $tail[3] === "setting") handle_setting_public($pdo, $list, $user);
   if (count($tail) === 6 && $tail[3] === "files" && $tail[5] === "link") handle_module_file_link($pdo, $list, $user, (string)$tail[4]);
 
-  if (count($tail) === 4 && $tail[3] === "follow") {
+  if (count($tail) === 4 && in_array($tail[3], ["follow", "seen"], true)) {
     $user = require_auth($pdo);
     require_csrf();
     if ($method === "PUT") {
       if (($list["visibility"] ?? "private") !== "public") respond_error(404, "list_not_found");
       if ($list["owner_user_id"] === $user["id"]) respond_error(400, "own_list", ["message" => "That's your own list."]);
       rate_limit(300, 3600, "list-follow");
-      // A module with versions: the version picked ({ versionId }), else the latest.
-      $versionId = module_follow_version($pdo, $list, parse_body()["versionId"] ?? null);
-      $exists = $pdo->prepare("SELECT 1 FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :uid AND list_id = :list");
-      $exists->execute([":uid" => $user["id"], ":list" => $list["id"]]);
-      if (!$exists->fetchColumn()) {
-        $pdo->prepare("INSERT INTO " . NPC_LIST_FOLLOWS_TABLE . " (user_id, list_id, followed_at, version_id) VALUES (:uid, :list, :now, :version)")
-          ->execute([":uid" => $user["id"], ":list" => $list["id"], ":now" => gmdate("c"), ":version" => $versionId]);
-      } else {
-        $pdo->prepare("UPDATE " . NPC_LIST_FOLLOWS_TABLE . " SET version_id = :version WHERE user_id = :uid AND list_id = :list")
-          ->execute([":version" => $versionId, ":uid" => $user["id"], ":list" => $list["id"]]);
-      }
-    } elseif ($method === "DELETE") {
+      follow_save($pdo, $list, $user, parse_body(), $tail[3] === "seen");
+    } elseif ($method === "DELETE" && $tail[3] === "follow") {
       $pdo->prepare("DELETE FROM " . NPC_LIST_FOLLOWS_TABLE . " WHERE user_id = :uid AND list_id = :list")
         ->execute([":uid" => $user["id"], ":list" => $list["id"]]);
     } else {

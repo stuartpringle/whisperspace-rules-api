@@ -32,7 +32,7 @@ function account_preferences_route(PDO $pdo): void {
   rate_limit(300, 3600, "account-preferences", (string)$user["id"]);
   $changes = parse_body()["preferences"] ?? null;
   if (!is_array($changes) || ($changes && array_is_list($changes))) respond_error(400, "invalid_preferences", ["message" => "preferences must be an object."]);
-  $prefs = $read();
+  $before = $prefs = $read();
   foreach ($changes as $key => $value) {
     if (!is_string($key) || $key === "" || strlen($key) > 64) respond_error(400, "invalid_preferences", ["message" => "Keys are 1 to 64 characters."]);
     if ($value === null) unset($prefs[$key]);
@@ -40,6 +40,7 @@ function account_preferences_route(PDO $pdo): void {
   }
   $json = json_encode((object)$prefs, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
   if ($json === false || strlen($json) > ACCOUNT_PREFERENCES_MAX) respond_error(413, "preferences_too_large", ["message" => "Preferences are limited to 8 KB."]);
+  follow_auto_update_changing($pdo, (string)$user["id"], $before, $prefs);
   $pdo->prepare("UPDATE users SET preferences = :p WHERE id = :id")->execute([":p" => $json, ":id" => $user["id"]]);
   respond(200, ["preferences" => (object)$prefs]);
 }

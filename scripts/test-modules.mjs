@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Module API regression test: a list with module details and sections, published versions
-// (snapshots), followers pinned to a version, what changed between versions, copying from a version,
+// (snapshots), followers staying on a version (automatic updates: test-updates.mjs), what changed between versions, copying from a version,
 // moderation reaching into snapshots, and media kept while a version refers to it.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -102,6 +102,20 @@ async function run() {
   assert.equal((await storyPut({ sections: [{ title: "x", blocks: [{ type: "video" }] }] })).status, 400, "unknown block type");
   assert.equal((await storyPut({ sections: [{ title: "x", blocks: Array.from({ length: 301 }, () => ({ type: "text", text: "t" })) }] })).status, 400, "too many blocks");
   assert.equal((await storyPut({ sections: [{ title: "x", blocks: Array.from({ length: 31 }, () => ({ type: "clue", text: "c" })) }] })).status, 400, "too many clues");
+  // Lore: named entries, ids of their own, shown only when said so.
+  const lored = await storyPut({ sections: [], lore: [{ id: "l1", name: " Vex ", text: "Works for [[Marn]].", shown: true }, { id: "l1", name: "Marn", shown: "yes" }, { name: "  " }, { name: "The Drift", junk: 1 }] });
+  assert.equal(lored.status, 200, JSON.stringify(lored.data));
+  const lore = lored.data.list.module.lore;
+  assert.deepEqual(lore.map((l) => [l.name, l.text ?? null, l.shown]), [["Vex", "Works for [[Marn]].", true], ["Marn", null, false], ["The Drift", null, false]]);
+  assert.equal(new Set(lore.map((l) => l.id)).size, 3, "ids are unique");
+  assert.equal(lore[2].junk, undefined);
+  assert.equal((await storyPut({ sections: [], lore: Array.from({ length: 201 }, (_, i) => ({ name: `L${i}` })) })).status, 400, "too many entries");
+  assert.equal((await storyPut({ sections: [] })).data.list.module.lore, undefined, "none: left out");
+  await storyPut({
+    synopsis: " The client is the thief. ", background: "Years ago…",
+    hooks: [{ id: "h1", text: "A job posting.", handoutId: letter.id }],
+    sections: [{ id: "s1", title: "Bar" }],
+  });
   // The hook's handout leaves the list: the hook stays, without it.
   assert.equal((await A.req("DELETE", `/npc-lists/${story.id}/homebrew/${letter.id}`)).status, 200);
   const pruned = (await A.req("GET", `/npc-lists/${story.id}`)).data.list.module;
@@ -151,7 +165,8 @@ async function run() {
   assert.equal(v1.data.skipped, 1);
   assert.equal(v1.data.version.label, "1.0");
 
-  // A follower is pinned to v1.
+  // A follower who updates by hand stays on v1.
+  assert.equal((await G.req("PATCH", "/account/preferences", { json: { preferences: { autoUpdate: false } } })).status, 200);
   const followed = await G.req("PUT", `/community/lists/${list.id}/follow`, { json: {} });
   assert.equal(followed.status, 200);
   assert.equal(followed.data.list.version.id, v1.data.version.id);

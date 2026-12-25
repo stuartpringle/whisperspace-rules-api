@@ -106,7 +106,7 @@ function report_review_rank(?array $review): int {
 /** A shared entry's own content: its row without account details, timestamps or ids, JSON columns decoded. */
 /** A database row as the AI reads it: no ids, owners or timestamps; JSON columns decoded. */
 function report_review_clean_row(array $row): array {
-  $skip = ["id", "owner_user_id", "created_at", "updated_at", "hidden_at", "published_at", "source_id", "source_npc_id", "card", "search_text"];
+  $skip = ["id", "owner_user_id", "created_at", "updated_at", "hidden_at", "hidden_from", "published_at", "source_id", "source_npc_id", "card", "search_text"];
   $content = [];
   foreach ($row as $column => $value) {
     if (in_array($column, $skip, true) || $value === null || $value === "") continue;
@@ -174,7 +174,7 @@ const REPORT_REVIEW_EMAIL_NOTE_MAX = 5000;
 function report_review_email_links(PDO $pdo, string $text): array {
   $found = report_email_named_entries($pdo, $text);
   $max = intdiv(REPORT_REVIEW_CONTENT_MAX, max(1, count($found)));
-  return array_map(fn(array $f) => ($f[1]["visibility"] ?? "") === "public"
+  return array_map(fn(array $f) => content_is_shared($f[1]["visibility"] ?? "")
     ? report_review_entry_subject($pdo, $f[0], $f[1], $max)
     : ["type" => $f[0], "shared" => false], $found);
 }

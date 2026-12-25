@@ -40,6 +40,10 @@ export function buildAttackOutcome(opts: {
   useDC: number;
   weaponDamage: number;
   label?: string;
+  /** How far over the DC a critical hit is: 4, or 6 for a character in the PTSD range (stress 6-8). */
+  extremeBy?: number;
+  /** false: a critical hit adds no damage (an Automatic weapon's burst); its other effects stay. */
+  critDamage?: boolean;
 }): AttackOutcome {
   const total = Math.trunc(opts.total ?? 0);
   const useDC = Math.trunc(opts.useDC ?? 0);
@@ -48,8 +52,9 @@ export function buildAttackOutcome(opts: {
 
   const margin = total - useDC;
   const hit = total >= useDC;
-  const critExtra = hit ? critExtraForMargin(margin) : 0;
-  const isCrit = hit && critExtra > 0;
+  const crit = margin >= Math.max(4, Math.trunc(opts.extremeBy ?? 4)) ? critExtraForMargin(margin) : 0;
+  const isCrit = hit && crit > 0;
+  const critExtra = opts.critDamage === false ? 0 : crit;
   const totalDamage = hit ? baseDamage + critExtra : 0;
   const stressDelta = isCrit ? 1 : 0;
 
@@ -57,7 +62,7 @@ export function buildAttackOutcome(opts: {
   if (!hit) {
     message = `Miss. ${label} rolled ${total} vs DC ${useDC}.`;
   } else if (isCrit) {
-    message = `Extreme success - crit! ${label} rolled ${total} vs DC ${useDC}. Damage: ${baseDamage}+${critExtra}=${totalDamage}. (+1 Stress)`;
+    message = `Extreme success - crit! ${label} rolled ${total} vs DC ${useDC}. Damage: ${critExtra ? `${baseDamage}+${critExtra}=${totalDamage}` : totalDamage}. (+1 Stress)`;
   } else {
     message = `Hit. ${label} rolled ${total} vs DC ${useDC}. Damage: ${baseDamage}.`;
   }
@@ -76,10 +81,32 @@ export function buildAttackOutcome(opts: {
   };
 }
 
+const PC_TRACK = { light: 4, moderate: 2, heavy: 1 };
+
+/**
+ * The next circle damage fills (rules, Taking Damage): two light wounds, then a moderate one, two more light, a
+ * moderate one, and the heavy one last. Null: the track is full.
+ */
+export function nextWound(wounds: Required<WoundsState>, caps: Required<WoundsState> = PC_TRACK): keyof WoundsState | null {
+  const lightLeft = wounds.light < caps.light;
+  if (lightLeft && wounds.light < 2 * (wounds.moderate + 1)) return "light";
+  if (wounds.moderate < caps.moderate) return "moderate";
+  if (lightLeft) return "light";
+  return wounds.heavy < caps.heavy ? "heavy" : null;
+}
+
 export function applyDamageAndStressCore(opts: {
   incomingDamage: number;
   stressDelta?: number;
   unmitigated?: boolean;
+  /** The armour's Protection against this hit, already worked out (Resist, Vulnerable, Piercing); else the armour's own. */
+  protection?: number;
+  /** Shredding (X): durability lost on top. */
+  shredding?: number;
+  /** Causes light wounds only. */
+  nonlethal?: boolean;
+  /** An NPC's track. */
+  woundCaps?: WoundsState;
   armour?: ArmourState;
   wounds?: WoundsState;
   stress?: StressState;
@@ -102,47 +129,39 @@ export function applyDamageAndStressCore(opts: {
   const unmitigatedDamage = !!opts.unmitigated;
   const armour = opts.armour;
   const armourBroken = (armour?.durability?.current ?? 0) <= 0;
-  const prot = (unmitigatedDamage || armourBroken) ? 0 : (armour?.protection ?? 0);
+  const prot = (unmitigatedDamage || armourBroken) ? 0 : Math.max(0, Math.trunc(opts.protection ?? armour?.protection ?? 0));
   const afterArmour = Math.max(0, incoming - prot);
 
-  const before = opts.wounds ?? { light: 0, moderate: 0, heavy: 0 };
-  let light = before.light ?? 0;
-  let moderate = before.moderate ?? 0;
-  let heavy = before.heavy ?? 0;
-
-  let remaining = afterArmour;
-  let addedLight = 0, addedModerate = 0, addedHeavy = 0;
-
-  const lightCap = 4;
-  const addL = Math.min(remaining, Math.max(0, lightCap - light));
-  light += addL; remaining -= addL; addedLight = addL;
-
-  const modCap = 2;
-  const addM = Math.min(remaining, Math.max(0, modCap - moderate));
-  moderate += addM; remaining -= addM; addedModerate = addM;
-
-  const heavyCap = 1;
-  const addH = Math.min(remaining, Math.max(0, heavyCap - heavy));
-  heavy += addH; remaining -= addH; addedHeavy = addH;
-
-  const nextWounds = { light, moderate, heavy };
+  const caps = { ...PC_TRACK, ...opts.woundCaps };
+  const nextWounds = { light: opts.wounds?.light ?? 0, moderate: opts.wounds?.moderate ?? 0, heavy: opts.wounds?.heavy ?? 0 };
+  const added = { light: 0, moderate: 0, heavy: 0 };
+  for (let i = 0; i < afterArmour; i += 1) {
+    const kind = nextWound(nextWounds, caps);
+    // Nonlethal: "Any damage it may deal that would cause a moderate or heavy wound is ignored."
+    if (!kind || (opts.nonlethal && kind !== "light")) break;
+    nextWounds[kind] += 1;
+    added[kind] += 1;
+  }
 
   let stressInc = 0;
-  if (addedHeavy > 0) stressInc = 4;
-  else if (addedModerate > 0) stressInc = 2;
-  else if (addedLight > 0) stressInc = 1;
+  // Rules, Stress From Damage: by the worst wound the hit made (light 0, moderate 1, heavy 3).
+  if (added.heavy > 0) stressInc = 3;
+  else if (added.moderate > 0) stressInc = 1;
 
   if (opts.stressDelta && opts.stressDelta > 0) {
     stressInc += Math.trunc(opts.stressDelta);
   }
 
   let nextArmour = armour;
-  if (!unmitigatedDamage && !armourBroken && afterArmour > 0 && armour?.durability) {
+  // Durability: 1 when damage gets through; Shredding (X) takes X more, or 1 when nothing got through.
+  const shredding = Math.max(0, Math.trunc(opts.shredding ?? 0));
+  const worn = afterArmour > 0 ? 1 + shredding : shredding > 0 && incoming > 0 ? 1 : 0;
+  if (!unmitigatedDamage && !armourBroken && worn > 0 && armour?.durability) {
     nextArmour = {
       ...armour,
       durability: {
         ...armour.durability,
-        current: Math.max(0, Math.trunc((armour.durability.current ?? 0) - 1)),
+        current: Math.max(0, Math.trunc((armour.durability.current ?? 0) - worn)),
       },
     };
   }

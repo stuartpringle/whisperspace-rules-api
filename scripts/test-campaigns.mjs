@@ -29,7 +29,7 @@ async function run() {
   const c = made.data.campaign;
   assert.equal(c.role, "gm");
   assert.equal(c.inviteCode, null, "no invites until the GM makes a code");
-  assert.deepEqual(c.state, { modules: [], quests: [], log: [], factions: [], seats: [], characterRule: "either", pregens: [], shown: [], party: { credits: 0, items: [], history: [] }, downtime: { open: false, visibility: "private", actions: [] }, merchants: [], lore: [] });
+  assert.deepEqual(c.state, { modules: [], places: [], quests: [], log: [], factions: [], seats: [], characterRule: "either", pregens: [], shown: [], party: { credits: 0, items: [], history: [] }, downtime: { open: false, visibility: "private", actions: [] }, merchants: [], lore: [] });
   assert.deepEqual(c.gm, { userId: gm.id, name: "Ada" });
   assert.deepEqual(c.limits, { seats: 12 });
 

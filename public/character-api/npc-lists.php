@@ -89,9 +89,9 @@ SQL
   create_index_if_missing($pdo, NPC_LIST_ITEMS_TABLE, "idx_npc_list_items_npc", "npc_id");
 }
 
-/** SQL condition: the NPC aliased `n` is one the list owner (:uid) can see. */
+/** SQL condition: the NPC aliased `n`, in the list aliased `l`, is one the viewer (:uid) can see. */
 function npc_list_visible_sql(bool $isAdmin): string {
-  return $isAdmin ? "1 = 1" : "(n.owner_user_id = :uid OR n.visibility IN ('public', 'official'))";
+  return $isAdmin ? "1 = 1" : "(n.owner_user_id = :uid OR " . content_member_shared_sql("n", "l") . ")";
 }
 
 /** The user's list, or a 404 (other users' lists look missing). */
@@ -114,8 +114,8 @@ function npc_lists_for_user(PDO $pdo, array $user, ?array $contains = null): arr
   $sql = "SELECT l.*, (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " i JOIN npcs n ON n.id = i.npc_id WHERE i.list_id = l.id AND {$visible}) AS npc_count"
     . ", (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " li JOIN homebrew hb ON hb.id = li.homebrew_id WHERE li.list_id = l.id AND {$visibleHomebrew}) AS homebrew_count"
     // Members others can't see (the owner's private NPCs and homebrew), so a public list can say so.
-    . ", (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " h JOIN npcs hn ON hn.id = h.npc_id WHERE h.list_id = l.id AND hn.visibility = 'private')"
-    . " + (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " hh JOIN homebrew hhb ON hhb.id = hh.homebrew_id WHERE hh.list_id = l.id AND hhb.visibility = 'private') AS hidden_count"
+    . ", (SELECT COUNT(*) FROM " . NPC_LIST_ITEMS_TABLE . " h JOIN npcs hn ON hn.id = h.npc_id WHERE h.list_id = l.id AND NOT " . content_member_shared_sql("hn", "l") . ")"
+    . " + (SELECT COUNT(*) FROM " . NPC_LIST_HOMEBREW_TABLE . " hh JOIN homebrew hhb ON hhb.id = hh.homebrew_id WHERE hh.list_id = l.id AND NOT " . content_member_shared_sql("hhb", "l") . ") AS hidden_count"
     . ", (SELECT COUNT(*) FROM " . NPC_LIST_FOLLOWS_TABLE . " f WHERE f.list_id = l.id) AS follower_count";
   // Native prepares (MySQL): each placeholder once, and none unused.
   $params = [":owner" => $user["id"]];
@@ -154,8 +154,8 @@ function npc_lists_for_user(PDO $pdo, array $user, ?array $contains = null): arr
 
 /** Rows of the NPCs in a list that the viewer can see (the caller checked they may read the list). */
 function npc_list_member_rows(PDO $pdo, string $listId, ?array $user): array {
-  $visible = $user ? npc_list_visible_sql((bool)($user["is_admin"] ?? false)) : "n.visibility IN ('public', 'official')";
-  $stmt = $pdo->prepare("SELECT n.* FROM npcs n JOIN " . NPC_LIST_ITEMS_TABLE . " i ON i.npc_id = n.id WHERE i.list_id = :list AND {$visible} ORDER BY n.tier ASC, n.name ASC");
+  $visible = $user ? npc_list_visible_sql((bool)($user["is_admin"] ?? false)) : content_member_shared_sql("n", "l");
+  $stmt = $pdo->prepare("SELECT n.* FROM npcs n JOIN " . NPC_LIST_ITEMS_TABLE . " i ON i.npc_id = n.id JOIN " . NPC_LISTS_TABLE . " l ON l.id = i.list_id WHERE i.list_id = :list AND {$visible} ORDER BY n.tier ASC, n.name ASC");
   $params = [":list" => $listId];
   if ($user && !($user["is_admin"] ?? false)) $params[":uid"] = $user["id"];
   $stmt->execute($params);
@@ -267,6 +267,7 @@ function npc_list_duplicate(PDO $pdo, array $list, array $user): string {
     $insertFile->execute([":id" => $copy["id"], ":list" => $id, ":uid" => $user["id"], ":name" => $row["name"], ":mime" => $row["mime"], ":bytes" => $row["bytes"], ":w" => $row["width"], ":h" => $row["height"], ":sha" => $row["sha256"], ":now" => $now]);
     if (!empty($row["ai"])) $insertAiJob->execute([":id" => uuid4(), ":list" => $id, ":file" => $copy["id"], ":now" => $now, ":old" => $list["id"], ":oldfile" => $oldId]);
   }
+  if ($module !== null) module_card_refresh($pdo, $id);
   return $id;
 }
 
@@ -365,11 +366,13 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
         $params = [":id" => $list["id"], ":now" => gmdate("c")];
         foreach ($fields as $k => $v) $params[":{$k}"] = $v;
         $pdo->prepare("UPDATE " . NPC_LISTS_TABLE . " SET {$sets}, updated_at = :now WHERE id = :id")->execute($params);
+        if (!empty($list["place_kind"]) && array_intersect_key($fields, ["name" => 1, "visibility" => 1])) place_name_refresh($pdo, $list["id"]);
       }
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }
     if ($method === "DELETE") {
       npc_list_delete($pdo, $list);
+      if (!empty($list["place_kind"])) place_name_refresh($pdo, $list["id"]);
       respond(200, ["ok" => true]);
     }
     respond_error(405, "method_not_allowed");

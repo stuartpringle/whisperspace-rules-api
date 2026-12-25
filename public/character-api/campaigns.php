@@ -61,6 +61,9 @@ declare(strict_types=1);
 //             (players: their seat's, everyone's actions in table mode, and answers shown to everyone; its own routes),
 //   merchants: [{ id, name, notes?, shop: { mode, pricePercent, sellPercent, hiddenCategories, hiddenItems, maxCost, stock? }, shown }],
 //   lore: [{ id, name, text?, shown }] }
+//   places: [{ listId, shown, added }] (added: by a GM; else one of its modules', or what those are inside)
+// A campaign also comes with places (places.php campaign_places): the places it's set in, and moduleLore: [{ listId, name, lore }], the lore of the modules it runs (modules.php):
+// all of it for GMs, the shown entries for players.
 // Journal entries are rows of their own (campaign_journal): private to the author, or shared with the table.
 //
 // Seats: 12 a campaign, 48 when the GM has paid for anything (supporters.php).
@@ -147,7 +150,7 @@ function campaign_str($raw, int $max): ?string {
 function campaign_id_value($raw): ?string {
   return is_string($raw) && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $raw) ? $raw : null;
 }
-/** Unique ids from a list, up to the limit. */
+/** Unique ids from a list, up to the limit: always text (PHP makes an array key of digits alone a number). */
 function campaign_ids($raw): array {
   if (!is_array($raw)) return [];
   $out = [];
@@ -155,7 +158,7 @@ function campaign_ids($raw): array {
     if (($id = campaign_id_value($v)) !== null) $out[$id] = true;
     if (count($out) >= CAMPAIGN_LIMITS["ids"]) break;
   }
-  return array_keys($out);
+  return array_map("strval", array_keys($out));
 }
 /** Items with an id each (made up when missing or repeated), up to $max, each through $clean (null drops it). */
 function campaign_items($raw, int $max, callable $clean): array {
@@ -190,6 +193,16 @@ function campaign_clean_state($raw): array {
     if (($current = campaign_id_value($m["current"] ?? null)) !== null) $module["current"] = $current;
     $state["modules"][] = $module;
   }
+  $state["places"] = [];
+  foreach (is_array($raw["places"] ?? null) ? $raw["places"] : [] as $p) {
+    $listId = is_array($p) ? campaign_id_value($p["listId"] ?? null) : null;
+    if ($listId === null || isset($state["places"][$listId])) continue;
+    $place = ["listId" => $listId, "shown" => ($p["shown"] ?? false) === true, "added" => ($p["added"] ?? false) === true];
+    if ($place["shown"] || $place["added"]) $state["places"][$listId] = $place;
+  }
+  $state["places"] = array_values($state["places"]);
+  if (count(array_filter($state["places"], fn($p) => $p["added"])) > CAMPAIGN_PLACES_MAX) respond_error(400, "invalid_campaign", ["message" => "Up to " . CAMPAIGN_PLACES_MAX . " places can be added to a campaign."]);
+  if (count($state["places"]) > CAMPAIGN_PLACES_SHOWN_MAX) respond_error(400, "invalid_campaign", ["message" => "Too many places are shown to the players."]);
   $state["quests"] = campaign_items($raw["quests"] ?? null, CAMPAIGN_LIMITS["quests"], function (array $q): ?array {
     $title = campaign_str($q["title"] ?? null, 200);
     if ($title === null) return null;
@@ -242,13 +255,7 @@ function campaign_clean_state($raw): array {
     return $out;
   })];
   if (($note = campaign_str($downtime["note"] ?? null, 1000)) !== null) $state["downtime"]["note"] = $note;
-  $state["merchants"] = campaign_items($raw["merchants"] ?? null, CAMPAIGN_LIMITS["merchants"], function (array $m): ?array {
-    $name = campaign_str($m["name"] ?? null, 120);
-    if ($name === null) return null;
-    $out = ["name" => $name, "shop" => campaign_clean_shop($m["shop"] ?? null), "shown" => ($m["shown"] ?? false) === true];
-    if (($notes = campaign_str($m["notes"] ?? null, CAMPAIGN_LIMITS["text"])) !== null) $out["notes"] = $notes;
-    return $out;
-  });
+  $state["merchants"] = campaign_items($raw["merchants"] ?? null, CAMPAIGN_LIMITS["merchants"], "campaign_clean_merchant");
   $state["lore"] = campaign_items($raw["lore"] ?? null, CAMPAIGN_LIMITS["lore"], function (array $l): ?array {
     $name = campaign_str($l["name"] ?? null, 120);
     if ($name === null) return null;
@@ -322,6 +329,15 @@ function campaign_names($raw, int $max): array {
 }
 
 /** A merchant's shop, as sdk shop.ts parseShop reads it (unknown values fall back to the defaults). */
+/** A merchant: a named shop (a campaign's, or a place's: places.php). */
+function campaign_clean_merchant(array $m): ?array {
+  $name = campaign_str($m["name"] ?? null, 120);
+  if ($name === null) return null;
+  $out = ["name" => $name, "shop" => campaign_clean_shop($m["shop"] ?? null), "shown" => ($m["shown"] ?? false) === true];
+  if (($notes = campaign_str($m["notes"] ?? null, CAMPAIGN_LIMITS["text"])) !== null) $out["notes"] = $notes;
+  return $out;
+}
+
 function campaign_clean_shop($raw): array {
   $raw = is_array($raw) ? $raw : [];
   $shop = [
@@ -474,6 +490,24 @@ function campaign_seat_of(array $state, string $userId): ?array {
   return null;
 }
 
+/**
+ * Lore of the modules a campaign runs, each as the first of its GMs who can open it has it: all of it
+ * for a GM, what players know from the start for a player. Modules without any are left out.
+ */
+function campaign_module_lore(PDO $pdo, array $state, array $gmIds, bool $gm, array $viewer): array {
+  $out = [];
+  foreach ($state["modules"] ?? [] as $m) {
+    foreach ($gmIds as $gmId) {
+      $found = module_for_user($pdo, (string)$m["listId"], ["id" => (string)$gmId]);
+      if ($found === null || !campaign_may_read($found["list"], $viewer)) continue;
+      $lore = array_values(array_filter($found["module"]["lore"] ?? [], fn($l) => $gm || ($l["shown"] ?? false) === true));
+      if ($lore) $out[] = ["listId" => $m["listId"], "name" => $found["name"], "lore" => $lore];
+      break;
+    }
+  }
+  return $out;
+}
+
 function campaign_public(PDO $pdo, array $row, string $role, array $user): array {
   $state = campaign_state($row);
   $gm = $role === "gm";
@@ -519,6 +553,8 @@ function campaign_public(PDO $pdo, array $row, string $role, array $user): array
     "seats" => $seats,
     "pregens" => $pregens,
     "limits" => ["seats" => campaign_seat_cap($pdo, $owner)],
+    "moduleLore" => campaign_module_lore($pdo, $state, $gmIds, $gm, $user),
+    "places" => campaign_places($pdo, $state, $gmIds, $gm, $user),
     "createdAt" => $row["created_at"],
     "updatedAt" => $row["updated_at"],
   ];

@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { startCharacterApi } from "./lib/character-api-test.mjs";
 
-const { Client, signup, finish, sql } = startCharacterApi("campaigns-phase2");
+const { Client, signup, finish, sql, resetRateLimits } = startCharacterApi("campaigns-phase2");
 const now = new Date().toISOString();
 const character = (name) => ({ id: `c-${Math.random().toString(36).slice(2)}`, name, attributes: { phys: 1, ref: 1, soc: 1, ment: 1 }, skills: {}, createdAt: now, updatedAt: now, version: 1 });
 
@@ -97,6 +97,9 @@ async function run() {
   assert.equal((await party(B, { op: "credits", add: -20 })).data.party.credits, 100);
   const [medkit, pistol] = added.data.party.items;
   assert.deepEqual((await party(O, { op: "quantity", itemId: medkit.id, quantity: 1 })).data.party.items.map((i) => i.quantity ?? 1), [1, 1]);
+  // One made-up id in about 110 is all digits.
+  sql("UPDATE campaigns SET state = REPLACE(state, ?, '1234567890') WHERE id = ?", pistol.id, c.id);
+  pistol.id = "1234567890";
   const taken = await party(O, { op: "take", itemIds: [pistol.id], credits: 50, to: "a loot pile" });
   assert.deepEqual([taken.data.taken.map((i) => i.name), taken.data.party.credits, taken.data.party.items.length], [["Pistol"], 50, 1]);
   assert.equal((await party(O, { op: "take", itemIds: [pistol.id] })).status, 404, "already gone");
@@ -184,6 +187,17 @@ async function run() {
   assert.equal(withMore.data.campaign.state.lore.length, 2);
   const pv = await get(B);
   assert.deepEqual([pv.state.merchants.map((m) => m.name), pv.state.lore.map((l) => l.name)], [["Maro's"], ["The Drift"]], "players see shown ones");
+
+  resetRateLimits();
+  // Lore of the modules it runs: GMs get it all, players what's known from the start; a module nobody here can open gives none.
+  const list = (await O.req("POST", "/npc-lists", { json: { name: "Dock Job", visibility: "private" } })).data.list;
+  const other = (await B.req("POST", "/npc-lists", { json: { name: "Not theirs", visibility: "private" } })).data.list;
+  const lore = [{ id: "k", name: "The Ring", text: "A station.", shown: true }, { id: "g", name: "Marn", text: "The traitor.", shown: false }];
+  for (const [who, l] of [[O, list], [B, other]]) assert.equal((await who.req("PUT", `/npc-lists/${l.id}/module`, { json: { sections: [], lore } })).status, 200);
+  for (const l of [list, other]) assert.equal((await O.req("POST", `/campaigns/${c.id}/progress`, { json: { listId: l.id } })).status, 200);
+  for (const gm of [O, C]) assert.deepEqual((await get(gm)).moduleLore, [{ listId: list.id, name: "Dock Job", lore }], "GMs: all of it");
+  assert.deepEqual((await get(B)).moduleLore, [{ listId: list.id, name: "Dock Job", lore: [lore[0]] }], "players: what they know");
+  assert.ok(!JSON.stringify((await B.req("GET", `/campaigns/${c.id}`)).data).includes("traitor"), "nothing else is sent");
 
   // ---- leaving and deleting
   assert.equal((await C.req("DELETE", `/campaigns/${c.id}/members/${co.id}`)).status, 200, "a co-GM may leave");
