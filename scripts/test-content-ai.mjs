@@ -119,6 +119,7 @@ async function run() {
   // Pictured's job ran long before its uploaded picture (here, a moment before).
   sql("UPDATE npc_image_jobs SET claimed_at='2000-01-01T00:00:00+00:00', finished_at='2000-01-01T00:00:10+00:00' WHERE id=?", imageJob.id);
   sql("DROP TABLE ai_made");
+  sql("DELETE FROM schema_state"); // as for a version that has not set this database up yet
   assert.deepEqual((await A.req("GET", `/npcs/${draftedId}`)).data.meta.aiMade, { statBlock: true }, "backfilled from the generate job");
   const back = await A.req("GET", `/npcs/${pid}`);
   assert.equal(back.data.meta.aiMade, undefined, "the uploaded picture isn't AI's");

@@ -20,7 +20,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { KEY, ROOT, api, config, log, loopArgs, sleep } from "./lib/host-worker.mjs";
 
-const POLL_MS = 5000;
+// Nobody waits at the screen for a report's first look.
+const POLL_MS = 30000;
 const MODEL = config("WS_MODERATION_MODEL", "claude-opus-5-5");
 const ECOSYSTEM = config("WS_ECOSYSTEM_ROOT", join(ROOT, ".."));
 const PAGES = join(ECOSYSTEM, "site", "content", "collections", "pages");

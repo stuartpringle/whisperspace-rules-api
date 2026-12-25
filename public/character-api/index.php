@@ -389,10 +389,48 @@ function open_db(): PDO {
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
   }
-  create_characters_table($pdo, $driver);
-  create_obr_instance_sheets_table($pdo, $driver);
-  apply_migrations($pdo);
+  set_up_schema_once($pdo, $driver);
   return $pdo;
+}
+
+/** This version of the API's code: a publish changes it, and with it, once, the database is brought up to date. */
+function schema_fingerprint(): string {
+  $files = glob(__DIR__ . "/*.php") ?: [];
+  return sha1(implode("|", array_map(fn($f) => basename($f) . ":" . filemtime($f) . ":" . filesize($f), $files)));
+}
+
+/** The version of the code that last set this database up; null: none has. */
+function schema_set_up_by(PDO $pdo): ?string {
+  try {
+    $version = $pdo->query("SELECT version FROM schema_state WHERE id = 1")->fetchColumn();
+    return is_string($version) ? $version : null;
+  } catch (PDOException) {
+    return null; // a new database, or one from before this was kept
+  }
+}
+
+/**
+ * Tables, columns and one-time changes: only when this code hasn't seen to them yet. (Each CREATE TABLE IF NOT EXISTS is
+ * written to MySQL's binary log and synced to disk even when there's nothing to create, and the workers ask every few seconds.)
+ */
+function set_up_schema_once(PDO $pdo, string $driver): void {
+  $version = schema_fingerprint();
+  if (schema_set_up_by($pdo) === $version) return;
+  $mysql = is_mysql_driver($driver);
+  // Requests arriving together: one does it, the others wait for it and find it done.
+  $lock = "ws_schema_" . substr(sha1((string)(getenv("DB_DATABASE") ?: "")), 0, 16);
+  $locked = $mysql && (int)$pdo->query("SELECT GET_LOCK('{$lock}', 30)")->fetchColumn() === 1;
+  try {
+    if ($locked && schema_set_up_by($pdo) === $version) return;
+    create_characters_table($pdo, $driver);
+    create_obr_instance_sheets_table($pdo, $driver);
+    apply_migrations($pdo);
+    // Last: a set-up that failed halfway is done again by the next request.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS schema_state (id INTEGER PRIMARY KEY, version VARCHAR(64) NOT NULL)");
+    $pdo->prepare(($mysql ? "REPLACE" : "INSERT OR REPLACE") . " INTO schema_state (id, version) VALUES (1, :version)")->execute([":version" => $version]);
+  } finally {
+    if ($locked) $pdo->query("SELECT RELEASE_LOCK('{$lock}')")->fetchColumn();
+  }
 }
 
 function create_characters_table(PDO $pdo, string $driver): void {
