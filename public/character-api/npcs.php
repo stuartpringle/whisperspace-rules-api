@@ -557,6 +557,7 @@ function npc_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKey): v
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "NPCs");
   if (content_shares_more($row["visibility"], $visibility)) require_can_share($user);
   content_require_shareable($row, $visibility, $user, $hasValidApiKey);
+  licensed_require_shareable($pdo, "npc", $row, $visibility);
 
   $ifUnmod = get_if_unmodified_since();
   if ($ifUnmod && !isset($_GET["force"])) {
@@ -595,6 +596,7 @@ function npc_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
     "source_npc_id" => $source["id"],
   ], true);
   // A copy of a stat block our AI drafted was drafted by AI too (its pictures are the same files).
+  licensed_copy_mark($pdo, "npc", $source, (string)$row["id"], (string)$user["id"]);
   if (ai_made_ids($pdo, "npc", [$source["id"]])) ai_made_mark($pdo, "npc", $row["id"]);
   npc_respond($pdo, 201, $row, $user, $hasValidApiKey);
 }

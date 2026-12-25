@@ -535,6 +535,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_module_files_schema($pdo);
   ensure_module_map_jobs_schema($pdo);
   ensure_supporters_table($pdo);
+  ensure_products_schema($pdo);
   ensure_campaign_tables($pdo);
   ensure_homebrew_table($pdo);
   ensure_moderation_schema($pdo);
@@ -2703,6 +2704,7 @@ require_once __DIR__ . "/integrations.php";
 require_once __DIR__ . "/transcribinator.php";
 require_once __DIR__ . "/session-link.php";
 require_once __DIR__ . "/supporters.php";
+require_once __DIR__ . "/products.php";
 require_once __DIR__ . "/campaigns.php";
 require_once __DIR__ . "/account.php";
 

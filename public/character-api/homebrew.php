@@ -671,6 +671,7 @@ function homebrew_update(PDO $pdo, array $row, ?array $user, bool $hasValidApiKe
   require_content_visibility_allowed($visibility, $user, $hasValidApiKey, "gear");
   if (content_shares_more($row["visibility"], $visibility)) require_can_share($user);
   content_require_shareable($row, $visibility, $user, $hasValidApiKey);
+  licensed_require_shareable($pdo, "homebrew", $row, $visibility);
   $clean = homebrew_clean_body($body);
   if ($visibility === "official" && ($clean["aiUse"] ?? null) === "some") content_require_ai_free_for_official($pdo, "homebrew", ["data" => json_encode($clean)]);
   rate_limit(120, 3600, "homebrew-write");
@@ -688,6 +689,7 @@ function homebrew_copy(PDO $pdo, array $source, bool $hasValidApiKey): void {
   if (isset($data["description"])) $clean["description"] = $data["description"];
   $clean += array_intersect_key(is_array($data) ? $data : [], array_flip(["aiUse", "aiNote"]));
   $row = homebrew_write($pdo, uuid4(), $clean, "private", ["owner_user_id" => $user["id"], "source_id" => $source["id"]]);
+  licensed_copy_mark($pdo, "homebrew", $source, (string)$row["id"], (string)$user["id"]);
   homebrew_respond($pdo, 201, $row, $user, $hasValidApiKey);
 }
 
