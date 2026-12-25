@@ -510,9 +510,12 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
   $mine = isset($user["id"]);
   $isAdmin = content_is_admin($user, $hasValidApiKey);
   // What the viewer can see of an entry in a list: shared ones, and their own.
-  // $lists: those lists' ids, as SQL parameters.
-  $visibleInList = function (string $lists) use ($mine, $isAdmin, $user, &$params): string {
+  // $listIds: those lists. (Its parameters are its own, and only there when it uses them: MySQL takes one once, and
+  // neither database takes one the query doesn't have.)
+  $visibleInList = function (array $listIds) use ($mine, $isAdmin, $user, &$params): string {
     if ($isAdmin) return "1 = 1";
+    foreach (array_values($listIds) as $i => $id) $params[":in{$i}"] = $id;
+    $lists = implode(", ", array_map(fn($i) => ":in{$i}", array_keys(array_values($listIds))));
     // Modules-only entries: when one of these lists is a shared module or place of their owner's.
     $inModule = "(visibility = 'module' AND id IN (SELECT mh.homebrew_id FROM " . NPC_LIST_HOMEBREW_TABLE . " mh JOIN " . NPC_LISTS_TABLE . " ml ON ml.id = mh.list_id WHERE ml.id IN ({$lists}) AND ml.owner_user_id = homebrew.owner_user_id AND ml.visibility = 'public' AND ml.module IS NOT NULL AND ml.module <> ''))";
     if (!$mine) return "(visibility IN ('public', 'official') OR {$inModule})";
@@ -527,8 +530,7 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
     $snapshotRows = module_rows_for($pdo, $list, $user, "homebrew");
     $where[] = "id IN (SELECT homebrew_id FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :list)";
     $params[":list"] = $list["id"];
-    $params[":in_list"] = $list["id"];
-    $where[] = $visibleInList(":in_list");
+    $where[] = $visibleInList([$list["id"]]);
   } else {
     $scope = strtolower((string)($_GET["scope"] ?? "default"));
     switch ($scope) {
@@ -560,11 +562,7 @@ function homebrew_list(PDO $pdo, ?array $user, bool $hasValidApiKey): void {
           $params[":l{$i}"] = $id;
         }
         $where[] = $marks ? "id IN (SELECT homebrew_id FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id IN (" . implode(", ", $marks) . "))" : "1 = 0";
-        if ($marks) {
-          // (The same lists again: MySQL takes a parameter once.)
-          foreach ($marks as $mark) $params["{$mark}v"] = $params[$mark];
-          $where[] = $visibleInList(implode(", ", array_map(fn($mark) => "{$mark}v", $marks)));
-        }
+        if ($marks) $where[] = $visibleInList(array_map(fn($mark) => $params[$mark], $marks));
         break;
       case "default":
         $where[] = $mine ? "(visibility = 'official' OR owner_user_id = :uid)" : "visibility = 'official'";

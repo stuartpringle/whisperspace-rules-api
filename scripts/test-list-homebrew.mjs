@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ECOSYSTEM, startCharacterApi } from "./lib/character-api-test.mjs";
 
-const { Client, signup, finish } = startCharacterApi("list-homebrew");
+const { Client, signup, makeAdmin, finish } = startCharacterApi("list-homebrew");
 const guard = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
 
 async function run() {
@@ -57,6 +57,15 @@ async function run() {
   await fan.client.req("PUT", `/community/lists/${list.id}/follow`, { json: {} });
   const followed = (await fan.client.req("GET", "/homebrew?scope=lists")).data.items;
   assert.deepEqual(followed.map((i) => [i.name, i.lists.map((l) => l.name)]), [["Dock Rat", ["Ceres Armoury"]], ["Ion Blaster", ["Ceres Armoury"]], ["Riot Vest", ["Ceres Armoury"]]]);
+  // An admin sees every entry, so their query has no viewer or list to check against.
+  const admin = await signup("admin@example.com");
+  makeAdmin(admin.id);
+  const all = await admin.client.req("GET", `/homebrew?list=${list.id}`);
+  assert.deepEqual([all.status, names(all)], [200, ["Dock Rat", "Ion Blaster", "Riot Vest", "Secret Kit"]], JSON.stringify(all.data));
+  await admin.client.req("PUT", `/community/lists/${list.id}/follow`, { json: {} });
+  const theirs = await admin.client.req("GET", "/homebrew?scope=lists");
+  assert.deepEqual([theirs.status, names(theirs)], [200, ["Dock Rat", "Ion Blaster", "Riot Vest", "Secret Kit"]], JSON.stringify(theirs.data));
+  await admin.client.req("DELETE", `/community/lists/${list.id}/follow`);
   const fanList = (await fan.client.req("POST", "/npc-lists", { json: { name: "My Picks" } })).data.list;
   await add(fan, fanList.id, blaster.id);
   await add(fan, fanList.id, fanPrivate.id);
