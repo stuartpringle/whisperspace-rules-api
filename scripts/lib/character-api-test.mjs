@@ -32,6 +32,9 @@ export function startCharacterApi(name, extraEnv = {}) {
     env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_MODULE_FILES_DIR: join(work, "module-files"), WS_COOKIE_DOMAIN: "", WS_CHARACTER_API_PUBLIC_URL: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, WS_MAIL_CAPTURE_FILE: join(work, "mail.jsonl"), MAIL_FROM: "", TMPDIR: work, ...extraEnv },
     stdio: ["ignore", "ignore", "pipe"],
   });
+  // However this process ends (an error outside the test, Ctrl-C, a timeout), the server goes with it.
+  process.on("exit", () => server.kill());
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => process.exit(130));
   let serverLog = "";
   server.stderr.on("data", (d) => { serverLog += d; });
 
