@@ -9,19 +9,26 @@ cd "$(dirname "$0")/.."
 
 DIR="$(mktemp -d "${TMPDIR:-/tmp}/ws-mysql-XXXXXX")"
 SOCK="$DIR/s"
-PID=""
+LAUNCHED=""
 
-ours() { [ -n "$PID" ] && [ -r "/proc/$PID/cmdline" ] && { tr '\0' ' ' < "/proc/$PID/cmdline"; } 2>/dev/null | grep -qF -- "--datadir=$DIR/data"; }
+# Whatever is running on this folder (its name is unique), from the moment it's launched: nothing to go stale.
+running() {
+  { pgrep -f -- "--datadir=$DIR/data" || true; [ -z "$LAUNCHED" ] || ! kill -0 "$LAUNCHED" 2>/dev/null || echo "$LAUNCHED"; } | sort -u
+}
+stop_with() { # signal, seconds to wait
+  local pids
+  pids="$(running)"
+  # shellcheck disable=SC2086
+  [ -z "$pids" ] || kill "-$1" $pids 2>/dev/null || true
+  for _ in $(seq 1 "$(($2 * 2))"); do [ -n "$(running)" ] || return 0; sleep 0.5; done
+}
 cleanup() {
   trap '' INT TERM
-  if ours; then
-    timeout 20 mysqladmin --no-defaults -uroot -S "$SOCK" shutdown >/dev/null 2>&1 || true
-    for _ in $(seq 1 30); do ours || break; sleep 0.5; done
-    # Only ever this one, checked by its own data folder.
-    if ours; then kill -9 "$PID" || true; sleep 1; fi
-  fi
-  if ours; then
-    echo "test-on-mysql: mysqld $PID won't stop; its folder is left at $DIR" >&2
+  timeout 20 mysqladmin --no-defaults -uroot -S "$SOCK" shutdown >/dev/null 2>&1 || true
+  stop_with TERM 20
+  [ -z "$(running)" ] || stop_with KILL 5
+  if [ -n "$(running)" ]; then
+    echo "test-on-mysql: mysqld won't stop ($(running | tr '\n' ' ')); its folder is left at $DIR" >&2
   else
     rm -rf -- "${DIR:?}"
   fi
@@ -32,9 +39,10 @@ trap 'exit 130' INT TERM
 mysqld --no-defaults --initialize-insecure --datadir="$DIR/data" --log-error="$DIR/init.log"
 timeout -k 30 45m mysqld --no-defaults --datadir="$DIR/data" --socket="$SOCK" --pid-file="$DIR/pid" --skip-networking --mysqlx=OFF \
   --log-error="$DIR/err.log" --log-error-verbosity=1 --innodb-flush-log-at-trx-commit=0 --skip-log-bin &
-for _ in $(seq 1 60); do mysqladmin --no-defaults -uroot -S "$SOCK" ping >/dev/null 2>&1 && break; sleep 0.5; done
-PID="$(cat "$DIR/pid")"
-ours || { echo "test-on-mysql: the database didn't start" >&2; exit 1; }
+LAUNCHED=$!
+up() { mysqladmin --no-defaults -uroot -S "$SOCK" ping >/dev/null 2>&1; }
+for _ in $(seq 1 60); do up && break; sleep 0.5; done
+up || { echo "test-on-mysql: the database didn't start" >&2; exit 1; }
 
 export WS_IGNORE_ENV_FILES=1 WS_TEST_DB_DRIVER=mysql DB_CONNECTION=mysql DB_HOST= DB_SOCKET="$SOCK" DB_DATABASE=wstest DB_USERNAME=root DB_PASSWORD=
 if [ $# -eq 0 ]; then
