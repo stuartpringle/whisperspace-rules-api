@@ -174,10 +174,10 @@ function community_list_rows(PDO $pdo, ?array $viewer, string $where, array $par
       // A place that isn't yours (or yours with ?gm=0): what players may read, until its GM content is asked for (places.php).
       $asGm = isset($_GET["gm"]) ? $_GET["gm"] === "1" : $item["owned"];
       if (isset($fields["module"]["place"]) && !$asGm) $fields = ["module" => place_player_module($fields["module"]), "gmHidden" => true, "official" => []] + $fields;
-      return $item + $fields + follow_list_fields($pdo, $row, $viewer);
+      return $item + $fields + product_list_fields($pdo, $row, $viewer) + (isset($fields["locked"]) ? [] : follow_list_fields($pdo, $row, $viewer));
     }
     $card = empty($row["module"]) ? null : json_decode((string)($row["module_card"] ?? ""), true);
-    return $item + ["isModule" => !empty($row["module"]) && empty($row["place_kind"]), "isPlace" => !empty($row["place_kind"]), "card" => is_array($card) ? $card : null, "latestVersion" => module_latest_version($pdo, $row["id"])];
+    return $item + ["isModule" => !empty($row["module"]) && empty($row["place_kind"]), "isPlace" => !empty($row["place_kind"]), "card" => is_array($card) ? $card : null, "latestVersion" => module_open($pdo, $row, $viewer) ? module_latest_version($pdo, $row["id"]) : module_version_outside(module_latest_version($pdo, $row["id"]))] + product_list_fields($pdo, $row, $viewer);
   }, $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
 }
 
@@ -232,7 +232,7 @@ function handle_community(PDO $pdo, array $tail): void {
 
   if (count($tail) === 2) {
     if ($method !== "GET") respond_error(405, "method_not_allowed");
-    $where = "l.visibility = 'public'";
+    $where = "l.visibility = 'public' AND " . product_offered_sql("l");
     $params = [];
     $q = trim((string)($_GET["q"] ?? ""));
     if ($q !== "") {
@@ -291,6 +291,7 @@ function handle_community(PDO $pdo, array $tail): void {
     if ($method === "PUT") {
       if (($list["visibility"] ?? "private") !== "public") respond_error(404, "list_not_found");
       if ($list["owner_user_id"] === $user["id"]) respond_error(400, "own_list", ["message" => "That's your own list."]);
+      require_module_open($pdo, $list, $user);
       rate_limit(300, 3600, "list-follow");
       follow_save($pdo, $list, $user, parse_body(), $tail[3] === "seen");
     } elseif ($method === "DELETE" && $tail[3] === "follow") {

@@ -517,6 +517,8 @@ A user's own groupings of NPCs, e.g. one per campaign (`public/character-api/npc
 - `GET /character-api/npcs?list=<id>` → the list's NPCs (same item shape as the other scopes).
 - AI stat blocks: `listId` in a `POST /npcs/generate` input puts the saved drafts in that list (checked when queued and again when saved; a full list just doesn't get them).
 
+Locked modules (`products.php`; the owner, admins only for now): `GET|PUT|DELETE /character-api/npc-lists/:id/product` (`{ offered?, sample?: [section ids] }`), `POST /npc-lists/:id/holders { displayName | email }`, `DELETE /npc-lists/:id/holders/:userId` → `{ product, holders, public }`. Everyone else gets such a module's outside: `module` with its card, section titles and the sample's writing, `locked: { counts, sample }`, no changelogs; its members, files, changes and following are refused (`403 module_locked`). `product: { offered, have?: { how, since } }` marks one in lists and browsing. While people have it, it can't be deleted, made private or turned into a plain list (`409 module_held`). Copies made out of one can't be shared (`403 licensed_copy`). Every way in asks `module_open()`. Test: `node scripts/test-module-lock.mjs`.
+
 Others' private lists answer `404 list_not_found`. Lists also carry `visibility`, `hiddenCount` (the owner's private NPCs, hidden from others) and `followers`; `GET /npc-lists` adds `following` (see Community). Test: `npm run test:npc-lists`.
 
 #### Community (display names, public lists, following)

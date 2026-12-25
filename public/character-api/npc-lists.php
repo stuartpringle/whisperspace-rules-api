@@ -211,6 +211,7 @@ function npc_list_delete(PDO $pdo, array $list): void {
   $pdo->prepare("DELETE FROM " . NPC_LIST_HOMEBREW_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
   $pdo->prepare("DELETE FROM " . NPC_LIST_OFFICIAL_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
   npc_list_forget_follows($pdo, $list["id"]);
+  product_forget($pdo, (string)$list["id"]);
   module_files_sweep($pdo, $list["id"], true);
   $pdo->prepare("DELETE FROM " . MODULE_MAP_JOBS_TABLE . " WHERE list_id = :id")->execute([":id" => $list["id"]]);
   $pdo->prepare("DELETE FROM " . NPC_LISTS_TABLE . " WHERE id = :id")->execute([":id" => $list["id"]]);
@@ -356,6 +357,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
     if ($method === "GET") npc_list_respond($pdo, 200, $user, $list["id"]);
     if ($method === "PUT") {
       $fields = npc_list_fields(parse_body(), true);
+      if (($fields["visibility"] ?? null) === "private" && ($list["visibility"] ?? "private") === "public") product_require_unheld($pdo, $list);
       if (($fields["visibility"] ?? null) === "public" && ($list["visibility"] ?? "private") !== "public") {
         require_can_share($user);
         content_require_shareable($list, "public", $user, false);
@@ -371,6 +373,7 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
       npc_list_respond($pdo, 200, $user, $list["id"]);
     }
     if ($method === "DELETE") {
+      product_require_unheld($pdo, $list);
       npc_list_delete($pdo, $list);
       if (!empty($list["place_kind"])) place_name_refresh($pdo, $list["id"]);
       respond(200, ["ok" => true]);
@@ -389,6 +392,8 @@ function handle_npc_lists(PDO $pdo, array $tail): void {
   if (count($tail) >= 3 && count($tail) <= 5 && $tail[2] === "files") handle_module_files_owner($pdo, $list, $user, $tail);
   // AI maps: admins, signed in (not the integration key).
   if (count($tail) >= 3 && count($tail) <= 4 && $tail[2] === "map-jobs") handle_module_map_jobs_owner($pdo, $list, $user, $tail, false);
+
+  if (count($tail) >= 3 && in_array($tail[2], ["product", "holders"], true)) handle_product_owner($pdo, $list, $user, $tail);
 
   // Bulk: { add: [ids], remove: [ids] }. NPCs the user can't see are skipped.
   if (count($tail) === 3 && $tail[2] === "npcs") {

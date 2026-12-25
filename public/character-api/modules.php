@@ -725,6 +725,7 @@ function module_version_for(PDO $pdo, array $list, ?array $user): ?string {
 
 /** Snapshot rows the viewer sees for a list (null: read the live list). $type: "npcs" | "homebrew". */
 function module_rows_for(PDO $pdo, array $list, ?array $user, string $type): ?array {
+  if (!module_open($pdo, $list, $user)) return []; // (products.php)
   $versionId = module_version_for($pdo, $list, $user);
   if ($versionId === null) return null;
   return module_snapshot($pdo, $versionId)[$type] ?? [];
@@ -749,6 +750,7 @@ function module_for_user(PDO $pdo, string $listId, ?array $user): ?array {
   $list = $stmt->fetch(PDO::FETCH_ASSOC);
   if (!$list || empty($list["module"])) return null;
   if ($list["owner_user_id"] !== ($user["id"] ?? null) && ($list["visibility"] ?? "private") !== "public") return null; // hidden by a moderator: private too
+  if (!module_open($pdo, $list, $user)) return null;
   $versionId = module_version_for($pdo, $list, $user);
   $module = $versionId === null ? module_decode($list["module"]) : (module_snapshot($pdo, $versionId)["module"] ?? null);
   if (!is_array($module)) return null;
@@ -758,6 +760,7 @@ function module_for_user(PDO $pdo, string $listId, ?array $user): ?array {
 
 /** Module fields for a list view: the module (the viewer's version of it) and versions. */
 function module_list_fields(PDO $pdo, array $listRow, ?array $user): array {
+  if (!module_open($pdo, $listRow, $user)) return module_preview($pdo, $listRow);
   $versionId = module_version_for($pdo, $listRow, $user);
   if ($versionId !== null) {
     $snapshot = module_snapshot($pdo, $versionId);
@@ -904,6 +907,10 @@ function handle_module_owner(PDO $pdo, array $list, array $user, array $tail): v
   if ($tail[2] === "module" && count($tail) === 3) {
     if ($method !== "PUT") respond_error(405, "method_not_allowed");
     $body = parse_body();
+    if (array_key_exists("module", $body) && $body["module"] === null || isset($body["place"])) {
+      product_require_unheld($pdo, $list);
+      if (product_of($pdo, (string)$list["id"]) !== null) respond_error(409, "module_locked", ["message" => "This module is locked. Open it to everyone first."]);
+    }
     $previous = module_decode($list["module"] ?? null);
     $places = isset($body["place"]) ? [] : module_clean_places($pdo, $body["places"] ?? null, $previous, $user);
     $module = array_key_exists("module", $body) && $body["module"] === null ? null : module_clean($body, module_member_ids($pdo, $list["id"]), module_list_files($pdo, $list["id"]), $places, module_place_parts($pdo, $places, $user), $previous);
@@ -941,6 +948,7 @@ function handle_module_owner(PDO $pdo, array $list, array $user, array $tail): v
 /** /community/lists/:id/versions and /changes (anyone who can see the list). */
 function handle_module_public(PDO $pdo, array $list, ?array $user, array $tail): void {
   if ($_SERVER["REQUEST_METHOD"] !== "GET") respond_error(405, "method_not_allowed");
+  require_module_open($pdo, $list, $user);
   if ($tail[3] === "versions") respond(200, ["items" => module_versions($pdo, $list["id"]), "current" => module_version_for($pdo, $list, $user)]);
   if ($tail[3] === "changes") {
     $from = (string)($_GET["from"] ?? "");
