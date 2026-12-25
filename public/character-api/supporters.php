@@ -2,10 +2,27 @@
 
 declare(strict_types=1);
 
-// Who has the supporter unlock: some limits are higher for them (campaign seats: campaigns.php; module file storage and PDF
-// size: module-files.php). Rows come from buying it (purchases.php; source: the purchase's id) or are added by hand. `until` null: no end.
+// Who has the supporter unlock: some limits are higher for them (characters: below; campaign seats: campaigns.php; module file
+// storage and PDF size: module-files.php). Rows come from buying it (purchases.php; source: the purchase's id) or are added by hand. `until` null: no end.
 
 const USER_SUPPORTERS_TABLE = "user_supporters";
+/** Characters saved to an account. Someone over it (a refund, say) keeps what they have, and can add none until there's room. */
+const CHARACTERS_FREE = 20;
+const CHARACTERS_SUPPORTER = 50;
+
+function character_limit(PDO $pdo, string $userId): int {
+  return user_has_paid($pdo, $userId) ? CHARACTERS_SUPPORTER : CHARACTERS_FREE;
+}
+
+/** Before a character is added to an account. */
+function character_require_room(PDO $pdo, array $user): void {
+  $limit = character_limit($pdo, (string)$user["id"]);
+  $stmt = $pdo->prepare("SELECT COUNT(*) FROM characters WHERE owner_user_id = :u");
+  $stmt->execute([":u" => $user["id"]]);
+  if (($have = (int)$stmt->fetchColumn()) < $limit) return;
+  $more = $limit < CHARACTERS_SUPPORTER && payments_open_to($user) ? " Supporters can have " . CHARACTERS_SUPPORTER . "." : "";
+  respond_error(409, "character_limit", ["message" => "You have {$have} characters, and your account holds {$limit}: delete one to make room.{$more}", "max" => $limit]);
+}
 
 function ensure_supporters_table(PDO $pdo): void {
   $mysql = is_mysql_driver(db_driver());

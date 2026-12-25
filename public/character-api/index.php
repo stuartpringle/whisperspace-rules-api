@@ -1026,7 +1026,6 @@ const RECORD_NAME_MAX = 120;
 const RECORD_TEXT_MAX = 20000;
 const RECORD_LIST_MAX = 500;
 const CHARACTER_RECORD_MAX_BYTES = 262144;
-const CHARACTERS_MAX_PER_USER = 500;
 const OBR_ROOM_BACKUP_MAX_BYTES = 4194304;
 const OBR_ROOM_BACKUP_MAX_SHEETS = 300;
 const OBR_BACKUP_ROOMS_MAX_PER_USER = 200;
@@ -1923,7 +1922,7 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
       $extra = $pdo->prepare("SELECT password_hash, preferences FROM users WHERE id = :id");
       $extra->execute([":id" => $user["id"]]);
       $extra = $extra->fetch(PDO::FETCH_ASSOC) ?: [];
-      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "emailVerified" => $user["email_verified"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null, "suspension" => user_suspension($user), "hasPassword" => (string)($extra["password_hash"] ?? "") !== "", "preferences" => (object)account_preferences_decode($extra["preferences"] ?? null)], "csrfToken" => $csrf]);
+      respond(200, ["user" => ["id" => $user["id"], "email" => $user["email"], "emailVerified" => $user["email_verified"], "isAdmin" => (bool)$user["is_admin"], "displayName" => $user["display_name"] ?? null, "characterLimit" => character_limit($pdo, (string)$user["id"]), "suspension" => user_suspension($user), "hasPassword" => (string)($extra["password_hash"] ?? "") !== "", "preferences" => (object)account_preferences_decode($extra["preferences"] ?? null)], "csrfToken" => $csrf]);
       break;
 
     case "csrf":
@@ -2179,7 +2178,7 @@ function handle_characters(PDO $pdo, array $tail): void {
       require_csrf();
       $user = require_auth($pdo);
       rate_limit(600, 3600, "character-write", (string)$user["id"]);
-      require_owner_room($pdo, "characters", $user, CHARACTERS_MAX_PER_USER, "character_limit", "characters");
+      character_require_room($pdo, $user);
       $body = parse_body();
       $visibility = get_visibility_param() ?? $body["visibility"] ?? "private";
       unset($body["visibility"]);
