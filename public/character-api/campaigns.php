@@ -150,7 +150,7 @@ function campaign_str($raw, int $max): ?string {
 function campaign_id_value($raw): ?string {
   return is_string($raw) && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $raw) ? $raw : null;
 }
-/** Unique ids from a list, up to the limit. */
+/** Unique ids from a list, up to the limit: always text (PHP makes an array key of digits alone a number). */
 function campaign_ids($raw): array {
   if (!is_array($raw)) return [];
   $out = [];
@@ -158,7 +158,7 @@ function campaign_ids($raw): array {
     if (($id = campaign_id_value($v)) !== null) $out[$id] = true;
     if (count($out) >= CAMPAIGN_LIMITS["ids"]) break;
   }
-  return array_keys($out);
+  return array_map("strval", array_keys($out));
 }
 /** Items with an id each (made up when missing or repeated), up to $max, each through $clean (null drops it). */
 function campaign_items($raw, int $max, callable $clean): array {

@@ -97,6 +97,9 @@ async function run() {
   assert.equal((await party(B, { op: "credits", add: -20 })).data.party.credits, 100);
   const [medkit, pistol] = added.data.party.items;
   assert.deepEqual((await party(O, { op: "quantity", itemId: medkit.id, quantity: 1 })).data.party.items.map((i) => i.quantity ?? 1), [1, 1]);
+  // One made-up id in about 110 is all digits.
+  sql("UPDATE campaigns SET state = REPLACE(state, ?, '1234567890') WHERE id = ?", pistol.id, c.id);
+  pistol.id = "1234567890";
   const taken = await party(O, { op: "take", itemIds: [pistol.id], credits: 50, to: "a loot pile" });
   assert.deepEqual([taken.data.taken.map((i) => i.name), taken.data.party.credits, taken.data.party.items.length], [["Pistol"], 50, 1]);
   assert.equal((await party(O, { op: "take", itemIds: [pistol.id] })).status, 404, "already gone");
