@@ -91,7 +91,14 @@ async function run() {
   const tickets = ok(await make({ kind: "single", count: 6 }, busy)).made.codes;
   const poster = ok(await make({ kind: "shared" }, busy)).made.codes[0];
   assert.deepEqual((await Promise.all(crowd.map((c, i) => redeem(c, tickets[i] ?? poster)))).map((r) => r.status), crowd.map(() => 200));
-  resetRateLimits();
+  // One person with several codes at once spends only one of them, whichever order the requests land in.
+  for (const c of crowd.slice(0, 8)) {
+    ok(await A.req("DELETE", `/npc-lists/${busy}/holders/${ok(await c.req("GET", "/auth/session")).user.id}`));
+    const { batchId, codes } = ok(await make({ kind: "single", count: 5 }, busy)).made;
+    assert.deepEqual((await Promise.all(codes.map((code) => redeem(c, code)))).map((r) => r.status).sort(), [200, 409, 409, 409, 409]);
+    assert.equal(ok(await A.req("GET", `/npc-lists/${busy}/codes/${batchId}`)).codes.filter((x) => x.status === "used").length, 1);
+    resetRateLimits();
+  }
 
   // ---- the export, and cancelling what's left ----
   const exported = ok(await A.req("GET", `/npc-lists/${id}/codes/${first.made.batchId}`)).codes;

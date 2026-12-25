@@ -124,9 +124,10 @@ function product_offered_sql(string $l): string {
   return "NOT EXISTS (SELECT 1 FROM " . PRODUCTS_TABLE . " pr WHERE pr.list_id = {$l}.id AND pr.offered = 0)";
 }
 
-/** Let someone in, and put it with what they follow, so it's in their Modules and at their table. */
-function entitle(PDO $pdo, array $list, array $user, string $how, ?string $via = null): void {
-  if (!isset(entitlements_of($pdo, (string)$user["id"], true)[$list["id"]])) {
+/** Let someone in (false: they already had it), and put it with what they follow, so it's in their Modules and at their table. */
+function entitle(PDO $pdo, array $list, array $user, string $how, ?string $via = null): bool {
+  $new = !isset(entitlements_of($pdo, (string)$user["id"], true)[$list["id"]]);
+  if ($new) {
     // Only when there's one to clear: on MySQL, deleting nothing locks the gap, and two people using codes at once would deadlock.
     if (entitlement_was_taken_back($pdo, (string)$user["id"], (string)$list["id"])) {
       $pdo->prepare("DELETE FROM " . ENTITLEMENTS_TABLE . " WHERE user_id = :u AND list_id = :l")->execute([":u" => $user["id"], ":l" => $list["id"]]);
@@ -136,6 +137,7 @@ function entitle(PDO $pdo, array $list, array $user, string $how, ?string $via =
     entitlements_of($pdo, (string)$user["id"], true);
   }
   if (!isset(follow_rows($pdo, (string)$user["id"])[$list["id"]])) follow_save($pdo, $list, $user, [], false);
+  return $new;
 }
 
 /** Everyone who has it now keeps it when it's locked: who follows it, and the GMs of campaigns running it. */

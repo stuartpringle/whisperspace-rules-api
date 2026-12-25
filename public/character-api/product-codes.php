@@ -211,10 +211,13 @@ function handle_codes(PDO $pdo, array $tail): void {
       respond_error(409, "code_used");
     }
   }
+  // Getting it another way at the same moment (just before this, or as it's written) spends nothing.
   try {
-    entitle($pdo, $list, $user, "code", (string)$row["batch_id"]);
+    if (!entitle($pdo, $list, $user, "code", (string)$row["batch_id"])) {
+      $pdo->rollBack();
+      $alreadyHave();
+    }
   } catch (PDOException $e) {
-    // They got it another way at the same moment: nothing is spent.
     $pdo->rollBack();
     if (!isset(entitlements_of($pdo, (string)$user["id"], true)[$list["id"]])) throw $e;
     $alreadyHave();
