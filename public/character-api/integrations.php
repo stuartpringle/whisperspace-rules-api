@@ -12,6 +12,7 @@ declare(strict_types=1);
 //
 //   Session (builder):  GET /integration-tokens, POST /integration-tokens { name },
 //                       DELETE /integration-tokens/:id
+//                       (POST with use: "codes": a shop's key, admins only; see product-codes.php)
 //   Token:              GET  /integrations/me
 //                       GET  /integrations/lists                 the owner's NPC lists (npc-lists.php)
 //                       GET  /integrations/npcs[?list=<id>]      their NPCs, or one list's NPCs
@@ -31,7 +32,7 @@ const INTEGRATION_TOKENS_TABLE = "integration_tokens";
 const INTEGRATION_TOKEN_PREFIX = "wsi_";
 const INTEGRATION_TOKEN_MAX_PER_USER = 20;
 const INTEGRATION_SOURCE_TAG = "transcribinator";
-// Every token can do all three for now; kept per token so narrower tokens are possible later.
+// What a token made for a notes app can do. One made for a shop (use: "codes") can only make unlock codes (product-codes.php).
 const INTEGRATION_SCOPES = ["npcs:read", "npcs:draft", "npcs:generate"];
 
 function ensure_integration_tokens_table(PDO $pdo): void {
@@ -89,8 +90,10 @@ function handle_integration_tokens(PDO $pdo, array $tail): void {
     require_csrf();
     rate_limit(20, 3600, "integration-token-create");
     $body = parse_body();
+    $forCodes = ($body["use"] ?? null) === "codes";
+    if ($forCodes && empty($user["is_admin"])) respond_error(403, "admin_required", ["message" => "Only Whisperspace can sell modules for now."]);
     $name = trim((string)($body["name"] ?? ""));
-    if ($name === "") $name = "The Transcribinator";
+    if ($name === "") $name = $forCodes ? "Shop" : "The Transcribinator";
     $name = mb_substr($name, 0, 80);
     $stmt = $pdo->prepare("SELECT COUNT(*) FROM " . INTEGRATION_TOKENS_TABLE . " WHERE user_id = :user AND revoked_at IS NULL");
     $stmt->execute([":user" => $user["id"]]);
@@ -103,7 +106,7 @@ function handle_integration_tokens(PDO $pdo, array $tail): void {
       "user_id" => $user["id"],
       "name" => $name,
       "token_hash" => hash_token($token),
-      "scopes" => implode(" ", INTEGRATION_SCOPES),
+      "scopes" => $forCodes ? PRODUCT_CODES_SCOPE : implode(" ", INTEGRATION_SCOPES),
       "created_at" => gmdate("c"),
       "last_used_at" => null,
       "revoked_at" => null,
@@ -226,8 +229,11 @@ function integration_generate_job_public(array $job): array {
 function handle_integrations(PDO $pdo, array $tail): void {
   $method = $_SERVER["REQUEST_METHOD"];
   $actor = integration_require_token($pdo);
-  rate_limit(240, 3600, "integration:" . $actor["token_id"]);
+  $forCodes = in_array(PRODUCT_CODES_SCOPE, $actor["scopes"], true);
+  rate_limit($forCodes ? 3000 : 240, 3600, "integration:" . $actor["token_id"]);
   $path = implode("/", array_slice($tail, 1));
+
+  if (($tail[1] ?? null) === "modules") handle_integration_codes($pdo, $actor, $tail);
 
   if ($method === "GET" && $path === "me") {
     respond(200, [
@@ -239,7 +245,10 @@ function handle_integrations(PDO $pdo, array $tail): void {
   }
 
   // The Transcribinator's read key for this account (transcribinator.php).
-  if ($path === "transcribinator") handle_integration_partner_key($pdo, $actor, $method);
+  if ($path === "transcribinator") {
+    integration_require_scope($actor, "npcs:read");
+    handle_integration_partner_key($pdo, $actor, $method);
+  }
 
   if ($method === "GET" && $path === "lists") {
     integration_require_scope($actor, "npcs:read");

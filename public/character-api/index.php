@@ -536,6 +536,7 @@ function apply_migrations(PDO $pdo): void {
   ensure_module_map_jobs_schema($pdo);
   ensure_supporters_table($pdo);
   ensure_products_schema($pdo);
+  ensure_product_codes_schema($pdo);
   ensure_campaign_tables($pdo);
   ensure_homebrew_table($pdo);
   ensure_moderation_schema($pdo);
@@ -2681,6 +2682,8 @@ if (count($tail) === 0) {
       "GET /character-api/integrations/me|npcs|lists (integration token)",
       "PUT|DELETE /character-api/integrations/transcribinator (integration token: the Transcribinator's read key for the account)",
       "GET|PUT /character-api/campaigns/:id/transcribinator (GM), GET /character-api/campaigns/:id/recaps (members)",
+      "POST /character-api/codes/check|redeem",
+      "GET /character-api/integrations/modules, GET|POST|DELETE /character-api/integrations/modules/:id/codes (integration token made for codes)",
       "POST /character-api/integrations/npcs/drafts|generate, GET /character-api/integrations/npcs/generate/:id (integration token)",
     ],
   ]);
@@ -2705,6 +2708,7 @@ require_once __DIR__ . "/transcribinator.php";
 require_once __DIR__ . "/session-link.php";
 require_once __DIR__ . "/supporters.php";
 require_once __DIR__ . "/products.php";
+require_once __DIR__ . "/product-codes.php";
 require_once __DIR__ . "/campaigns.php";
 require_once __DIR__ . "/account.php";
 
@@ -2768,6 +2772,9 @@ if ($tail[0] === "account") {
 }
 if ($tail[0] === "community") {
   handle_community($pdo, $tail);
+}
+if ($tail[0] === "codes") {
+  handle_codes($pdo, $tail);
 }
 if ($tail[0] === "campaigns") {
   handle_campaigns($pdo, $tail);

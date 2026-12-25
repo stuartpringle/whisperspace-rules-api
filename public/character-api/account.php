@@ -215,6 +215,7 @@ function account_delete_data(PDO $pdo, string $uid): void {
   $run("DELETE FROM " . INTEGRATION_TOKENS_TABLE . " WHERE user_id = :u");
   $run("DELETE FROM " . USER_SUPPORTERS_TABLE . " WHERE user_id = :u");
   $run("DELETE FROM " . ENTITLEMENTS_TABLE . " WHERE user_id = :u");
+  product_codes_forget_user($pdo, $uid);
   $run("DELETE FROM oauth_accounts WHERE owner_user_id = :u");
   $run("DELETE FROM password_resets WHERE user_id = :u");
   $run("DELETE FROM user_sessions WHERE user_id = :u");
