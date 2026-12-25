@@ -112,7 +112,14 @@ function follow_held_places(PDO $pdo, string $userId): array {
   $follows = follow_rows($pdo, $userId);
   $held = array_filter($follows, fn($f) => follow_is_held($pdo, $userId, $f));
   if (!$held) return $cache[$userId] = [];
-  $current = array_flip(array_column(follow_noted_places($pdo, "list_id", array_keys(array_diff_key($follows, $held))), 0));
+  // With what those places are inside, but nothing beyond one the reader keeps back itself.
+  $current = [];
+  $next = array_keys(array_diff_key($follows, $held));
+  for ($depth = 0; $next && $depth <= PLACE_DEPTH_MAX; $depth++) {
+    $noted = array_column(follow_noted_places($pdo, "list_id", $next), 0);
+    $next = array_values(array_filter(array_unique($noted), fn($id) => !isset($current[$id]) && !isset($held[$id])));
+    foreach ($next as $id) $current[$id] = true;
+  }
   $found = [];
   // As they were when the reader stopped there; otherwise as noted by the version they're on.
   foreach ($held as $f) {

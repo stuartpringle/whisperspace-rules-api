@@ -501,7 +501,7 @@ Worker: `scripts/npc-image-worker.mjs`, run by `springle`'s crontab (the user wh
 * * * * * cd /hdd/sites/whisperspace/rules-api && PATH=$HOME/.asdf/shims:/usr/local/bin:/usr/bin:/bin flock -n /tmp/ws-npc-image-worker.lock node scripts/npc-image-worker.mjs >> storage/npc-image-worker.log 2>&1 # whisperspace npc image worker
 ```
 
-Regression tests: `node scripts/test-npcs.mjs` and `node scripts/test-integrations.mjs` (also run by the root `rules:publish` via `scripts/test-character-auth.sh`). Both use `scripts/lib/character-api-test.mjs`: SQLite by default; `WS_TEST_DB_DRIVER=mysql` with `DB_SOCKET`/`DB_DATABASE`/`DB_USERNAME`/`DB_PASSWORD` runs them against a throwaway MySQL (point `WS_ECOSYSTEM_ROOT` at a directory with `sdk` linked in). The harness sets `WS_IGNORE_ENV_FILES=1`, which stops `index.php` loading any `.env` (its own `rules-api/.env` holds the production `DB_*` settings and would otherwise win over the test's).
+Regression tests: `node scripts/test-npcs.mjs` and `node scripts/test-integrations.mjs` (also run by the root `rules:publish` via `scripts/test-character-auth.sh`). Both use `scripts/lib/character-api-test.mjs`: SQLite by default; `scripts/test-on-mysql.sh [names...]` runs them on a private throwaway MySQL and stops it after (use it rather than starting one by hand); underneath, `WS_TEST_DB_DRIVER=mysql` with `DB_SOCKET`/`DB_DATABASE`/`DB_USERNAME`/`DB_PASSWORD` runs them against a throwaway MySQL (point `WS_ECOSYSTEM_ROOT` at a directory with `sdk` linked in). The harness sets `WS_IGNORE_ENV_FILES=1`, which stops `index.php` loading any `.env` (its own `rules-api/.env` holds the production `DB_*` settings and would otherwise win over the test's).
 
 #### NPC lists
 

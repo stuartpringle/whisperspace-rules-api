@@ -108,9 +108,13 @@ async function run() {
   await put(job, { synopsis: "Seven.", places: [{ id: station }] });
   const v7 = await publish(job, "Seventh.");
   await follow(C, job);
+  // B stays on this version too, but their second module, up to date, uses the station: what that's inside keeps up as well.
+  await follow(B, job, { versionId: v7.id, stay: true });
   await put(system, { synopsis: "System 2.", place: { kind: "planet" } });
   await publish(system, "Sys 2.");
   assert.deepEqual([await about(C), await about(B)], [["Station 3.", "System 1."], ["Station 3.", "System 2."]]);
+  assert.deepEqual(ok(await B.req("GET", `/community/lists/${second}/setting?gm=1`)).places.map((p) => p.module.synopsis), ["Station 3.", "System 2."]);
+  await follow(B, job);
 
   // Back on: up to date again, with what's new since they last read.
   await put(job, { synopsis: "Eight.", places: [{ id: station }] });
