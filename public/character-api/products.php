@@ -148,7 +148,7 @@ function product_holders(PDO $pdo, string $listId): array {
 /** Before its owner deletes a module, makes it private or a plain list: not while people have it. */
 function product_require_unheld(PDO $pdo, array $list): void {
   if (product_of($pdo, (string)$list["id"]) === null || !($n = count(product_holders($pdo, (string)$list["id"])))) return;
-  respond_error(409, "module_held", ["message" => ($n === 1 ? "Someone has" : "{$n} people have") . " this module, and what they have stays theirs. Stop offering it instead: it leaves the community pages, and they keep it."]);
+  respond_error(409, "module_held", ["message" => ($n === 1 ? "Someone has" : "{$n} people have") . " this module, and what they have stays theirs. Stop listing it instead: it leaves the community pages, and they keep it."]);
 }
 
 /** After a list is deleted. */
@@ -236,7 +236,7 @@ function handle_product_owner(PDO $pdo, array $list, array $user, array $tail): 
     if ($product === null) respond_error(409, "not_locked", ["message" => "Everyone can open this module. Lock it first."]);
     if ($method === "POST" && count($tail) === 3) {
       rate_limit(300, 3600, "entitle");
-      if (($list["visibility"] ?? "private") !== "public") respond_error(409, "not_shared", ["message" => "Share the module first: nobody else can open a private one. (Stop offering it to keep it off the community pages.)"]);
+      if (($list["visibility"] ?? "private") !== "public") respond_error(409, "not_shared", ["message" => "Share the module first: nobody else can open a private one. (Stop listing it to keep it off the community pages.)"]);
       $body = parse_body();
       [$column, $value] = is_string($body["email"] ?? null) ? ["LOWER(email)", mb_strtolower(trim($body["email"]))] : ["display_name_key", display_name_key((string)($body["displayName"] ?? ""))];
       if ($value === "") respond_error(400, "missing_fields");
