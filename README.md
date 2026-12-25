@@ -184,7 +184,7 @@ Schemas: `https://rules-api.whisperspace.com/rules-api/calc/schemas/index.json`
 Endpoints:
 - `/rules-api/calc/attack` (`extremeBy`: how far over the DC a critical hit is, 4 by default; 6 for a character at stress 6-8)
 - `/rules-api/calc/crit-extra`
-- `/rules-api/calc/damage` (stress by the worst wound made: light 0, moderate 1, heavy 3; test: `scripts/test-calc.mjs`)
+- `/rules-api/calc/damage` (wounds fill 2 light, 1 moderate, 2 light, 1 moderate, 1 heavy; stress by the worst wound made: light 0, moderate 1, heavy 3. Optional: `protection`, the armour's against this hit after Resist, Vulnerable, Frontal Shielding and Piercing; `shredding`; `nonlethal`; `woundCaps`. Test: `scripts/test-calc.mjs`)
 - `/rules-api/calc/derive-attributes`
 - `/rules-api/calc/derive-cuf`
 - `/rules-api/calc/skill-notation`
