@@ -11,6 +11,8 @@ const sessions = new Map(); // id -> { params, status, payment_status, intent, c
 const calls = [];
 let down = false;
 let slowly = 0;
+let refuses = false;
+let loses = false;
 const stripe = createServer((req, res) => {
   let body = "";
   req.on("data", (d) => (body += d));
@@ -20,7 +22,7 @@ const stripe = createServer((req, res) => {
     calls.push({ method: req.method, path: url.pathname, params, headers: req.headers });
     const say = (status, data) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
     if (down) return say(500, { error: { type: "api_error" } });
-    if (!["Bearer sk_test_standin", "Bearer sk_live_standin"].includes(req.headers.authorization)) return say(401, { error: { type: "auth" } });
+    if (!["Bearer sk_test_standin", "Bearer rk_live_standin"].includes(req.headers.authorization)) return say(401, { error: { type: "auth" } });
     const view = (s) => ({ id: s.id, object: "checkout.session", status: s.status, payment_status: s.payment_status, client_secret: `${s.id}_secret`, payment_intent: s.intent ? { id: s.intent, status: s.intentStatus ?? "succeeded", latest_charge: s.charge } : null });
     const [, , a, b, id, verb] = url.pathname.split("/");
     if (a === "checkout" && b === "sessions" && !id) {
@@ -35,6 +37,14 @@ const stripe = createServer((req, res) => {
       return say(200, view(s));
     }
     if (a === "checkout" && s) return say(200, view(s));
+    if (a === "refunds" && req.method === "POST") {
+      const s = [...sessions.values()].find((x) => x.intent === params.payment_intent);
+      if (!s || s.charge.refunded) return say(400, { error: { type: "invalid_request_error", code: "charge_already_refunded" } });
+      if (refuses) return say(400, { error: { type: "invalid_request_error", code: "charge_disputed" } });
+      s.charge.refunded = true;
+      // The answer lost on its way back: the refund was made all the same.
+      return loses ? void req.socket.destroy() : say(200, { id: "re_1", object: "refund", status: "succeeded" });
+    }
     if (a === "disputes") return say(200, { data: [...sessions.values()].find((x) => x.intent === url.searchParams.get("payment_intent"))?.disputes ?? [] });
     say(404, { error: { type: "invalid_request_error" } });
   });
@@ -44,8 +54,9 @@ stripe.unref();
 const pay = (s) => Object.assign(s, { status: "complete", payment_status: "paid", intent: `pi_${s.id}`, charge: { id: `ch_${s.id}`, refunded: false, disputed: false } });
 
 const SECRET = "whsec_standin";
-const { Client, base, signup, finish, resetRateLimits, makeAdmin, sql } = startCharacterApi("purchases", {
+const { Client, base, signup, finish, resetRateLimits, makeAdmin, sql, sentMail } = startCharacterApi("purchases", {
   WS_STRIPE_TEST_SECRET_KEY: "sk_test_standin", WS_STRIPE_TEST_PUBLISHABLE_KEY: "pk_test_standin", WS_STRIPE_TEST_WEBHOOK_SECRET: SECRET,
+  MAIL_FROM: "test@example.com", MODERATION_ALERT_EMAIL: "alerts@example.com",
   // On MySQL (test-on-mysql.sh, as live), requests really at once.
   ...(process.env.WS_TEST_DB_DRIVER === "mysql" ? { PHP_CLI_SERVER_WORKERS: "6" } : {}),
   WS_STRIPE_API_BASE: `http://127.0.0.1:${stripe.address().port}`, WS_BUILDER_URL: "https://builder.example",
@@ -251,15 +262,88 @@ async function run() {
   ok(await product({ price: null }));
   refused(await buy(B), 409, "not_for_sale");
 
+  // ---- the buyer's own refund: all of it, for 14 days, once for each thing ----
+  resetRateLimits();
+  sql("DELETE FROM entitlements");
+  sql("DELETE FROM purchases");
+  sql("DELETE FROM user_supporters");
+  ok(await product({ price: { usd: 1500, cad: 2000 }, offered: true }));
+  const refund = (who, p, json = {}) => who.req("POST", `/purchases/${p.id}/refund`, { json });
+  const paidFor = async (who, json) => { const p = ok(await buy(who, json), 201).purchase; pay(session(p)); return ok(await who.req("GET", `/purchases/${p.id}`)).purchase; };
+  const until = async (who, p) => ok(await who.req("GET", "/purchases")).items.find((x) => x.id === p.id).refundUntil;
+  const refundsAsked = () => calls.filter((c) => c.path === "/v1/refunds").length;
+  const r1 = await paidFor(B);
+  assert.equal(Date.parse(r1.refundUntil) - Date.parse(r1.paidAt), 14 * 86400e3);
+  assert.equal(await until(B, r1), r1.refundUntil);
+  refused(await refund(D, r1), 404, "not_found");
+  refused(await refund(guest, r1), 401, "unauthenticated");
+  assert.equal((await fetch(`${base}/purchases/${r1.id}/refund`, { method: "POST", headers: { Cookie: [...B.cookies].map(([k, v]) => `${k}=${v}`).join("; ") } })).status, 403, "not without the CSRF token");
+  refused(await refund(B, r1, { note: "x".repeat(2001) }), 400, "invalid_note");
+  refused(await refund(B, r1, { note: ["x"] }), 400, "invalid_note");
+  const open = ok(await D.req("POST", "/purchases", { json: { item: "supporter", currency: "usd" } }), 201).purchase;
+  refused(await refund(D, open), 409, "refund_by_email");
+  assert.equal(refundsAsked(), 0, "none of those reached Stripe");
+  down = true;
+  refused(await refund(B, r1), 502, "payments_unavailable");
+  down = false;
+  refuses = true;
+  refused(await refund(B, r1), 502, "refund_failed");
+  refuses = false;
+  assert.ok(has(people.Bodie.id), "still theirs while it isn't refunded");
+  const mails = sentMail().length;
+  const back = ok(await refund(B, r1, { note: "  Too scary <b>for me</b>  " })).purchase;
+  assert.deepEqual([back.status, back.refundUntil, has(people.Bodie.id)], ["refunded", null, null]);
+  assert.deepEqual([calls.filter((c) => c.path === "/v1/refunds").at(-1).params], [{ payment_intent: session(r1).intent, reason: "requested_by_customer", "metadata[purchase]": r1.id }], "all of it: no amount");
+  const told = sentMail().slice(mails);
+  assert.deepEqual(told.map((m) => m.To), ["alerts@example.com"]);
+  assert.match(JSON.stringify(told[0]), /Too scary/);
+  assert.doesNotMatch(JSON.stringify(told[0]), /bodie@example\.com/);
+  // Pressed again: nothing more happens.
+  const asked2 = refundsAsked();
+  assert.equal(ok(await refund(B, r1)).purchase.status, "refunded");
+  assert.equal(refundsAsked(), asked2);
+  // Bought again: theirs, but the next refund is for a person.
+  const r2 = await paidFor(B);
+  assert.deepEqual([r2.status, r2.refundUntil, await until(B, r2)], ["paid", null, null]);
+  refused(await refund(B, r2), 409, "refund_by_email");
+  assert.ok(has(people.Bodie.id));
+  // A test-mode refund doesn't use up the real one.
+  sql("UPDATE purchases SET mode = 'live' WHERE id = ?", r1.id);
+  assert.ok(await until(B, r2));
+  // Something else has its own; the answer lost on the way, it's still refunded, with no note and no email.
+  const up2 = ok(await B.req("POST", "/purchases", { json: { item: "supporter", currency: "cad" } }), 201).purchase;
+  pay(session(up2));
+  assert.equal(await look(B, up2), "paid");
+  assert.equal(await supporter(B), true);
+  loses = true;
+  assert.equal(ok(await refund(B, up2)).purchase.status, "refunded");
+  loses = false;
+  assert.deepEqual([await supporter(B), sentMail().length], [false, mails + 1]);
+  // The last day is a whole day; then it's over.
+  const paidAgo = (days) => sql("UPDATE purchases SET paid_at = ? WHERE id = ?", new Date(Date.now() - days * 86400e3).toISOString(), r2.id);
+  paidAgo(14.9);
+  assert.ok(await until(B, r2));
+  paidAgo(15.1);
+  assert.equal(await until(B, r2), null);
+  refused(await refund(B, r2), 409, "refund_by_email");
+  // The bank turns a refund down days later: we hear of it.
+  const s1 = session(r1);
+  sql("UPDATE purchases SET mode = 'test' WHERE id = ?", r1.id);
+  ok(await tell({ object: "refund", status: "succeeded", payment_intent: s1.intent }));
+  assert.equal(sentMail().length, mails + 1);
+  ok(await tell({ object: "refund", status: "failed", payment_intent: s1.intent }));
+  assert.match(JSON.stringify(sentMail().at(-1)), /A refund failed: The Long Dark/);
+  const fifthNow = await paidFor(D);
+
   // ---- a deleted account's purchases stay for the books ----
   sql("UPDATE users SET is_admin = 0 WHERE id = ?", people.Dee.id);
   ok(await D.req("DELETE", "/auth/account", { json: { password: "Passw0rd!123" } }));
-  assert.deepEqual(sql("SELECT user_id, status FROM purchases WHERE id = ?", fifth.id), [{ user_id: null, status: "paid" }]);
+  assert.deepEqual(sql("SELECT user_id, status FROM purchases WHERE id = ?", fifthNow.id), [{ user_id: null, status: "paid" }]);
 }
 
 // ---- live keys: real money, for admins only until it's opened to everyone ----
 async function runLive(open) {
-  const LIVE = { WS_STRIPE_SECRET_KEY: "sk_live_standin", WS_STRIPE_PUBLISHABLE_KEY: "pk_live_standin", WS_STRIPE_API_BASE: `http://127.0.0.1:${stripe.address().port}`, WS_BUILDER_URL: "https://builder.example" };
+  const LIVE = { WS_STRIPE_SECRET_KEY: "rk_live_standin", WS_STRIPE_PUBLISHABLE_KEY: "pk_live_standin", WS_STRIPE_API_BASE: `http://127.0.0.1:${stripe.address().port}`, WS_BUILDER_URL: "https://builder.example" };
   // Anything but "1" is closed. The test key is there too, as it will be: the live one wins.
   const api = startCharacterApi(`purchases-live-${open || "closed"}`, { ...LIVE, WS_STRIPE_TEST_SECRET_KEY: "sk_test_standin", WS_STRIPE_TEST_PUBLISHABLE_KEY: "pk_test_standin", WS_STRIPE_OPEN: open });
   const all = open === "1";
@@ -272,7 +356,7 @@ async function runLive(open) {
     const [yes, no] = [["live", !all, "pk_live_standin"], [null, false, null]];
     assert.deepEqual([await shop(admin.client), await shop(player.client), await shop(new api.Client())], [yes, all ? yes : no, all ? yes : no]);
     const mine = await buy(admin.client);
-    assert.deepEqual([mine.status, mine.data.purchase?.test, calls.at(-1).headers.authorization], [201, false, "Bearer sk_live_standin"]);
+    assert.deepEqual([mine.status, mine.data.purchase?.test, calls.at(-1).headers.authorization], [201, false, "Bearer rk_live_standin"]);
     const before = calls.length;
     const theirs = await buy(player.client);
     assert.deepEqual([theirs.status, theirs.data.error ?? null, calls.length - before], all ? [201, null, 1] : [403, "payments_closed", 0]);

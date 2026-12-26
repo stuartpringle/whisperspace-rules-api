@@ -14,14 +14,14 @@ url="https://rules-api.whisperspace.com/character-api/stripe/webhook"
 version="$(sed -n 's/^const STRIPE_VERSION = "\(.*\)";$/\1/p' "$here/public/character-api/purchases.php")"
 [ -n "$version" ] || { echo "Can't find STRIPE_VERSION in purchases.php" >&2; exit 1; }
 key="$(sed -n "s/^${P}_SECRET_KEY=//p" "$env_file")"
-[[ "$key" == sk_"$1"_* ]] || { echo "No ${P}_SECRET_KEY for $1 mode in $env_file" >&2; exit 1; }
+[[ "$key" == [sr]k_"$1"_* ]] || { echo "No ${P}_SECRET_KEY for $1 mode in $env_file" >&2; exit 1; }
 if grep -q "^${P}_WEBHOOK_SECRET=" "$env_file"; then echo "${P}_WEBHOOK_SECRET is already set; left as it is."; exit 0; fi
 
 answer="$(printf 'user = "%s:"\n' "$key" | curl -sS -K - https://api.stripe.com/v1/webhook_endpoints \
   -d "url=$url" -d "api_version=$version" -d "description=Whisperspace purchases" \
   -d "enabled_events[]=checkout.session.completed" -d "enabled_events[]=checkout.session.expired" \
   -d "enabled_events[]=checkout.session.async_payment_succeeded" -d "enabled_events[]=checkout.session.async_payment_failed" \
-  -d "enabled_events[]=charge.refunded" -d "enabled_events[]=charge.dispute.closed")"
+  -d "enabled_events[]=charge.refunded" -d "enabled_events[]=refund.failed" -d "enabled_events[]=charge.dispute.closed")"
 secret="$(printf '%s' "$answer" | jq -r '.secret // empty')"
 [[ "$secret" == whsec_* ]] || { echo "Stripe said no: $(printf '%s' "$answer" | jq -r '.error.message // "no secret came back"')" >&2; exit 1; }
 [ -z "$(tail -c1 "$env_file")" ] || printf '\n' >> "$env_file"

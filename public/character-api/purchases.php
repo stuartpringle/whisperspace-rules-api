@@ -14,6 +14,7 @@ declare(strict_types=1);
 //   GET  /purchases           { mode, adminsOnly, publishableKey, currency, supporter: { price, have }, items }  (mode null: nothing to buy)
 //   POST /purchases           { item: "module", listId, currency } | { item: "supporter", currency }  -> { purchase, clientSecret }
 //   GET  /purchases/:id       your own, asked again of Stripe while it's open
+//   POST /purchases/:id/refund { note? }   all of it back, from the buyer's own Settings: within REFUND_DAYS, once per thing
 //   POST /stripe/webhook      Stripe only (signed)
 //
 // With only a test key set, no money moves and test cards are public knowledge, so only admins can buy (their own modules too).
@@ -29,6 +30,9 @@ const STRIPE_VERSION = "2026-12-16.endive";
 /** "General: electronically supplied services": PDF, maps and what's in the builder and the tabletops are sold as one. */
 const STRIPE_TAX_CODE = "txcd_10000000";
 const STRIPE_SIGNATURE_SECONDS = 300;
+/** Refunds without asking us (whisperspace.com/refunds). After that, or a second time for the same thing: SUPPORT_ADDRESS. */
+const REFUND_DAYS = 14;
+const SUPPORT_ADDRESS = "support@whisperspace.com";
 
 function ensure_purchases_schema(PDO $pdo): void {
   $mysql = is_mysql_driver(db_driver());
@@ -47,7 +51,8 @@ function ensure_purchases_schema(PDO $pdo): void {
 /** live | test | null (no key: nothing can be bought). */
 function payments_mode(): ?string {
   foreach (["live" => "WS_STRIPE_SECRET_KEY", "test" => "WS_STRIPE_TEST_SECRET_KEY"] as $mode => $env) {
-    if (str_starts_with((string)getenv($env), "sk_{$mode}_") && payments_env($mode, "PUBLISHABLE_KEY") !== "") return $mode;
+    // rk_: a key that may only do what buying needs, as Stripe advises.
+    if (preg_match("/^[sr]k_{$mode}_/", (string)getenv($env)) && payments_env($mode, "PUBLISHABLE_KEY") !== "") return $mode;
   }
   return null;
 }
@@ -117,8 +122,9 @@ function purchase_fetch(PDO $pdo, string $column, string $value): ?array {
   return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
 }
 
-function purchase_public(array $p): array {
-  return ["id" => $p["id"], "item" => $p["item"], "listId" => $p["list_id"], "title" => $p["title"], "currency" => $p["currency"], "amount" => (int)$p["amount"], "test" => $p["mode"] === "test", "status" => $p["status"], "createdAt" => $p["created_at"], "paidAt" => $p["paid_at"]];
+/** refundUntil: when they can no longer refund it themselves; null when they can't. */
+function purchase_public(array $p, ?string $refundUntil = null): array {
+  return ["refundUntil" => $refundUntil, "id" => $p["id"], "item" => $p["item"], "listId" => $p["list_id"], "title" => $p["title"], "currency" => $p["currency"], "amount" => (int)$p["amount"], "test" => $p["mode"] === "test", "status" => $p["status"], "createdAt" => $p["created_at"], "paidAt" => $p["paid_at"]];
 }
 
 function purchase_grant(PDO $pdo, array $p): void {
@@ -178,6 +184,54 @@ function purchase_sync(PDO $pdo, array $p): ?array {
   }
   $pdo->commit();
   return purchase_fetch($pdo, "id", (string)$p["id"]);
+}
+
+/**
+ * When the buyer can no longer have their money back by pressing a button, or null when they can't now. Once for each thing: bought
+ * again after a refund (or a dispute lost), it's for a person to look at, or someone could buy, download and refund it for ever.
+ */
+function purchase_refund_until(PDO $pdo, array $p): ?string {
+  $paid = $p["status"] === "paid" && $p["payment_intent"] !== null ? strtotime((string)$p["paid_at"]) : false;
+  if ($paid === false || $p["user_id"] === null) return null;
+  // The page says the day; the whole of that day counts, wherever they are.
+  if (time() > $paid + (REFUND_DAYS + 1) * 86400) return null;
+  $before = $pdo->prepare("SELECT 1 FROM " . PURCHASES_TABLE . " WHERE user_id = :u AND item = :i AND COALESCE(list_id, '') = :l AND mode = :m AND status = 'refunded'");
+  $before->execute([":u" => $p["user_id"], ":i" => $p["item"], ":l" => $p["list_id"] ?? "", ":m" => $p["mode"]]);
+  return $before->fetchColumn() === false ? gmdate("c", $paid + REFUND_DAYS * 86400) : null;
+}
+
+/** The buyer wants their money back: all of it, through Stripe, and what the purchase gave is taken back. */
+function purchase_refund(PDO $pdo, array $user, string $id): void {
+  $uid = (string)$user["id"];
+  purchase_hold($uid);
+  $p = purchase_fetch($pdo, "id", $id);
+  if ($p === null || $p["user_id"] !== $uid) respond_error(404, "not_found");
+  $note = parse_body()["note"] ?? "";
+  if (!is_string($note) || mb_strlen($note = trim($note)) > 2000) respond_error(400, "invalid_note", ["message" => "Keep it under 2000 characters."]);
+  // Refunded already, by us or by Stripe, or pressed twice: that's what they wanted.
+  $p = purchase_sync($pdo, $p);
+  $unsure = ["message" => "The payment service isn't answering. Look here again in a few minutes: if it doesn't say refunded, try again or write to " . SUPPORT_ADDRESS . "."];
+  if ($p === null) respond_error(502, "payments_unavailable", $unsure);
+  if ($p["status"] === "refunded") respond(200, ["purchase" => purchase_public($p)]);
+  if (purchase_refund_until($pdo, $p) === null) respond_error(409, "refund_by_email", ["message" => "This one can't be refunded from here: write to " . SUPPORT_ADDRESS . "."]);
+
+  [$status] = stripe_request($p["mode"], "POST", "refunds", ["payment_intent" => $p["payment_intent"], "reason" => "requested_by_customer", "metadata" => ["purchase" => $p["id"]]]);
+  // Whatever it answered (or didn't), what counts is how the payment stands now.
+  $after = purchase_sync($pdo, $p);
+  if ($after === null || ($status === 0 && $after["status"] !== "refunded")) respond_error(502, "payments_unavailable", $unsure);
+  if ($after["status"] !== "refunded") respond_error(502, "refund_failed", ["message" => "The refund didn't go through. Write to " . SUPPORT_ADDRESS . " and we'll do it by hand."]);
+  if ($note !== "") purchase_tell_us("Refunded: {$p["title"]}", "Someone had their money back for {$p["title"]} (" . purchase_amount_text($p) . "). What they said:\n\n{$note}\n\nNothing to do: it's refunded. Purchase {$p["id"]}.");
+  respond(200, ["purchase" => purchase_public($after)]);
+}
+
+function purchase_amount_text(array $p): string {
+  return "$" . number_format((int)$p["amount"] / 100, 2) . " " . strtoupper((string)$p["currency"]) . ($p["mode"] === "test" ? ", a test" : "");
+}
+
+/** An email to whoever looks after the site. */
+function purchase_tell_us(string $subject, string $text): void {
+  $to = trim((string)(getenv("MODERATION_ALERT_EMAIL") ?: ""));
+  if ($to !== "") account_notice($to, $subject, $text);
 }
 
 /** Someone may be paying for this module: a form is open (an hour at most), or a slow payment is on its way (days). Asked of Stripe. */
@@ -263,7 +317,7 @@ function handle_purchases(PDO $pdo, array $tail): void {
     if ($user !== null) {
       $stmt = $pdo->prepare("SELECT * FROM " . PURCHASES_TABLE . " WHERE user_id = :u AND status IN ('paid', 'refunded') ORDER BY created_at DESC");
       $stmt->execute([":u" => $user["id"]]);
-      $items = array_map("purchase_public", $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+      $items = array_map(fn($p) => purchase_public($p, purchase_refund_until($pdo, $p)), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
     respond(200, [
       "mode" => $mode,
@@ -281,7 +335,12 @@ function handle_purchases(PDO $pdo, array $tail): void {
     $p = purchase_fetch($pdo, "id", (string)$tail[1]);
     if ($p === null || $p["user_id"] !== $uid) respond_error(404, "not_found");
     if ($p["status"] === "open") $p = purchase_sync($pdo, $p) ?? $p;
-    respond(200, ["purchase" => purchase_public($p)]);
+    respond(200, ["purchase" => purchase_public($p, purchase_refund_until($pdo, $p))]);
+  }
+  if ($method === "POST" && count($tail) === 3 && $tail[2] === "refund") {
+    require_csrf();
+    rate_limit(20, 3600, "refund", $uid);
+    purchase_refund($pdo, $user, (string)$tail[1]);
   }
   if ($method !== "POST" || count($tail) !== 1) respond_error(405, "method_not_allowed");
 
@@ -350,6 +409,11 @@ function handle_stripe_webhook(PDO $pdo): void {
     elseif (is_string($object["payment_intent"] ?? null)) $p = purchase_fetch($pdo, "payment_intent", $object["payment_intent"]);
   }
   if ($p === null || $p["mode"] !== $mode) respond(200, ["ok" => true, "ours" => false]);
+  // The bank sent the money back to us, perhaps days later. The buyer has neither it nor the thing, so a person has to sort it out.
+  if (($object["object"] ?? "") === "refund" && ($object["status"] ?? "") === "failed") {
+    error_log("purchase {$p["id"]}: its refund failed");
+    purchase_tell_us("A refund failed: {$p["title"]}", "The bank wouldn't take a refund of {$p["title"]} (" . purchase_amount_text($p) . "), so the buyer doesn't have their money. Open the payment in Stripe to see why, and pay them back another way.\n\nPurchase {$p["id"]}.");
+  }
   if (purchase_sync($pdo, $p) === null) respond_error(503, "try_again");
   respond(200, ["ok" => true]);
 }
