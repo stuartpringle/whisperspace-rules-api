@@ -12,6 +12,7 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 export const ECOSYSTEM = process.env.WS_ECOSYSTEM_ROOT || join(ROOT, "..");
 export const PHP = process.env.WS_PHP_BIN || "php8.4";
 const MYSQL = process.env.WS_TEST_DB_DRIVER === "mysql";
+const noStripe = Object.fromEntries(Object.keys(process.env).filter((k) => k.startsWith("WS_STRIPE_")).map((k) => [k, ""]));
 
 /** Starts the API. `name` labels the temp dir; `extraEnv` adds to the server's env. Returns helpers and `finish(run)`. */
 export function startCharacterApi(name, extraEnv = {}) {
@@ -29,7 +30,8 @@ export function startCharacterApi(name, extraEnv = {}) {
     // settings are the production database's.
     // WS_CHARACTER_API_PUBLIC_URL blank: the hourly publish exports rules-api/.env, and its live URL
     // made this server treat its own media addresses as foreign (test-limits "only our picture kept").
-    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_MODULE_FILES_DIR: join(work, "module-files"), WS_COOKIE_DOMAIN: "", WS_CHARACTER_API_PUBLIC_URL: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, WS_MAIL_CAPTURE_FILE: join(work, "mail.jsonl"), MAIL_FROM: "", TMPDIR: work, ...extraEnv },
+    // WS_STRIPE_* blank for the same reason: no test may ever hold the real payment keys.
+    env: { ...process.env, WS_IGNORE_ENV_FILES: "1", WS_CHARACTER_DB_DRIVER: MYSQL ? "mysql" : "sqlite", WS_CHARACTER_DB_PATH: dbPath, WS_NPC_MEDIA_DIR: mediaDir, WS_MODULE_FILES_DIR: join(work, "module-files"), WS_COOKIE_DOMAIN: "", WS_CHARACTER_API_PUBLIC_URL: "", WS_NPC_IMAGE_WORKER_KEY: workerKey, WS_MAIL_CAPTURE_FILE: join(work, "mail.jsonl"), MAIL_FROM: "", TMPDIR: work, ...noStripe, ...extraEnv },
     stdio: ["ignore", "ignore", "pipe"],
   });
   // However this process ends (an error outside the test, Ctrl-C, a timeout), the server goes with it.

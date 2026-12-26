@@ -20,7 +20,7 @@ const stripe = createServer((req, res) => {
     calls.push({ method: req.method, path: url.pathname, params, headers: req.headers });
     const say = (status, data) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
     if (down) return say(500, { error: { type: "api_error" } });
-    if (req.headers.authorization !== "Bearer sk_test_standin") return say(401, { error: { type: "auth" } });
+    if (!["Bearer sk_test_standin", "Bearer sk_live_standin"].includes(req.headers.authorization)) return say(401, { error: { type: "auth" } });
     const view = (s) => ({ id: s.id, object: "checkout.session", status: s.status, payment_status: s.payment_status, client_secret: `${s.id}_secret`, payment_intent: s.intent ? { id: s.intent, status: s.intentStatus ?? "succeeded", latest_charge: s.charge } : null });
     const [, , a, b, id, verb] = url.pathname.split("/");
     if (a === "checkout" && b === "sessions" && !id) {
@@ -45,7 +45,6 @@ const pay = (s) => Object.assign(s, { status: "complete", payment_status: "paid"
 
 const SECRET = "whsec_standin";
 const { Client, base, signup, finish, resetRateLimits, makeAdmin, sql } = startCharacterApi("purchases", {
-  WS_STRIPE_SECRET_KEY: "", WS_STRIPE_PUBLISHABLE_KEY: "", WS_STRIPE_WEBHOOK_SECRET: "",
   WS_STRIPE_TEST_SECRET_KEY: "sk_test_standin", WS_STRIPE_TEST_PUBLISHABLE_KEY: "pk_test_standin", WS_STRIPE_TEST_WEBHOOK_SECRET: SECRET,
   // On MySQL (test-on-mysql.sh, as live), requests really at once.
   ...(process.env.WS_TEST_DB_DRIVER === "mysql" ? { PHP_CLI_SERVER_WORKERS: "6" } : {}),
@@ -258,4 +257,30 @@ async function run() {
   assert.deepEqual(sql("SELECT user_id, status FROM purchases WHERE id = ?", fifth.id), [{ user_id: null, status: "paid" }]);
 }
 
-finish(run, "[purchases] ok");
+// ---- live keys: real money, for admins only until it's opened to everyone ----
+async function runLive(open) {
+  const LIVE = { WS_STRIPE_SECRET_KEY: "sk_live_standin", WS_STRIPE_PUBLISHABLE_KEY: "pk_live_standin", WS_STRIPE_API_BASE: `http://127.0.0.1:${stripe.address().port}`, WS_BUILDER_URL: "https://builder.example" };
+  // Anything but "1" is closed. The test key is there too, as it will be: the live one wins.
+  const api = startCharacterApi(`purchases-live-${open || "closed"}`, { ...LIVE, WS_STRIPE_TEST_SECRET_KEY: "sk_test_standin", WS_STRIPE_TEST_PUBLISHABLE_KEY: "pk_test_standin", WS_STRIPE_OPEN: open });
+  const all = open === "1";
+  await new Promise((done) => api.finish(async () => {
+    const tag = `live${open || "closed"}`;
+    const [admin, player] = [await api.signup(`admin-${tag}@example.com`), await api.signup(`player-${tag}@example.com`)];
+    api.makeAdmin(admin.id);
+    const shop = async (c) => { const { status, data } = await c.req("GET", "/purchases"); assert.equal(status, 200); return [data.mode, data.adminsOnly, data.publishableKey]; };
+    const buy = (c) => c.req("POST", "/purchases", { json: { item: "supporter", currency: "cad" } });
+    const [yes, no] = [["live", !all, "pk_live_standin"], [null, false, null]];
+    assert.deepEqual([await shop(admin.client), await shop(player.client), await shop(new api.Client())], [yes, all ? yes : no, all ? yes : no]);
+    const mine = await buy(admin.client);
+    assert.deepEqual([mine.status, mine.data.purchase?.test, calls.at(-1).headers.authorization], [201, false, "Bearer sk_live_standin"]);
+    const before = calls.length;
+    const theirs = await buy(player.client);
+    assert.deepEqual([theirs.status, theirs.data.error ?? null, calls.length - before], all ? [201, null, 1] : [403, "payments_closed", 0]);
+    done();
+  }, `[purchases] live, ${all ? "open to everyone" : `admins only (WS_STRIPE_OPEN="${open}")`}: ok`));
+}
+
+finish(async () => {
+  await run();
+  for (const open of ["", "0", "1"]) await runLive(open);
+}, "[purchases] ok");
