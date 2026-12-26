@@ -262,7 +262,7 @@ async function run() {
   ok(await product({ price: null }));
   refused(await buy(B), 409, "not_for_sale");
 
-  // ---- the buyer's own refund: all of it, for 14 days, once for each thing ----
+  // ---- the buyer's own refund: all of it, for 14 days, each purchase on its own ----
   resetRateLimits();
   sql("DELETE FROM entitlements");
   sql("DELETE FROM purchases");
@@ -302,14 +302,16 @@ async function run() {
   const asked2 = refundsAsked();
   assert.equal(ok(await refund(B, r1)).purchase.status, "refunded");
   assert.equal(refundsAsked(), asked2);
-  // Bought again: theirs, but the next refund is for a person.
+  // Bought again: a new purchase with its own 14 days. The old one, refunded, does nothing to it.
+  const again1 = await paidFor(B);
+  assert.equal(await until(B, again1), again1.refundUntil);
+  assert.equal(await until(B, r1), null);
+  const asked3 = refundsAsked();
+  assert.equal(ok(await refund(B, r1)).purchase.status, "refunded");
+  assert.deepEqual([refundsAsked(), has(people.Bodie.id)?.via, await look(B, again1)], [asked3, again1.id, "paid"], "the old one can't be refunded twice, nor touch the new one");
+  assert.equal(ok(await refund(B, again1)).purchase.status, "refunded");
+  assert.equal(has(people.Bodie.id), null);
   const r2 = await paidFor(B);
-  assert.deepEqual([r2.status, r2.refundUntil, await until(B, r2)], ["paid", null, null]);
-  refused(await refund(B, r2), 409, "refund_by_email");
-  assert.ok(has(people.Bodie.id));
-  // A test-mode refund doesn't use up the real one.
-  sql("UPDATE purchases SET mode = 'live' WHERE id = ?", r1.id);
-  assert.ok(await until(B, r2));
   // Something else has its own; the answer lost on the way, it's still refunded, with no note and no email.
   const up2 = ok(await B.req("POST", "/purchases", { json: { item: "supporter", currency: "cad" } }), 201).purchase;
   pay(session(up2));
@@ -328,7 +330,6 @@ async function run() {
   refused(await refund(B, r2), 409, "refund_by_email");
   // The bank turns a refund down days later: we hear of it.
   const s1 = session(r1);
-  sql("UPDATE purchases SET mode = 'test' WHERE id = ?", r1.id);
   ok(await tell({ object: "refund", status: "succeeded", payment_intent: s1.intent }));
   assert.equal(sentMail().length, mails + 1);
   ok(await tell({ object: "refund", status: "failed", payment_intent: s1.intent }));
