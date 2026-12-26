@@ -7,8 +7,8 @@ declare(strict_types=1);
 
 const USER_SUPPORTERS_TABLE = "user_supporters";
 /** Characters saved to an account. Someone over it (a refund, say) keeps what they have, and can add none until there's room. */
-const CHARACTERS_FREE = 20;
-const CHARACTERS_SUPPORTER = 50;
+const CHARACTERS_FREE = 10;
+const CHARACTERS_SUPPORTER = 30;
 
 function character_limit(PDO $pdo, string $userId): int {
   return user_has_paid($pdo, $userId) ? CHARACTERS_SUPPORTER : CHARACTERS_FREE;
