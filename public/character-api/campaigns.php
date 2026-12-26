@@ -700,7 +700,7 @@ function campaign_copy_character(PDO $pdo, string $characterId, array $gmIds, st
   $stmt->execute([":id" => $characterId]);
   $src = $stmt->fetch(PDO::FETCH_ASSOC);
   if (!$src || !in_array((string)$src["owner_user_id"], $gmIds, true)) respond_error(404, "character_not_found", ["message" => "That character isn't there any more."]);
-  require_owner_room($pdo, "characters", ["id" => $toUserId], CHARACTERS_MAX_PER_USER, "character_limit", "characters");
+  character_require_room($pdo, ["id" => $toUserId]);
   $record = json_decode((string)$src["data"], true) ?: [];
   $id = uuid4();
   $now = gmdate("c");

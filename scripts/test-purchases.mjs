@@ -204,15 +204,26 @@ async function run() {
 
   // ---- the supporter unlock ----
   const supporter = async (who) => ok(await who.req("GET", "/purchases")).supporter.have;
+  // Characters: 10 on a free account, 30 for a supporter; over the limit after a refund, they keep what they have.
+  const slots = async (who) => ok(await who.req("GET", "/auth/session")).user.characterLimit;
+  const add = (who) => who.req("POST", "/characters", { json: { id: crypto.randomUUID(), name: "Vey", attributes: { phys: 1, ref: 1, soc: 1, ment: 1 }, skills: {}, createdAt: "2026-12-25T00:00:00Z", updatedAt: "2026-12-25T00:00:00Z", version: 1 } });
+  assert.equal(await slots(D), 10);
+  for (let i = 0; i < 10; i++) ok(await add(D), 201);
+  const full = await add(D);
+  refused(full, 409, "character_limit");
+  assert.match(full.data.details.message, /holds 10: .*Supporters can have 30/);
   const up = ok(await D.req("POST", "/purchases", { json: { item: "supporter", currency: "cad" } }), 201).purchase;
   assert.deepEqual([up.amount, up.title, await supporter(D)], [2000, "Whisperspace supporter", false]);
   pay(session(up));
   assert.equal(await look(D, up), "paid");
-  assert.equal(await supporter(D), true);
+  assert.deepEqual([await supporter(D), await slots(D)], [true, 30]);
+  ok(await add(D), 201);
   refused(await D.req("POST", "/purchases", { json: { item: "supporter", currency: "cad" } }), 409, "already_have");
   session(up).charge.refunded = true;
   ok(await tell({ object: "charge", payment_intent: session(up).intent }));
-  assert.equal(await supporter(D), false);
+  assert.deepEqual([await supporter(D), await slots(D), ok(await D.req("GET", "/characters")).length], [false, 10, 11]);
+  refused(await add(D), 409, "character_limit");
+  resetRateLimits();
   const again = ok(await D.req("POST", "/purchases", { json: { item: "supporter", currency: "usd" } }), 201).purchase;
   sql("INSERT INTO user_supporters (user_id, since, source) VALUES (?, ?, ?)", people.Dee.id, "2026-12-01T00:00:00+00:00", "backer");
   pay(session(again));
