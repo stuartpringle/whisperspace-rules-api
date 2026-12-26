@@ -11,12 +11,13 @@ declare(strict_types=1);
 // something happened: its messages arrive late, twice and out of order, so none is believed for more than "look again".
 // Paid opens the thing; refunded in full, or a dispute lost, takes back what that purchase gave and nothing else.
 //
-//   GET  /purchases           { mode, publishableKey, currency, supporter: { price, have }, items }  (mode null: nothing to buy)
+//   GET  /purchases           { mode, adminsOnly, publishableKey, currency, supporter: { price, have }, items }  (mode null: nothing to buy)
 //   POST /purchases           { item: "module", listId, currency } | { item: "supporter", currency }  -> { purchase, clientSecret }
 //   GET  /purchases/:id       your own, asked again of Stripe while it's open
 //   POST /stripe/webhook      Stripe only (signed)
 //
 // With only a test key set, no money moves and test cards are public knowledge, so only admins can buy (their own modules too).
+// With live keys, still only admins until WS_STRIPE_OPEN=1.
 
 const PURCHASES_TABLE = "purchases";
 const PURCHASE_CURRENCIES = ["usd", "cad"];
@@ -55,10 +56,14 @@ function payments_env(string $mode, string $name): string {
   return (string)getenv("WS_STRIPE_" . ($mode === "test" ? "TEST_" : "") . $name);
 }
 
-/** May this person buy things now? A guest may once it's live (they're asked to log in). */
+/** Real payments, and opened to everyone (WS_STRIPE_OPEN=1). Until then only admins can buy, so live keys can be tried first. */
+function payments_open_to_all(): bool {
+  return payments_mode() === "live" && getenv("WS_STRIPE_OPEN") === "1";
+}
+
+/** May this person buy things now? A guest may once it's open to everyone (they're asked to log in). */
 function payments_open_to(?array $user): bool {
-  $mode = payments_mode();
-  return $mode === "live" || ($mode === "test" && !empty($user["is_admin"]));
+  return payments_open_to_all() || (payments_mode() !== null && !empty($user["is_admin"]));
 }
 
 /** [HTTP status, decoded answer]; status 0 when Stripe couldn't be reached. */
@@ -262,6 +267,7 @@ function handle_purchases(PDO $pdo, array $tail): void {
     }
     respond(200, [
       "mode" => $mode,
+      "adminsOnly" => $mode !== null && !payments_open_to_all(),
       "publishableKey" => $mode === null ? null : payments_env($mode, "PUBLISHABLE_KEY"),
       // A guess (Cloudflare says which country); the page lets them switch.
       "currency" => ($_SERVER["HTTP_CF_IPCOUNTRY"] ?? "") === "CA" ? "cad" : "usd",
