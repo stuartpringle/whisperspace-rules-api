@@ -14,7 +14,7 @@ declare(strict_types=1);
 //   GET  /purchases           { mode, adminsOnly, publishableKey, currency, supporter: { price, have }, items }  (mode null: nothing to buy)
 //   POST /purchases           { item: "module", listId, currency } | { item: "supporter", currency }  -> { purchase, clientSecret }
 //   GET  /purchases/:id       your own, asked again of Stripe while it's open
-//   POST /purchases/:id/refund { note? }   all of it back, from the buyer's own Settings: within REFUND_DAYS, once per thing
+//   POST /purchases/:id/refund { note? }   all of it back, from the buyer's own Settings: within REFUND_DAYS
 //   POST /stripe/webhook      Stripe only (signed)
 //
 // With only a test key set, no money moves and test cards are public knowledge, so only admins can buy (their own modules too).
@@ -30,7 +30,7 @@ const STRIPE_VERSION = "2026-12-16.endive";
 /** "General: electronically supplied services": PDF, maps and what's in the builder and the tabletops are sold as one. */
 const STRIPE_TAX_CODE = "txcd_10000000";
 const STRIPE_SIGNATURE_SECONDS = 300;
-/** Refunds without asking us (whisperspace.com/refunds). After that, or a second time for the same thing: SUPPORT_ADDRESS. */
+/** Refunds without asking us (whisperspace.com/refunds). After that: SUPPORT_ADDRESS. */
 const REFUND_DAYS = 14;
 const SUPPORT_ADDRESS = "support@whisperspace.com";
 
@@ -186,18 +186,11 @@ function purchase_sync(PDO $pdo, array $p): ?array {
   return purchase_fetch($pdo, "id", (string)$p["id"]);
 }
 
-/**
- * When the buyer can no longer have their money back by pressing a button, or null when they can't now. Once for each thing: bought
- * again after a refund (or a dispute lost), it's for a person to look at, or someone could buy, download and refund it for ever.
- */
-function purchase_refund_until(PDO $pdo, array $p): ?string {
+/** When the buyer can no longer have this purchase's money back by pressing a button, or null when they can't now. Each purchase has its own: bought again after a refund, it can be refunded again (Stuart, 2026-12-26). */
+function purchase_refund_until(array $p): ?string {
   $paid = $p["status"] === "paid" && $p["payment_intent"] !== null ? strtotime((string)$p["paid_at"]) : false;
-  if ($paid === false || $p["user_id"] === null) return null;
   // The page says the day; the whole of that day counts, wherever they are.
-  if (time() > $paid + (REFUND_DAYS + 1) * 86400) return null;
-  $before = $pdo->prepare("SELECT 1 FROM " . PURCHASES_TABLE . " WHERE user_id = :u AND item = :i AND COALESCE(list_id, '') = :l AND mode = :m AND status = 'refunded'");
-  $before->execute([":u" => $p["user_id"], ":i" => $p["item"], ":l" => $p["list_id"] ?? "", ":m" => $p["mode"]]);
-  return $before->fetchColumn() === false ? gmdate("c", $paid + REFUND_DAYS * 86400) : null;
+  return $paid !== false && time() <= $paid + (REFUND_DAYS + 1) * 86400 ? gmdate("c", $paid + REFUND_DAYS * 86400) : null;
 }
 
 /** The buyer wants their money back: all of it, through Stripe, and what the purchase gave is taken back. */
@@ -213,7 +206,7 @@ function purchase_refund(PDO $pdo, array $user, string $id): void {
   $unsure = ["message" => "The payment service isn't answering. Look here again in a few minutes: if it doesn't say refunded, try again or write to " . SUPPORT_ADDRESS . "."];
   if ($p === null) respond_error(502, "payments_unavailable", $unsure);
   if ($p["status"] === "refunded") respond(200, ["purchase" => purchase_public($p)]);
-  if (purchase_refund_until($pdo, $p) === null) respond_error(409, "refund_by_email", ["message" => "This one can't be refunded from here: write to " . SUPPORT_ADDRESS . "."]);
+  if (purchase_refund_until($p) === null) respond_error(409, "refund_by_email", ["message" => "This one can't be refunded from here: write to " . SUPPORT_ADDRESS . "."]);
 
   [$status] = stripe_request($p["mode"], "POST", "refunds", ["payment_intent" => $p["payment_intent"], "reason" => "requested_by_customer", "metadata" => ["purchase" => $p["id"]]]);
   // Whatever it answered (or didn't), what counts is how the payment stands now.
@@ -317,7 +310,7 @@ function handle_purchases(PDO $pdo, array $tail): void {
     if ($user !== null) {
       $stmt = $pdo->prepare("SELECT * FROM " . PURCHASES_TABLE . " WHERE user_id = :u AND status IN ('paid', 'refunded') ORDER BY created_at DESC");
       $stmt->execute([":u" => $user["id"]]);
-      $items = array_map(fn($p) => purchase_public($p, purchase_refund_until($pdo, $p)), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
+      $items = array_map(fn($p) => purchase_public($p, purchase_refund_until($p)), $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     }
     respond(200, [
       "mode" => $mode,
@@ -335,7 +328,7 @@ function handle_purchases(PDO $pdo, array $tail): void {
     $p = purchase_fetch($pdo, "id", (string)$tail[1]);
     if ($p === null || $p["user_id"] !== $uid) respond_error(404, "not_found");
     if ($p["status"] === "open") $p = purchase_sync($pdo, $p) ?? $p;
-    respond(200, ["purchase" => purchase_public($p, purchase_refund_until($pdo, $p))]);
+    respond(200, ["purchase" => purchase_public($p, purchase_refund_until($p))]);
   }
   if ($method === "POST" && count($tail) === 3 && $tail[2] === "refund") {
     require_csrf();
