@@ -2685,7 +2685,7 @@ if (count($tail) === 0) {
       "PUT|DELETE /character-api/integrations/transcribinator (integration token: the Transcribinator's read key for the account)",
       "GET|PUT /character-api/campaigns/:id/transcribinator (GM), GET /character-api/campaigns/:id/recaps (members)",
       "POST /character-api/codes/check|redeem",
-      "GET|POST /character-api/purchases, GET /character-api/purchases/:id, POST /character-api/stripe/webhook (Stripe, signed)",
+      "GET|POST /character-api/purchases, GET /character-api/purchases/:id, POST /character-api/purchases/:id/refund, POST /character-api/stripe/webhook (Stripe, signed)",
       "GET /character-api/integrations/modules, GET|POST|DELETE /character-api/integrations/modules/:id/codes (integration token made for codes)",
       "POST /character-api/integrations/npcs/drafts|generate, GET /character-api/integrations/npcs/generate/:id (integration token)",
     ],
