@@ -70,11 +70,9 @@ async function run() {
   // The retired per-room sheet store: not with a capability.
   assert.equal((await b.client.req("PUT", `/obr-instance/i1?roomId=${room}`, { json: { sheet: character() }, headers: { "X-WS-OBR-Room-Capability": capB } })).status, 403);
 
-  // Admin delete-all needs the CSRF token.
+  // There is no deleting everyone's characters at once, for an admin or the API key (removed 2026-12-27).
   makeAdmin(a.id);
-  const cookieOnly = new Client();
-  cookieOnly.cookies = new Map([...a.client.cookies].filter(([k]) => k !== "ws_csrf"));
-  assert.equal((await cookieOnly.req("DELETE", "/admin/characters?confirm=1")).status, 403, "no CSRF token");
+  assert.equal((await a.client.req("DELETE", "/admin/characters?confirm=1")).status, 405);
   assert.equal((await a.client.req("GET", "/admin/characters")).data.count > 0, true, "nothing deleted");
 
   // owlbear.rodeo is not a trusted origin: like any unlisted origin it gets no credentials (the
