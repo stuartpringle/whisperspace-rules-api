@@ -872,13 +872,13 @@ function handle_campaigns(PDO $pdo, array $tail): void {
         $fields["name"] = $name;
       }
       if (array_key_exists("description", $body)) $fields["description"] = campaign_str($body["description"], CAMPAIGN_LIMITS["text"]);
-      $current = campaign_state($row);
+      $current = campaign_without_lost_places($pdo, campaign_state($row), $gmIds);
       $state = array_key_exists("state", $body) ? campaign_clean_state($body["state"]) : $current;
       // Seats, what was shown, the party and downtime have their own routes (players and the VTT change them too).
       foreach (["seats", "shown", "party", "downtime"] as $own) $state[$own] = $current[$own];
       if (isset($current["transcribinator"])) $state["transcribinator"] = $current["transcribinator"];
       else unset($state["transcribinator"]);
-      $state = campaign_note_who($state, campaign_without_lost_places($pdo, $current, $gmIds), $uid);
+      $state = campaign_note_who($state, $current, $uid);
       // Pregens: the GMs' own characters, each added by the GM whose it is.
       $state["pregens"] = array_values(array_filter($state["pregens"], fn($id) => campaign_gm_owns_character($pdo, $id, in_array($id, $current["pregens"], true) ? $gmIds : [$uid])));
       if (!campaign_save_state($pdo, $row, $state, $fields)) respond(409, ["error" => "campaign_changed", "campaign" => campaign_public($pdo, campaign_row($pdo, $row["id"]), $role, $user)]);

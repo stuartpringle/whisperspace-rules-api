@@ -2054,7 +2054,15 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
         close_every_way_in($pdo, (string)$reset["user_id"]);
         // The link reached the inbox, so the address is proven.
         mark_email_verified($pdo, (string)$reset["user_id"]);
-        respond(200, ["ok" => true]);
+        $app = mail_app_name();
+        $email = $pdo->prepare("SELECT email FROM users WHERE id = :id");
+        $email->execute([":id" => $reset["user_id"]]);
+        $to = (string)$email->fetchColumn();
+        respond_then(200, ["ok" => true], fn() => account_notice(
+          $to,
+          "Your $app password was reset",
+          "Your $app password was just reset. Every device was signed out, and apps connected to your account were disconnected: sign in again where you play, and connect the apps you use again in Settings → Connections."
+        ));
       }
       respond_error(404, "not_found");
       break;

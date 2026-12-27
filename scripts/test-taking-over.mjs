@@ -66,6 +66,7 @@ async function accounts() {
   assert.equal((await new Client().req("POST", "/auth/password/reset", { json: { token: linkIn("kai@example.com", "token"), newPassword: "BrandNew!234" } })).status, 200);
   assert.equal(await who(thief), null);
   assert.equal((await usesToken(planted)).status, 401, "nor does an app's token they made");
+  assert.match(sentMail().filter((m) => m.To === "kai@example.com").at(-1).TextBody, /password was just reset.*connect the apps/);
   assert.equal((await backups()).status, 401, "nor a pass to a room's backups");
   assert.equal((await waiting()).status, 404, "nor does one approved before the reset work");
   assert.equal((await new Client().req("POST", "/auth/email/verify", { json: { token: linkIn("thief2@example.com", "verify") } })).status, 400, "nor the change of address");
@@ -196,6 +197,8 @@ async function campaigns() {
     // A place nobody here can open isn't listed as added (there'd be nothing to remove). The holder adding it is another matter.
     assert.deepEqual(now.state.places, [], how);
     const theirs = (await holder.req("GET", path)).data.campaign;
+    await holder.req("PUT", path, { json: { name: "Renamed" } });
+    assert.doesNotMatch(JSON.stringify((await mallory.req("GET", path)).data.campaign), /SECRET LORE/, `${how}: nor does renaming it`);
     await holder.req("PUT", path, { json: { state: { ...theirs.state, quests: [{ title: "Something else" }] } } });
     assert.doesNotMatch(JSON.stringify((await mallory.req("GET", path)).data.campaign), /SECRET LORE/, `${how}: saving something else opens nothing`);
     await holder.req("PUT", path, { json: { state: { ...theirs.state, places: both.places } } });
