@@ -2,125 +2,19 @@
 
 This repo hosts the shared rules API, calc endpoints, and core module used by Whisperspace clients.
 
-Quick publish:
-```bash
-npm run rules:publish
-```
-`rules:publish` now resolves through the root workspace publish flow when run inside the workspace, while `rules-api` keeps explicit repo-local internals such as `core:build`, `rules:sync`, and `publish:runtime`.
-It also publishes Character API runtime files (`public/character-api/index.php`, `.htaccess`, `.env.example`) into `dist/character-api`, so new Character API routes are deployed alongside rules/calc updates.
-It now also runs a compatibility gate (`npm run compat:check`) using `compatibility/matrix.json` + `compatibility/manifests/*.json` before publish continues.
-After publish, it runs contract smoke verification (`npm run contract:smoke`) against critical rules/calc/character-api endpoints.
-If needed for constrained environments where local port binding is unavailable, you can bypass this gate explicitly:
-```bash
-WS_SKIP_CHARACTER_AUTH_TEST=1 npm run rules:publish
-```
-To skip post-publish contract smoke checks explicitly:
-```bash
-WS_SKIP_CONTRACT_SMOKE=1 npm run rules:publish
-```
+## Publishing
 
-Character API ownership regression:
-```bash
-npm run test:character-auth
-npm run publish:runtime
-```
+**What's on `main` is live within the hour:** a cron publishes it from this working tree (`rules:publish` in the workspace root). To publish now, `npm run rules-api:deploy` from `/hdd/sites/whisperspace`, after Stuart says go. Unreleased work stays on a branch, in a worktree of its own. `npm run rules:publish` publishes too, so don't run it as a check.
 
-Compatibility gate:
-```bash
-npm run compat:check
-```
-ECO readiness inventory scan:
-```bash
-npm run eco:readiness:scan
-```
-
-Contract smoke checks:
-```bash
-npm run contract:smoke
-```
-
-Ecosystem smoke checks:
-```bash
-npm run ecosystem:smoke
-```
-
-Single release orchestrator:
-```bash
-npm run ecosystem:release
-```
-On success this writes `dist/ecosystem-release-summary.json` with publish metadata and gate status.
-It runs these gates in-order: `rules:publish`, `ecosystem:smoke`, `compat:check`, `sdk:readiness`, `platform:readiness`.
-It also writes structured observability artifacts:
-- `dist/ecosystem-observability.json` (step durations/status + failure signal)
-- `dist/telemetry/ecosystem-release.ndjson` (run/step events for ingestion)
-
-Batch guardrail audit (Codex CLI subprocess):
-```bash
-npm run codex:audit:batch
-```
-Manual post-commit audit for a specific commit:
-```bash
-npm run codex:audit:post-commit -- HEAD
-```
-CI merge gate (strict unresolved high/critical check on post-commit reports):
-```bash
-npm run codex:audit:ci:post-commit-gate
-```
-Codex multi-agent orchestrator (fan-out task list, default max 4):
-```bash
-npm run codex:orchestrate -- --tasks .codex/tasks.txt --max-agents 4
-```
-Repository-level scheduled audit:
-```bash
-npm run codex:audit:repo -- 7
-```
-Claude scheduled ecosystem audit (path-based context):
-```bash
-npm run claude:audit:repo -- 7
-```
-Install/update daily Claude scheduled audit via user crontab (setup or drift repair):
-```bash
-npm run claude:audit:cron:install -- 7
-```
-Verify scheduled Claude cron wiring:
-```bash
-npm run claude:audit:cron:check
-```
-Runtime controls:
-- `WS_CLAUDE_AUDIT_TIMEOUT_SEC` (optional; unset means no timeout)
-- `WS_CLAUDE_AUDIT_REPOS` (optional comma-separated override for targeted runs)
-- `WS_CLAUDE_AUDIT_CRON_SCHEDULE` (optional cron expression override for installer; default `17 3 * * *`)
-- `WS_CLAUDE_AUDIT_DAYS` (optional default day window for cron installer when CLI arg is omitted)
-- `WS_POST_COMMIT_AUDIT_TIMEOUT_SEC` (optional; timeout for async Codex post-commit review, default `900`)
-Documentation drift audit:
-```bash
-npm run codex:audit:docs
-```
-Install/update pre-commit audit hooks across Whisperspace repos:
-```bash
-npm run codex:hooks:install
-```
-Shared helper root (canonical target):
-- `/hdd/sites/whisperspace/codex-shared/`
-Migration note:
-- While the ecosystem-root move is in progress, scripts should resolve shared helpers through `WS_SHARED_ROOT` / `WS_ECOSYSTEM_ROOT` and fall back to the current repo-local `codex-shared/`.
-
-Observability baseline config:
-- `/hdd/sites/whisperspace/observability/baseline.json` defines ecosystem-level SLO targets, alert thresholds, and standard log fields consumed by the root release observability flow.
-
-Primary workspace:
-- Prefer opening Codex from `/hdd/sites/whisperspace` once the move is complete; that root will be the ecosystem control plane.
-
-Related repos:
-- `whisperspace-obr-extension`
-- `whisperspace-obr-rules-extension`
-- `whisperspace-sdk`
-- `whisperspace-character-builder`
+- What a publish does: runs the rules parser, checks compatibility (`compatibility/`), runs every `scripts/test-*.mjs` on throwaway databases, builds `dist/`, builds the docs, then checks the live endpoints. If any step fails, nothing after it happens and `.codex/PUBLISH-FAILED` stays in the workspace root until a publish succeeds.
+- To check a change without publishing: `npm run rules-api:deploy -- --dry-run` from the root, or one test: `WS_IGNORE_ENV_FILES=1 node scripts/test-<name>.mjs` (on MySQL: `scripts/test-on-mysql.sh <name>`).
+- Code review, audits and git hooks are the workspace's: `/hdd/sites/whisperspace/AGENTS.md` and `codex-shared/README.md`.
+- Readiness and smoke checks, run from the root: `npm run compat:check`, `contract:smoke`, `ecosystem:smoke`, `sdk:readiness`, `platform:readiness`, `observability:check`.
 
 ## Rules Data Workflow
 
 Rules data comes from the **Whisperspace Rules Parser**.
-Parser README: `/hdd/sites/stuartpringle/whisperspace-rules-parser/README.md`
+Parser README: `/hdd/sites/whisperspace/rules-parser/README.md`
 
 ### Update Rules
 
@@ -132,10 +26,7 @@ Parser README: `/hdd/sites/stuartpringle/whisperspace-rules-parser/README.md`
    ```bash
    npm run rules:sync
    ```
-3. Publish:
-   ```bash
-   npm run rules:publish
-   ```
+3. Publish: see Publishing, above. (The hourly run does all three by itself.)
 
 ## HTTP Rules API
 
@@ -300,23 +191,19 @@ Example feat text inference:
 Base URL:
 - `https://rules-api.whisperspace.com/character-api`
 
-Environment:
-- The character API loads env files in this order (later files can override earlier values):
-  - `/hdd/sites/stuartpringle/whisperspace-rules-api/.env`
-  - `/hdd/sites/stuartpringle/whisperspace-rules-api/public/character-api/.env`
-  - `/hdd/sites/stuartpringle/whisperspace-rules-api/dist/character-api/.env`
-- Keep one authoritative env file updated (prefer `/hdd/sites/stuartpringle/whisperspace-rules-api/.env`) with:
-  - `WS_CHARACTER_API_KEY` and optional overrides for `WS_CHARACTER_DB_PATH`/`WS_CHARACTER_SCHEMA_PATH`.
-  - MySQL settings: `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_SOCKET` (if using UNIX socket), `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`.
-  - `WS_COOKIE_DOMAIN` (e.g. `.whisperspace.com`) and `WS_BUILDER_URL` used in password-reset emails.
-  - Mail/Postmark secrets: `POSTMARK_SERVER_TOKEN`, `MAIL_FROM`, `MAIL_REPLY_TO`, `MAIL_APP_NAME`.
-  - Google OAuth hooks when enabled: `WS_OAUTH_GOOGLE_CLIENT_ID`, `WS_OAUTH_GOOGLE_CLIENT_SECRET`, `WS_OAUTH_GOOGLE_REDIRECT_URI`.
-  - Keep Postmark/mail values in this file rather than exposing a public `.env`.
-- Database boundary rule: character-api must use `DB_DATABASE=stuartpringle_whisperspace_character_builder`; do not point character-api to `stuartpringle_whisperspace` (Statamic website DB).
+Environment (`rules-api/.env`, read on every request, so a change works at once; never in git):
+- `public/character-api/.env` and `dist/character-api/.env` are read after it when they exist, and win. Don't make them. Tests set `WS_IGNORE_ENV_FILES=1`, so they never reach the live database.
+- Database: `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_SOCKET`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`. `DB_DATABASE` must be `stuartpringle_whisperspace_character_builder`, never `stuartpringle_whisperspace` (the website's).
+- Addresses: `WS_COOKIE_DOMAIN` (`.whisperspace.com`), `WS_BUILDER_URL`, `WS_CHARACTER_API_PUBLIC_URL`.
+- Mail: `POSTMARK_SERVER_TOKEN`, `MAIL_FROM`, `MAIL_REPLY_TO`, `MAIL_APP_NAME`; `MODERATION_ALERT_EMAIL` (moderation and refund notices).
+- Google sign-in: `WS_OAUTH_GOOGLE_CLIENT_ID`, `WS_OAUTH_GOOGLE_CLIENT_SECRET`, `WS_OAUTH_GOOGLE_REDIRECT_URI`.
+- Keys: `WS_CHARACTER_API_KEY`, `WS_SECRETS_KEY` (Session recaps, Codes), `WS_NPC_IMAGE_WORKER_KEY`, `WS_REPORT_EMAIL_KEY`, `ANTHROPIC_API_KEY` (moderation), `WS_STRIPE_…` and `WS_STRIPE_OPEN` (Buying).
+- Optional: `WS_NPC_MEDIA_DIR`, `WS_MODULE_FILES_DIR`, `WS_MODULE_FILES_SECRET` (Module files), `WS_CHARACTER_ALLOWED_ORIGINS`, `WS_CHARACTER_DB_PATH` (SQLite), `WS_CHARACTER_SCHEMA_PATH`.
+
+Database setup: the first request after a publish creates missing tables and columns, once per published version (table `schema_state`; other requests wait for it). Changes only add or widen, so the version before still works. Test: `scripts/test-schema-once.mjs`.
 
 Auth (shared key):
-- Set `WS_CHARACTER_API_KEY` inside `/hdd/sites/stuartpringle/whisperspace-rules-api/.env`.
-- Clients authenticate with `Authorization: Bearer <key>` (not `?api_key=`: a key in the address ends up in logs).
+- `Authorization: Bearer <WS_CHARACTER_API_KEY>` (not `?api_key=`: a key in the address ends up in logs). It can do most of what an admin can: for our own scripts only.
 
 Auth endpoints:
 - `POST /character-api/auth/signup`
@@ -350,13 +237,12 @@ Auth contract:
   - Session link (`session-link.php`, test `npm run test:session-link`): signing in where the cookie can't reach (Owlbear's third-party iframe, a Foundry server's own address). `POST /auth/link/start` → `201 { code, pollToken, expiresAt }` (code `ABCD-EFGH`, 10 minutes, rate-limited); `POST /auth/link/check { code }` (cookie session + CSRF) → `{ origin, app }`: where the link was started (its `Origin`; `app` is `owlbear` for our extension's origins, `foundry` when an unlisted origin's start said `{ app: "foundry" }`, else `other`), for the builder to show before confirming; `POST /auth/link/approve { code }` (cookie session + CSRF; `404 link_not_found` when expired or used); `POST /auth/link/poll { pollToken }` → `{ status: "pending" }`, `410 link_expired`, or once `{ status: "approved", token, user }` (a new `user_sessions` row, claimed once). Clients send the token as `X-WS-Session`: when present it is the only credential read (a bad one never falls back to the cookie) and CSRF is skipped for a valid one; `POST /auth/logout` with it revokes that session only.
   - `GET /character-api/auth/oauth/google`: without query params, redirects to Google OAuth when configured; if OAuth env keys are missing it returns `500` with `{ "error": "oauth_unconfigured" }`. With `?code=...` (callback) it exchanges tokens, finds/creates the linked user, issues a session (sets cookies), and then redirects back to the `state` URL if it matches `WS_BUILDER_URL`, otherwise falls back to `WS_BUILDER_URL`.
   - Legacy DB compatibility: if `users` is still a Laravel-style table (`id` bigint auto-increment, `password` column), signup/login/OAuth fallback paths now use that schema instead of requiring `password_hash` + UUID `id`.
-- **Cookies / CSRF:** the API sets two cookies when a session exists: a **`ws_session`** http-only cookie containing a random 32-byte session token, and a non-HttpOnly **`ws_csrf`** cookie that mirrors the CSRF token. State-changing requests (`POST /auth/logout`, character `POST/PUT/DELETE`, etc.) require the `X-CSRF-Token` header to match the `ws_csrf` cookie. Cookies use `SameSite=Lax` and `Secure` when the request is over HTTPS, and `WS_COOKIE_DOMAIN` controls the domain scope.
 - **Cookies / CSRF:** the API sets two cookies when a session exists: a **`ws_session`** http-only cookie containing a random 32-byte session token, and a non-HttpOnly **`ws_csrf`** cookie that mirrors the CSRF token. State-changing requests (`POST /auth/logout`, character `POST/PUT/DELETE`, etc.) require the `X-CSRF-Token` header to match the `ws_csrf` cookie. Cookies use `SameSite=None` with `Secure` on HTTPS so OBR embedded flows can include auth/CSRF cookies cross-site; on non-HTTPS local/test hosts they fall back to `SameSite=Lax` and omit forced cross-domain cookie scope so local auth regression tests remain valid.
 - **Error responses:** all failures use `respond_error(...)` so the body is `{ "error": "<code>" }` with an optional `"details": [ ... ]` array for validation or conflict explanations; HTTP status codes reflect the failure (`400` for invalid inputs, `401`/`403` for auth issues, `409` for conflicts, `500` for server-side errors).
 
 Canonical schema:
 - `CharacterRecordV1` / `CharacterRecordV1Schema` in `@whisperspace/sdk` (source of truth).
-- JSON schema file: `/hdd/sites/stuartpringle/whisperspace-sdk/schema/character-record.v1.json`
+- JSON schema file: `sdk/schema/character-record.v1.json`, read by the live API straight from the sdk's checkout (so a change there is live at once; see the sdk README)
 - Schema endpoint: `https://rules-api.whisperspace.com/character-api/schema.json`
 
 Endpoints:
@@ -420,7 +306,6 @@ Admin endpoints:
 Storage:
 - MySQL is the default (via `DB_CONNECTION=mysql`). The API supports a UNIX socket via `DB_SOCKET`.
 - SQLite support still exists for local/dev and always requires a valid `WS_CHARACTER_DB_PATH` that the PHP runtime can read/write.
-- Keep character-API-specific settings in `/hdd/sites/stuartpringle/whisperspace-rules-api/.env` (copy the Postmark/mail fields from `/hdd/sites/stuartpringle/whisperspace/.env` instead of exposing a `/public/.env` file).
 
 Schema override:
 - `WS_CHARACTER_SCHEMA_PATH` (override schema file path).
@@ -473,7 +358,7 @@ Endpoints (writes need a session plus `X-CSRF-Token`, or the API key):
 - `GET|PUT|DELETE /character-api/npcs/:id` (`PUT` honours `If-Unmodified-Since` like characters)
 - `POST /character-api/npcs/:id/copy`: private copy for the caller; `meta.sourceNpcId` points back.
 - `POST|DELETE /character-api/npcs/:id/images/portrait|token`: raw image body (PNG/JPEG/WebP/GIF, 7 MB, 16 MP max; 30 uploads/hour/IP). Portraits fit within 800px. Tokens become round tokens: the centre square, max 512px, masked to a circle with transparent corners and a gunmetal ring (`npc_frame_token`); `?frame=0` instead pads an already-finished token to a square. AI-generated tokens are always framed. Everything is re-encoded to WebP and never upscaled.
-- `GET /character-api/npc-media/:file`: serves stored images (`Cache-Control: immutable`).
+- `GET /character-api/npc-media/:file`: serves stored images to any site (`Access-Control-Allow-Origin: *`, no credentials; `Cache-Control: immutable`).
 
 Responses are `{ "record": NpcRecordV1, "meta": { visibility, owned, editable, sourceNpcId, aiMade? } }`.
 
@@ -550,16 +435,19 @@ Others' private lists answer `404 list_not_found`. Lists also carry `visibility`
 
 Homebrew gear (`homebrew.php`, 2026-12-09; access rules shared with NPCs in `content.php`): templates in the rules data's shape (`weapons.json` etc.), so clients merge them into the official lists.
 - `GET /character-api/homebrew[?scope=default|mine|public|official&kind=&q=&sort=name|new&limit=&offset=]` → `{ items: [{ id, kind, name, entry, description, visibility, author, owned, editable, sourceId, createdAt, updatedAt, publishedAt }] }`. `default` = official + yours (guests: official); `mine` needs a session; `limit` ≤ 1000.
-- `kind`: `weapon` | `armour` | `item` | `cyberware` | `narcotic` | `rig` | `software` | `feat` (feat: name, category, requirement, description, gameplayEffects — the rules' feat table plus effects). `entry` fields per kind are the gear data's (e.g. weapon: name, skillId, useDC, damage, range, ammo, bulk, cost, req, damageType, keywords, gameplayEffects); unknown fields, wrong types, negatives, text > 2000 or names > 80 → `400 validation_failed` with every problem. Blank text is dropped.
+- `kind`: `weapon` | `armour` | `item` | `cyberware` | `narcotic` | `rig` | `software` | `feat` | `nanomancy` | `empathy` | `pregen` | `loottable` | `encounter` | `handout` | `rolltable` (description, rows) (feat: name, category, requirement, description, gameplayEffects — the rules' feat table plus effects). `entry` fields per kind are the gear data's (e.g. weapon: name, skillId, useDC, damage, range, ammo, bulk, cost, req, damageType, keywords, gameplayEffects); unknown fields, wrong types, negatives, text > 2000 or names > 80 → `400 validation_failed` with every problem. Blank text is dropped.
 - `POST /character-api/homebrew[?visibility=]` `{ kind, entry, description? }` (session + CSRF, 120 writes/hour, 500 per user → `409 homebrew_limit`); `GET|PUT|DELETE /character-api/homebrew/:id` (owner, or admin; official only by admins); `POST /character-api/homebrew/:id/copy` → a private copy for the caller with `sourceId`. Public needs a display name (`409 display_name_required`); others' private entries are `404`.
 - `POST /character-api/homebrew/media` (raw PNG/JPEG/WebP/GIF body, session + CSRF, 60/hour) → `201 { url }`: a handout picture (resized to 2048px, WebP, stored with the NPC media) for a `handout` entry's `image` (kind `handout`: `text` up to 8000 and/or `image`, optional `font` from the sdk list; only our media URLs). Deleting or updating an entry removes media no NPC or entry uses any more; the media sweep keeps files homebrew refers to.
 
 Modules (`modules.php`, 2026-12-11): a list with module details and published versions.
-- `PUT /character-api/npc-lists/:id/module` `{ cover?, blurb?, tierMin?, tierMax?, playersMin?, playersMax?, sections: [{ id?, title, notes?, items: [{ type: "npc"|"homebrew", id }] }] }` (owner; items must be members; `{ module: null }` makes it a plain list again). Lists carry `module`, `version` (the one the viewer sees) and `latestVersion`; browsing carries `isModule`.
+- `PUT /character-api/npc-lists/:id/module` `{ cover?, blurb?, tierMin?, tierMax?, playersMin?, playersMax?, length? (oneshot|short|long|campaign), aiUse?, aiNote?, mature?, synopsis?, background?, hooks?, clocks?, lore?, tools?, files?, places?, place?, style?, sections: [{ id, title, blocks, leads? }] }`: a section is blocks in order (`text`, `readAloud`, `clue`, `member`, `file`, `merchant`) and `leads` to other sections. The older section shape (`notes`, `readAloud`, `items`, `clues`) is still taken and turned into blocks; modules are always served with blocks. Up to 1 MB as JSON. Every field and limit is in the header of `modules.php` (owner; items must be members; `{ module: null }` makes it a plain list again). Lists carry `module`, `version` (the one the viewer sees) and `latestVersion`; browsing carries `isModule`.
 - Places (`places.php`, 2026-12-24): a module with `place` `{ kind station|planet|city|town|whisperspace|site, parent?, parentName?, about?, merchants?, listOthers? }` is a place, not a module: lists carry `isPlace` when browsing (`type=place`, `kind=`), and `isModule` is false. `parent` is the id of the place it's inside: the author's own or a public one, up to 6 deep, never a loop (`400 invalid_place`); `parentName` is the server's, for when that one is gone or private. `GET /character-api/community/lists/:id/place` -> `{ path, inside }`: where it is (outermost first) and the places directly inside (`byAuthor` first; others' left out with `listOthers: false`). For anyone but its author, lists carry only what players may read (`gmHidden: true`: the description, shown lore and merchants, players' maps) unless the request has `?gm=1` (also on `GET /npc-lists`, for followed places); the author gets it all unless `?gm=0`. A place can be published with writing alone.
 - Places in modules: `module.places` `[{ id }]` (up to 10; the author's own or public ones, `400 invalid_place`; names are the server's). Blocks with `place: <id>` show something of that place's: `member`, `file`, or `merchant` `{ merchantId }` (a place's own sections can hold its own merchants, without `place`). Nothing is copied: each reader gets them as they have the place, and loses the ones they can't open; the author keeps them. Publishing with a place others can't open is `400 private_places` (`details.names`); a version notes each place's version. `GET /character-api/community/lists/:id/setting[?gm=1]` -> `{ places: [{ kind, used, ...list }] }`: the places it uses, then what those are inside (for a place: what it's inside). `scope=lists` includes the homebrew of the places your modules use. A module can't say "made without AI" while a place it uses has AI content. With more writing around it than one answer should carry (4 MB), the outermost places are left out (`left`: how many). An author's save keeps blocks whose place no longer has the thing (hidden, taken out for a while).
 - Places in campaigns: state `places` `[{ listId, added, shown }]`; a campaign comes with `places` `[{ listId, name, shown, added, from?, place, lore, cover?, blurb?, synopsis? }]`: its modules' places, ones its GMs added, and what those are inside. Players get the shown ones only, with what players may read. They aren't told of others: no `from`, and `place.parent`/`parentName` only when that place is shown too. Up to 30 added (`400`). What a moderator hid is its author's alone, in campaigns too. Test: `scripts/test-places-use.mjs`.
-- `GET|POST /character-api/npc-lists/:id/versions` (owner) `{ label?, changelog }` → `201 { version, skipped }`: a snapshot of the module and the members others can see (private ones are skipped).
+- `GET|POST /character-api/npc-lists/:id/versions` (owner) `{ label?, changelog }` → `201 { version, skipped }`: a snapshot of the module and the members others can see (private ones are skipped). `PATCH …/versions/:vid { label?, changelog? }` rewords one; `DELETE …/versions/:vid` withdraws it (not the only one), and those on it move to the latest. `GET /npc-lists/:id/changes`: what isn't published yet.
+- Files (`module-files.php`; test `scripts/test-module-files.mjs`): PDFs, PNG/JPEG/WebP pictures (50 MB) and WOFF2/TTF/OTF fonts (5 MB). The owner: `GET /npc-lists/:id/files` → `{ items, usedBytes, quotaBytes, pdfMaxBytes }`; `POST …/files { name, mime, bytes }` → `201 { file, chunkSize }`, then `PUT …/files/:fid?offset=N` (raw, 4 MB at most; `409 wrong_offset` says where to go on) and `POST …/files/:fid/complete`. An account holds 200 MB with PDFs up to 100 MB, a supporter's 2 GB and 300 MB (`413 quota_exceeded|file_too_large`); 200 files a module. Files nothing refers to go after a day. Kept in `WS_MODULE_FILES_DIR` (default `storage/module-files`), outside the web root.
+- Reading a file: `GET /community/lists/:id/files/:fid/link` (whoever may read the module has it) → `{ url, expiresAt }`, a signed link that lasts 6 hours; `?lasting=1` (pictures only, for VTT scenes) never expires. `GET /module-files/:fid?exp=&sig=` serves it to anyone with the link, from any site, with Range requests. Links are signed with `WS_MODULE_FILES_SECRET`, or a key made once beside the files.
+- AI maps (`module-map-jobs.php`; owners who are admins): `POST /npc-lists/:id/map-jobs { description, squares?, aspect?, title? }`, `GET …/map-jobs/:jid`; drawn by the NPC picture worker, and the result is one of the module's files.
 - Print style and page art (2026-12-21): `module.style` (sdk `moduleStyle.ts`, checked by `module_clean_style`; full shape in the `modules.php` header) carries, besides fonts and sizes per text role, each box role's `border { style none|line|double|dashed|bar|cut, width, color|null, radius }` and `borderImage { fileId, slice, width } | null`, and on `page`: `color`, `image { fileId, fit cover|contain|tile, strength 0-100 }`, `firstPageImage`, `frame { fileId }`, `coverPage`, `sectionBreak none|page`. Pictures must be the module's image or map files, or `official:<name>` (art the builder ships); others become `null`. File blocks take `display: banner|page` (how a picture prints; in the column when absent).
 - `GET /character-api/community/lists/:id/versions` → `{ items, current }`; `GET .../changes?from=<vid>[&to=<vid>][&gm=1]` → `{ added, removed, changed, sectionsChanged, gmHidden? }` (modules-only entries are counted, not named, without `gm=1`); `PUT .../follow { versionId?, stay? }` follows or switches (default: the latest).
 - Automatic updates (`follows.php`, 2026-12-24): a follower gets the latest version, unless the account preference `autoUpdate` is `false` (then each follow stays where it is until its next `PUT .../follow`; turning it off moves nothing) or they stay on one (`stay`: the default when `versionId` is an older one; `PUT .../follow {}` updates and ends it). A followed module or place carries `stay`, and after an update `updated` (the versions they've been given since they last read about it, newest first, with changelogs) and `updatedFrom` (the one they'd read up to), until `PUT /character-api/community/lists/:id/seen { versionId? }` -> `{ list }`. Places someone has only through a module they're keeping back stay as they were when they stopped (on an older version they went back to: as noted when it was published); a place they follow goes by its own follow. Withdrawing a version moves those on it to the latest. Test: `scripts/test-updates.mjs`.
@@ -568,7 +456,7 @@ Modules (`modules.php`, 2026-12-11): a list with module details and published ve
 Usage counts (2026-12-09): homebrew items and NPC summaries carry `uses`, the number of other people who copied the entry or put it in one of their lists (`content_uses` in `content.php`); `GET /homebrew?sort=popular` orders by it.
 
 Moderation (`moderation.php`, 2026-12-09): sharing is immediate; anyone signed in reports a shared entry, admins act on it.
-- `POST /character-api/reports` `{ type: npc|homebrew|list, id, reason: offensive|spam|broken|stolen|ai|other, note? }` (session + CSRF, 30/day) → `201` (`200` when it updates your open report on that entry). Only public entries (others → `404`), not your own (`400 own_content`).
+- `POST /character-api/reports` `{ type: npc|homebrew|list, id, reason: attack|spam|broken|stolen|ai|other, note? }` (session + CSRF, 30/day) → `201` (`200` when it updates your open report on that entry). Only shared entries (others → `404`), not your own (`400 own_content`). Reasons the builder used to offer are still taken, and filed as `other`.
 - `GET /character-api/admin/reports[?status=open|closed&limit=&offset=]` (admin) → `{ items: [{ type, id, target: { name, visibility, hidden, hiddenAt, author, updatedAt, kind? | tier?, npcType? | description? } | null, reports: [{ id, reason, note, reporter, createdAt, resolvedAt, resolution }] }], openCount }`; one item per entry, newest activity first; reporters by display name only.
 - `POST /character-api/admin/reports/resolve` (admin) `{ type, id, action }`: `hide` (private + `hidden_at`; the owner keeps it but sharing it again → `403 hidden_by_moderator`, see `content_require_shareable`), `restore` (public again), `promote` (official; not lists), `dismiss`. Closes every open report on the entry (`resolution` hidden | restored | promoted | dismissed); works on unreported entries too. NPCs, homebrew and your lists carry `hidden` for their owner.
 
@@ -585,6 +473,13 @@ Thank-you emails (`report_ack_send`): a new Report-button report from a confirme
 Suspended accounts (community guidelines: up to a year, or closed): `users.suspended_at / suspended_until (null = no end date) / suspended_reason`. `GET /admin/users/suspended`, `POST /admin/users/suspend` `{ userId, days: 1-365 | null, reason?, hideShared? }` (`hideShared` hides everything the account shares now; admins can't be suspended), `POST /admin/users/unsuspend` `{ userId }`. While suspended, making anything public (`require_can_share`: NPCs, homebrew, lists) → `403 account_suspended` with `details.message`; private work, play and export go on. `GET /auth/session` returns `user.suspension: { since, until, reason } | null`.
 
 Tests: `npm run test:community`, `npm run test:homebrew`, `npm run test:moderation`, `scripts/test-moderation-review.mjs`, `npm run test:list-homebrew` (all run by the publish checks).
+
+#### Campaigns
+
+`campaigns.php` (its header has every route, field and who may use it; tests `scripts/test-campaigns*.mjs`). A GM's long-running game: seats, the modules it runs and how far they are, quests, log, factions, merchants, lore, places, the party stash, downtime, journals and what players were shown.
+- A seat is a player who joined with the invite code, or one the GM added who never signs in. It has a character, and its player at the table: `obr` or `foundry` `{ id, name }`, one of each. 12 seats a campaign, 48 when its owner is a supporter.
+- The owner and up to 5 co-GMs run it. Only the owner deletes it, hands it on or makes co-GMs. Players see it without the GM's notes, module progress or anything not shown to them.
+- `PUT /campaigns/:id` takes the `revision` it was read at (`409 { campaign }` when it's old). Progress, seats, things shown, the stash, downtime and journals have their own routes, merged on the server, so the builder and a VTT can both write.
 
 #### Integrations (The Transcribinator)
 
@@ -610,142 +505,6 @@ Recaps live on the Transcribinator; a campaign page reads them live (`public/cha
 - Their API: `WS_TRANSCRIBINATOR_API_URL` (default `https://discord-transcribe-bot.stuartpringle.dev`), `GET /api/v1/campaigns` and `GET /api/v1/campaigns/:id/sessions` with `Authorization: Bearer <readKey>`; only `https` links and images from it are passed on.
 - Server setup: `bash scripts/make-secrets-key.sh` adds `WS_SECRETS_KEY` to `rules-api/.env` once (never replaces it: that would make every sealed key unreadable).
 
-## Codex Audit Guardrails
+## Notes
 
-Local operational files:
-- `.codex/PROJECT-HISTORY.md` (gitignored): verbose milestone/task history.
-- `.codex/AUDIT-LOG.md` (gitignored): local audit notes.
-- `.codex/audits/*` (gitignored): raw batch/scheduled audit reports.
-
-Workflow:
-1. Make a change batch.
-2. Review recent audit artifacts in `.codex/audits/` and `.codex/AUDIT-LOG.md`, then run `npm run codex:audit:status` for unresolved high/critical status.
-3. Stage changes.
-4. Commit (managed pre-commit runs fast checks; managed post-commit queues asynchronous Codex review for the new commit).
-5. Run `npm run codex:audit:autoresolve` when explicitly resolving stale findings.
-6. Resolve high/critical findings before merge.
-7. Re-check with `npm run codex:audit:status` and log/report unresolved findings.
-
-Script behavior:
-- `codex-shared/pre-commit-managed.sh` runs fast checks only (`git diff --cached --check` + `audit-status`).
-- `codex-shared/post-commit-managed.sh` queues asynchronous commit-scoped Codex audits after each commit.
-- `codex-shared/post-commit-worker.sh` processes `.codex/audits/post-commit-queue.tsv` with a single lock-protected worker and validates lock ownership via PID plus `/proc` start-time checks before honoring an existing lock.
-- `codex-shared/post-commit-review.sh <commit>` runs security/workflow/docs/contract review against a specific commit diff and writes report artifacts.
-- `codex-shared/ci-post-commit-gate.sh` runs `post-commit-review.sh HEAD` and then enforces strict unresolved high/critical blocking for post-commit reports.
-- `scripts/codex-batch-audit.sh --staged` audits staged diff and fails on high/critical findings.
-- `scripts/codex-docs-audit.sh` audits staged diff specifically for required documentation updates (README/API/schema/auth/build docs).
-- `scripts/codex-audit-status.sh` aggregates `.codex/audits/*` + `.codex/AUDIT-LOG.md` and fails when unresolved high/critical findings are older than one commit.
-  - It also reports recent emergency bypass events from `.codex/BYPASS-LOG.tsv`.
-- `scripts/codex-audit-autoresolve.sh` lists resolution candidates and writes `RESOLVED:` entries only for explicit `--resolve-key` values.
-- `scripts/codex-orchestrate.sh` runs multiple Codex subprocess tasks from a tasks file with bounded concurrency and writes run artifacts to `.codex/orchestrator/run-<timestamp>/`.
-- `scripts/codex-batch-audit.sh --working-tree --soft-fail` audits uncommitted edits without blocking.
-- `scripts/codex-scheduled-audit.sh <days>` runs a periodic drift/security/docs audit over recent history.
-- `scripts/claude-scheduled-audit.sh <days>` runs a scheduled ecosystem audit using Claude CLI and direct file-path context (AGENTS/README/PROJECT-OVERVIEW/PROJECT-SECURITY).
-- `scripts/install-claude-audit-cron.sh <days>` installs/updates an idempotent user crontab entry for daily `claude:audit:repo` runs (logs to `.codex/audits/claude-scheduled-audit-cron.log`).
-- `scripts/check-claude-audit-cron.sh` verifies the managed Claude audit cron block is present and correctly configured.
-- `.github/workflows/codex-audit-status.yml` now runs the strict Codex post-commit gate in CI (required merge-time blocker when marked required).
-- `scripts/install-codex-hooks-ecosystem.sh` installs a managed `.git/hooks/pre-commit` in each Whisperspace repo, preserving/chaining any existing hook as `pre-commit.user`; each managed hook calls the trusted root shared runtime in `/hdd/sites/whisperspace/codex-shared/pre-commit-managed.sh`.
-- `scripts/sync-codex-ecosystem.sh` syncs AGENTS stubs + CI workflow + managed hooks across all Whisperspace repos, then verifies hook wiring.
-- `WS_SKIP_POST_COMMIT_CODEX_AUDIT=1` skips queueing asynchronous Codex commit review (emergency-only).
-
-Audit finding lifecycle note:
-- `npm run codex:audit:autoresolve` lists candidate keys.
-- Resolve explicitly with:
-  - `bash scripts/codex-audit-autoresolve.sh --resolve-key '<severity|scope|issue>'`
-
-## Current Status (2026-03-10)
-
-Roadmap focus:
-- `P0` release hardening complete in this repo: compatibility gate, contract smoke checks, and single-command orchestrator.
-- `P1` shared-client convergence is complete for the primary active consumers; remaining work is normal maintenance to avoid reintroducing local shims.
-- `P2` observability/docs normalization and codex-driven audit automation are in place; ongoing work is operational refinement rather than migration.
-
-Progress on unfinished work:
-- `ECO-004` (SDK-first contracts): complete at the ecosystem level; this repo now mainly needs to avoid reclaiming shared client behavior that belongs in `sdk`.
-- `ECO-005` (platform client rollout): complete at the ecosystem level; readiness trackers remain useful as regression detectors, not migration trackers.
-- `ECO-008` (codex/claude audit automation): complete at the ecosystem level; remaining work is operational polish and keeping ecosystem-wide policy sync current.
-- Security audit coordination is in progress; high/critical findings from `PROJECT-SECURITY.md` should block promotion.
-
-Operational notes:
-- Google OAuth Redirect URI: `https://rules-api.whisperspace.com/character-api/auth/oauth/google`
-- Suggested JS origins (if used): `https://builder.whisperspace.com`, `https://obr.whisperspace.com` (plus any local/dev origins in use).
-- Use `.codex/PROJECT-HISTORY.md` for verbose local milestone history; keep this README integration-focused.
-
-## Integration Checklist
-- Public entrypoints (URLs) and environment variables.
-- API endpoints or interfaces exposed to other repos.
-- Schema/contract references and versions.
-- Auth expectations (keys, cookies, tokens, headers).
-- Build/publish commands and deployment steps.
-- Local dev setup and dependencies.
-- Known integration pitfalls or gotchas.
-
-## Cross-Repo Improvement Backlog (2026-03-06)
-This repo is the orchestration point for ecosystem releases. The following backlog is the active plan for improving whole-system manageability, maintainability, and efficiency.
-
-Priority order:
-1. `P0` enforce compatibility + contract verification + one release workflow.
-2. `P1` move Builder/OBR/GM to shared SDK/platform client runtime paths.
-3. `P2` standardize observability and keep overview docs concise/accurate.
-
-### Epics Owned Or Coordinated Here
-1. `ECO-001` compatibility matrix enforcement
-   - Deliverables: machine-readable compatibility manifests + validator.
-   - Acceptance: publish/release fails when declared versions are incompatible.
-2. `ECO-002` contract smoke tests and post-deploy checks
-   - Deliverables: automated endpoint/shape checks for rules/calc/character-api critical paths.
-   - Acceptance: contract drift is detected automatically before/after deploy.
-3. `ECO-003` single release orchestrator
-   - Deliverables: one workflow (`ecosystem:release`) that runs parser sync, publish, and verification.
-   - Acceptance: no manual multi-command release is required for standard updates.
-4. `ECO-006` observability baseline
-   - Deliverables: shared counters/log conventions + alerts for API/publish failures and retry storms.
-   - Acceptance: root cause triage for ecosystem incidents is fast and repeatable.
-5. `ECO-007` documentation normalization
-   - Deliverables: concise `PROJECT-OVERVIEW.md` dashboard + per-repo detailed changelogs.
-   - Acceptance: overview stays current, short, and operationally reliable.
-6. `ECO-008` codex guardrail automation
-   - Deliverables: per-batch codex subprocess audit + scheduled drift/security/docs audits.
-   - Acceptance: high/critical audit findings block commit/release batches and drift signals are visible in local audit logs.
-
-Coordination dependencies:
-- `ECO-004` SDK-first contract adoption (owned by `whisperspace-sdk`, consumed by rules-api/builder/OBR).
-- `ECO-005` shared platform client rollout (owned by `whisperspace-sdk`, integrated by builder/OBR/GM).
-
-SDK readiness scaffold command:
-```bash
-npm run sdk:readiness
-```
-Uses `compatibility/sdk-readiness.json` plus repo manifests to validate SDK contract adoption progress markers.
-
-Platform-client readiness scaffold command:
-```bash
-npm run platform:readiness
-```
-Uses `compatibility/platform-client-readiness.json` to track adoption status for `@whisperspace/sdk/platform-client`.
-
-Execution note:
-- Track progress in `PROJECT-OVERVIEW.md` under `Ecosystem Streamlining Backlog (2026-03-06)` and update status on every release batch.
-
-## Codex MCP Prerequisites
-
-Codex MCP servers are machine-level runtime config (`~/.codex`), not repo files.
-
-Required MCPs for this repo:
-- `playwright`
-
-One-time install:
-```bash
-codex mcp add playwright -- npx -y @playwright/mcp@latest
-```
-
-Verify:
-```bash
-codex mcp list
-codex mcp get playwright --json
-```
-
-Project check:
-```bash
-bash scripts/check-mcp.sh
-```
+- Google OAuth redirect address: `https://rules-api.whisperspace.com/character-api/auth/oauth/google`; JS origins, if used: `https://builder.whisperspace.com`, `https://obr.whisperspace.com`.
