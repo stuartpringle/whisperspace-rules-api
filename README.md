@@ -300,8 +300,6 @@ Auth/session hygiene:
 Admin endpoints:
 - `GET /character-api/admin/characters[?q=&limit=&offset=]`
   - Returns `{ count, items: [{ id, name, visibility, created_at, updated_at, owner: { id, displayName } | null }] }`, newest first (limit up to 200, default 100; count = how many match). `q` matches the character's name or the owner's display name (part of either), or the owner's email exactly; emails are never returned. Admins remove one with `DELETE /character-api/characters/:id`.
-- `DELETE /character-api/admin/characters?confirm=1`
-  - Deletes all characters. Returns `{ ok: true, deleted }`.
 
 Storage:
 - MySQL is the default (via `DB_CONNECTION=mysql`). The API supports a UNIX socket via `DB_SOCKET`.

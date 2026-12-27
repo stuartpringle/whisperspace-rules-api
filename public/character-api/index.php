@@ -2327,18 +2327,6 @@ function handle_admin_routes(PDO $pdo, array $tail, bool $hasValidApiKey): void 
     ], $stmt->fetchAll(PDO::FETCH_ASSOC) ?: []);
     respond(200, ["count" => (int)$count->fetchColumn(), "items" => $items]);
   }
-  if ($method === "DELETE") {
-    require_csrf_unless_api_key($hasValidApiKey);
-    $confirm = $_GET["confirm"] ?? "";
-    if ($confirm !== "1" && $confirm !== "true") {
-      respond_error(400, "confirm_required", ["message" => "Add ?confirm=1 to delete all characters."]);
-    }
-    $stmt = $pdo->query("SELECT COUNT(*) AS count FROM characters");
-    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-    $count = (int)($row["count"] ?? 0);
-    $pdo->exec("DELETE FROM characters");
-    respond(200, ["ok" => true, "deleted" => $count]);
-  }
   respond_error(405, "method_not_allowed");
 }
 
