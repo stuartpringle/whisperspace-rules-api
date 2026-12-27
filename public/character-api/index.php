@@ -77,6 +77,11 @@ function is_open_origin_request(): bool {
   return (bool)($GLOBALS["ws_open_origin"] ?? false);
 }
 
+/** Signing in sets cookies: a page of someone else's mustn't sign a visitor in to an account of its choosing. */
+function require_our_own_page(): void {
+  if (is_open_origin_request()) respond_error(403, "origin_not_allowed", ["message" => "Sign in from the builder."]);
+}
+
 function apply_cors_headers(): bool {
   $origin = $_SERVER["HTTP_ORIGIN"] ?? "";
   if (!is_string($origin) || trim($origin) === "") return true;
@@ -264,13 +269,20 @@ function client_ip(): string {
   return (string)($_SERVER["REMOTE_ADDR"] ?? "unknown");
 }
 
-/** $subject: what is counted (default the client IP), e.g. a hash of the email being logged in to. */
+/** What a limit counts an address as: an IPv6 connection has a whole /64 to itself, so that's one. */
+function client_network(): string {
+  $packed = @inet_pton(client_ip());
+  if (!is_string($packed) || strlen($packed) !== 16 || str_starts_with($packed, str_repeat("\0", 10) . "\xff\xff")) return client_ip();
+  return inet_ntop(substr($packed, 0, 8) . str_repeat("\0", 8)) . "/64";
+}
+
+/** $subject: what is counted (default the client's address), e.g. a hash of the email being logged in to. */
 function rate_limit(int $limit, int $windowSeconds, string $bucket = "", ?string $subject = null): void {
   $dir = sys_get_temp_dir() . "/whisperspace_character_rate";
   if (!is_dir($dir)) {
     @mkdir($dir, 0755, true);
   }
-  $ip = $subject ?? client_ip();
+  $ip = $subject ?? client_network();
   // An optional bucket gives an endpoint its own counter on top of the global one.
   $key = preg_replace("/[^a-zA-Z0-9_.-]/", "_", ($bucket !== "" ? "{$bucket}-" : "") . $ip);
   $file = $dir . "/" . $key . ".json";
@@ -1439,6 +1451,16 @@ function revoke_all_user_sessions(PDO $pdo, string $userId): void {
   ]);
 }
 
+/**
+ * What could still let someone into an account, or move it, after it's been taken back: emailed links not used yet (a new
+ * address, a password reset) and approved session links nobody has picked up. Goes with every password change and reset.
+ */
+function cancel_pending_access(PDO $pdo, string $userId): void {
+  $pdo->prepare("UPDATE password_resets SET used_at = :now WHERE user_id = :u AND kind IN ('reset', 'email-change') AND used_at IS NULL")
+    ->execute([":now" => gmdate("c"), ":u" => $userId]);
+  $pdo->prepare("DELETE FROM " . SESSION_LINKS_TABLE . " WHERE approved_user_id = :u")->execute([":u" => $userId]);
+}
+
 function find_user_by_email(PDO $pdo, string $email): ?array {
   $stmt = $pdo->prepare("SELECT * FROM users WHERE email = :email LIMIT 1");
   $stmt->execute([":email" => strtolower($email)]);
@@ -1833,6 +1855,7 @@ function disown_unverified_account(PDO $pdo, string $userId): void {
     $pdo->prepare("UPDATE users SET password = NULL WHERE id = :id")->execute([":id" => $userId]);
   }
   revoke_all_user_sessions($pdo, $userId);
+  cancel_pending_access($pdo, $userId);
   $pdo->prepare("UPDATE " . INTEGRATION_TOKENS_TABLE . " SET revoked_at = :now WHERE user_id = :id AND revoked_at IS NULL")
     ->execute([":now" => $now, ":id" => $userId]);
 }
@@ -1859,6 +1882,7 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
   switch ($tail[1]) {
     case "signup":
       if ($method !== "POST") respond_error(405, "method_not_allowed");
+      require_our_own_page();
       $body = parse_body();
       $email = trim($body["email"] ?? "");
       $password = $body["password"] ?? "";
@@ -1879,6 +1903,7 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
 
     case "login":
       if ($method !== "POST") respond_error(405, "method_not_allowed");
+      require_our_own_page();
       $body = parse_body();
       $email = trim($body["email"] ?? "");
       $password = $body["password"] ?? "";
@@ -2020,6 +2045,7 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
           ":id" => $reset["user_id"],
         ]);
         revoke_all_user_sessions($pdo, $reset["user_id"]);
+        cancel_pending_access($pdo, (string)$reset["user_id"]);
         // The link reached the inbox, so the address is proven.
         mark_email_verified($pdo, (string)$reset["user_id"]);
         respond(200, ["ok" => true]);

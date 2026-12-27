@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { startCharacterApi } from "./lib/character-api-test.mjs";
 
-const { Client, signup, finish, resetRateLimits, makeAdmin } = startCharacterApi("module-lock");
+const { sql, Client, signup, finish, resetRateLimits, makeAdmin } = startCharacterApi("module-lock");
 const npc = (name) => ({ id: crypto.randomUUID(), version: 1, name, tier: 1, type: "human", competencies: {}, attacks: [], armour: [], specials: [], createdAt: "2026-12-25T00:00:00Z", updatedAt: "2026-12-25T00:00:00Z" });
 const PDF = Buffer.from("%PDF-1.4\nSECRET pdf\n%%EOF");
 
@@ -102,6 +102,8 @@ async function run() {
 
   // ---- letting someone in, and out again ----
   refused(await A.req("POST", `/npc-lists/${id}/holders`, { json: { displayName: "Nobody" } }), 404, "user_not_found");
+  refused(await A.req("POST", `/npc-lists/${id}/holders`, { json: { email: "bodie@example.com" } }), 409, "email_unconfirmed");
+  sql("UPDATE users SET email_verified_at = '2026-01-01T00:00:00+00:00' WHERE email = ?", "bodie@example.com");
   const gift = ok(await A.req("POST", `/npc-lists/${id}/holders`, { json: { email: "BODIE@example.com" } }));
   assert.ok(gift.holders.some((h) => h.name === "Bodie" && h.how === "gift"));
   assert.doesNotMatch(JSON.stringify(gift), /example\.com/, "addresses aren't shown back");

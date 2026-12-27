@@ -322,31 +322,36 @@ function campaign_may_read(array $list, array $viewer): bool {
 }
 
 /**
- * A campaign's places, each as the first of its GMs who can open it has it: the ones its modules use, the ones
+ * A campaign's places, each as the GM who brought it in has it (campaign_brought_by): the ones its modules use, the ones
  * the GMs added (state.places), and what those are inside. GMs get all of each (without sections and files);
  * players only those shown, and only what players may read of them: not what else there is, by name or otherwise.
  */
 function campaign_places(PDO $pdo, array $state, array $gmIds, bool $gm, array $viewer): array {
   $shown = [];
   $added = [];
+  $from = []; // GM => the places they brought in
   foreach ($state["places"] ?? [] as $p) {
     $shown[$p["listId"]] = $p["shown"];
-    if ($p["added"]) $added[$p["listId"]] = true;
+    if ($p["added"]) {
+      $added[$p["listId"]] = true;
+      $from[campaign_brought_by($p, $gmIds)][$p["listId"]] = true;
+    }
   }
   if (!$gm && !array_filter($shown)) return [];
   $via = [];
   foreach ($state["modules"] ?? [] as $m) {
-    foreach ($gmIds as $gmId) {
-      $found = module_for_user($pdo, (string)$m["listId"], ["id" => (string)$gmId]);
-      if ($found === null || !campaign_may_read($found["list"], $viewer)) continue;
-      foreach ($found["module"]["places"] ?? [] as $p) $via[$p["id"]] ??= $found["name"];
-      break;
+    $gmId = campaign_brought_by($m, $gmIds);
+    $found = module_for_user($pdo, (string)$m["listId"], ["id" => $gmId]);
+    if ($found === null || !campaign_may_read($found["list"], $viewer)) continue;
+    foreach ($found["module"]["places"] ?? [] as $p) {
+      $via[$p["id"]] ??= $found["name"];
+      $from[$gmId][$p["id"]] = true;
     }
   }
   $out = [];
   $bytes = 0;
-  foreach ($gmIds as $gmId) {
-    foreach (places_setting($pdo, array_keys($added + $via), ["id" => (string)$gmId]) as $p) {
+  foreach ($from as $gmId => $theirs) {
+    foreach (places_setting($pdo, array_keys($theirs), ["id" => (string)$gmId]) as $p) {
       if (isset($out[$p["id"]]) || (!$gm && !($shown[$p["id"]] ?? false))) continue;
       $found = module_for_user($pdo, $p["id"], ["id" => (string)$gmId]);
       if ($found === null || !campaign_may_read($found["list"], $viewer)) continue;

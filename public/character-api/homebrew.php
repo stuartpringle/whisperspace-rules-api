@@ -409,7 +409,8 @@ function homebrew_fetch_row(PDO $pdo, string $id): ?array {
 
 /**
  * An entry as someone other than its owner may see it. Encounters carry a snapshot of each NPC
- * record; the notes of an NPC that isn't public (or official) stay with its owner.
+ * record; the notes of an NPC that isn't public (or official) stay with its owner. (Public by the entry's owner: anyone can make a
+ * public NPC with the id of one that's gone.)
  */
 function homebrew_entry_for_viewer(PDO $pdo, array $row, array $entry, ?array $user): array {
   if (($row["kind"] ?? "") !== "encounter" || !is_array($entry["groups"] ?? null)) return $entry;
@@ -423,8 +424,8 @@ function homebrew_entry_for_viewer(PDO $pdo, array $row, array $entry, ?array $u
   $shared = [];
   try {
     $marks = implode(", ", array_fill(0, count($ids), "?"));
-    $stmt = $pdo->prepare("SELECT id FROM npcs WHERE visibility IN ('public', 'official') AND id IN ({$marks})");
-    $stmt->execute(array_keys($ids));
+    $stmt = $pdo->prepare("SELECT id FROM npcs WHERE (visibility = 'official' OR (visibility = 'public' AND owner_user_id = ?)) AND id IN ({$marks})");
+    $stmt->execute([(string)($row["owner_user_id"] ?? ""), ...array_map("strval", array_keys($ids))]);
     $shared = array_flip($stmt->fetchAll(PDO::FETCH_COLUMN) ?: []);
   } catch (Throwable $e) {
     $shared = [];

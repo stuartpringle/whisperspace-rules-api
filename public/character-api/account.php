@@ -50,9 +50,7 @@ const EMAIL_CHANGE_TTL = 86400;
 
 /** The signed-in user for an account change: a browser session (not a session link) with CSRF, and their stored password hash. */
 function account_require_user(PDO $pdo): array {
-  require_csrf();
-  $user = require_auth($pdo);
-  if (session_header_token() !== "") respond_error(403, "browser_session_required", ["message" => "Change your account from the builder."]);
+  $user = require_browser_session($pdo);
   $stmt = $pdo->prepare("SELECT * FROM users WHERE id = :id");
   $stmt->execute([":id" => $user["id"]]);
   $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -93,6 +91,7 @@ function account_change_password(PDO $pdo): void {
   $pdo->prepare("UPDATE users SET password_hash = :hash, updated_at = :now WHERE id = :id")
     ->execute([":hash" => password_hash($new, PASSWORD_BCRYPT), ":now" => gmdate("c"), ":id" => $user["id"]]);
   account_revoke_other_sessions($pdo, $user);
+  cancel_pending_access($pdo, (string)$user["id"]);
   $app = mail_app_name();
   $had = $user["password_hash"] !== "";
   respond_then(200, ["ok" => true], fn() => account_notice(
@@ -213,6 +212,7 @@ function account_delete_data(PDO $pdo, string $uid): void {
   $run("DELETE FROM obr_room_capabilities WHERE issued_by_user_id = :u");
   $run("DELETE FROM " . SESSION_LINKS_TABLE . " WHERE approved_user_id = :u");
   $run("DELETE FROM " . INTEGRATION_TOKENS_TABLE . " WHERE user_id = :u");
+  if (table_exists($pdo, PARTNER_KEYS_TABLE)) $run("DELETE FROM " . PARTNER_KEYS_TABLE . " WHERE user_id = :u"); // made when first used
   $run("DELETE FROM " . USER_SUPPORTERS_TABLE . " WHERE user_id = :u");
   $run("DELETE FROM " . ENTITLEMENTS_TABLE . " WHERE user_id = :u");
   product_codes_forget_user($pdo, $uid);

@@ -87,7 +87,7 @@ function handle_integration_tokens(PDO $pdo, array $tail): void {
   }
 
   if ($method === "POST" && count($tail) === 1) {
-    require_csrf();
+    require_browser_session($pdo);
     rate_limit(20, 3600, "integration-token-create");
     $body = parse_body();
     $forCodes = ($body["use"] ?? null) === "codes";

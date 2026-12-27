@@ -191,6 +191,7 @@ function campaign_clean_state($raw): array {
     $listsSeen[$listId] = true;
     $module = ["listId" => $listId, "sectionsDone" => campaign_ids($m["sectionsDone"] ?? null), "found" => campaign_ids($m["found"] ?? null)];
     if (($current = campaign_id_value($m["current"] ?? null)) !== null) $module["current"] = $current;
+    if (($by = campaign_id_value($m["by"] ?? null)) !== null) $module["by"] = $by;
     $state["modules"][] = $module;
   }
   $state["places"] = [];
@@ -198,6 +199,7 @@ function campaign_clean_state($raw): array {
     $listId = is_array($p) ? campaign_id_value($p["listId"] ?? null) : null;
     if ($listId === null || isset($state["places"][$listId])) continue;
     $place = ["listId" => $listId, "shown" => ($p["shown"] ?? false) === true, "added" => ($p["added"] ?? false) === true];
+    if ($place["added"] && ($by = campaign_id_value($p["by"] ?? null)) !== null) $place["by"] = $by;
     if ($place["shown"] || $place["added"]) $state["places"][$listId] = $place;
   }
   $state["places"] = array_values($state["places"]);
@@ -491,19 +493,42 @@ function campaign_seat_of(array $state, string $userId): ?array {
 }
 
 /**
- * Lore of the modules a campaign runs, each as the first of its GMs who can open it has it: all of it
- * for a GM, what players know from the start for a player. Modules without any are left out.
+ * Whose copy of a module or place a campaign shows: the GM's who brought it in (`by`), and no other's. A GM who has it isn't
+ * asked before being made one, so their having it can't open it for whoever put its id here. Without a `by` (from before it
+ * was kept, or they've left): the owner's.
+ */
+function campaign_brought_by(array $entry, array $gmIds): string {
+  $by = (string)($entry["by"] ?? "");
+  return in_array($by, $gmIds, true) ? $by : (string)$gmIds[0];
+}
+
+/** After a GM saves the campaign: what's new in it was brought in by them; the rest keeps who did (never what the request says). */
+function campaign_note_who(array $state, ?array $before, string $uid): array {
+  foreach (["modules", "places"] as $key) {
+    $had = array_column($before[$key] ?? [], null, "listId");
+    foreach ($state[$key] as $i => $entry) {
+      unset($state[$key][$i]["by"]);
+      if ($key === "places" && !$entry["added"]) continue;
+      $old = $had[$entry["listId"]] ?? null;
+      if ($old !== null && ($key === "modules" || $old["added"])) {
+        if (isset($old["by"])) $state[$key][$i]["by"] = $old["by"];
+      } else $state[$key][$i]["by"] = $uid;
+    }
+  }
+  return $state;
+}
+
+/**
+ * Lore of the modules a campaign runs, each as the GM who brought it in has it: all of it for a GM, what players know from
+ * the start for a player. Modules without any are left out.
  */
 function campaign_module_lore(PDO $pdo, array $state, array $gmIds, bool $gm, array $viewer): array {
   $out = [];
   foreach ($state["modules"] ?? [] as $m) {
-    foreach ($gmIds as $gmId) {
-      $found = module_for_user($pdo, (string)$m["listId"], ["id" => (string)$gmId]);
-      if ($found === null || !campaign_may_read($found["list"], $viewer)) continue;
-      $lore = array_values(array_filter($found["module"]["lore"] ?? [], fn($l) => $gm || ($l["shown"] ?? false) === true));
-      if ($lore) $out[] = ["listId" => $m["listId"], "name" => $found["name"], "lore" => $lore];
-      break;
-    }
+    $found = module_for_user($pdo, (string)$m["listId"], ["id" => campaign_brought_by($m, $gmIds)]);
+    if ($found === null || !campaign_may_read($found["list"], $viewer)) continue;
+    $lore = array_values(array_filter($found["module"]["lore"] ?? [], fn($l) => $gm || ($l["shown"] ?? false) === true));
+    if ($lore) $out[] = ["listId" => $m["listId"], "name" => $found["name"], "lore" => $lore];
   }
   return $out;
 }
@@ -744,6 +769,8 @@ function handle_campaigns(PDO $pdo, array $tail): void {
       $state["seats"] = [];
       $state["shown"] = [];
       $state["pregens"] = [];
+      unset($state["transcribinator"]); // linked by its own route, with one's own key
+      $state = campaign_note_who($state, null, $uid);
       $id = uuid4();
       $now = gmdate("c");
       $pdo->prepare("INSERT INTO " . CAMPAIGNS_TABLE . " (id, owner_user_id, name, description, invite_code, state, revision, created_at, updated_at) VALUES (:id, :u, :name, :d, NULL, :state, 1, :now, :now2)")
@@ -826,8 +853,9 @@ function handle_campaigns(PDO $pdo, array $tail): void {
       foreach (["seats", "shown", "party", "downtime"] as $own) $state[$own] = $current[$own];
       if (isset($current["transcribinator"])) $state["transcribinator"] = $current["transcribinator"];
       else unset($state["transcribinator"]);
-      // Pregens: the GMs' own characters.
-      $state["pregens"] = array_values(array_filter($state["pregens"], fn($id) => campaign_gm_owns_character($pdo, $id, $gmIds)));
+      $state = campaign_note_who($state, $current, $uid);
+      // Pregens: the GMs' own characters, each added by the GM whose it is.
+      $state["pregens"] = array_values(array_filter($state["pregens"], fn($id) => campaign_gm_owns_character($pdo, $id, in_array($id, $current["pregens"], true) ? $gmIds : [$uid])));
       if (!campaign_save_state($pdo, $row, $state, $fields)) respond(409, ["error" => "campaign_changed", "campaign" => campaign_public($pdo, campaign_row($pdo, $row["id"]), $role, $user)]);
       campaign_respond($pdo, 200, $row["id"], $user);
     }
@@ -847,13 +875,17 @@ function handle_campaigns(PDO $pdo, array $tail): void {
     $body = parse_body();
     $listId = campaign_id_value($body["listId"] ?? null);
     if ($listId === null) respond_error(400, "invalid_campaign", ["message" => "Which module?"]);
-    $state = campaign_update($pdo, $row, function (array $state) use ($listId, $body) {
+    $opens = module_for_user($pdo, $listId, $user) !== null;
+    $state = campaign_update($pdo, $row, function (array $state) use ($pdo, $listId, $body, $uid, $opens, $gmIds) {
       $i = array_search($listId, array_column($state["modules"], "listId"), true);
       if ($i === false) {
         if (count($state["modules"]) >= CAMPAIGN_LIMITS["modules"]) respond_error(409, "too_many_modules", ["max" => CAMPAIGN_LIMITS["modules"]]);
-        $state["modules"][] = ["listId" => $listId, "sectionsDone" => [], "found" => []];
+        $state["modules"][] = ["listId" => $listId, "sectionsDone" => [], "found" => [], "by" => $uid];
         $i = count($state["modules"]) - 1;
       }
+      // Run here by a GM who has it, where the one who brought it in hasn't (any more): it's theirs that's shown.
+      $by = campaign_brought_by($state["modules"][$i], $gmIds);
+      if ($opens && $by !== $uid && module_for_user($pdo, $listId, ["id" => $by]) === null) $state["modules"][$i]["by"] = $uid;
       foreach (["found", "sectionsDone"] as $key) {
         $change = is_array($body[$key] ?? null) ? $body[$key] : [];
         $ids = array_diff(array_merge($state["modules"][$i][$key], campaign_ids($change["add"] ?? null)), campaign_ids($change["remove"] ?? null));
@@ -868,6 +900,7 @@ function handle_campaigns(PDO $pdo, array $tail): void {
     });
     $saved = campaign_row($pdo, $row["id"]);
     $module = $state["modules"][array_search($listId, array_column($state["modules"], "listId"), true)];
+    unset($module["by"]);
     respond(200, ["module" => $module, "revision" => (int)$saved["revision"]]);
   }
 
@@ -920,7 +953,7 @@ function handle_campaigns(PDO $pdo, array $tail): void {
       if ($characterId !== false && $characterId !== null && !is_string($characterId)) respond_error(400, "invalid_seat");
       $name = array_key_exists("name", $body) ? campaign_str($body["name"], 80) : false;
       if ($name === null) respond_error(400, "invalid_seat", ["message" => "Give the player a name."]);
-      campaign_update($pdo, $row, function (array $state) use ($pdo, $seatId, $body, $characterId, $name, $gmIds) {
+      campaign_update($pdo, $row, function (array $state) use ($pdo, $seatId, $body, $characterId, $name, $gmIds, $uid) {
         $i = campaign_seat_index($state, $seatId);
         $seat = $state["seats"][$i];
         if ($name !== false) $seat["name"] = $name;
@@ -936,8 +969,8 @@ function handle_campaigns(PDO $pdo, array $tail): void {
         if ($characterId !== false) {
           unset($seat["characterId"], $seat["pregenId"]);
           if ($characterId !== null) {
-            // A GM's own (a pregen held for this player), or the seat's player's.
-            $mine = campaign_gm_owns_character($pdo, $characterId, $gmIds);
+            // Your own or a pregen (held for this player), or the seat's player's.
+            $mine = campaign_gm_owns_character($pdo, $characterId, in_array($characterId, $state["pregens"], true) ? $gmIds : [$uid]);
             if (!$mine && !(isset($seat["userId"]) && campaign_owns_character($pdo, $characterId, $seat["userId"]))) respond_error(404, "character_not_found", ["message" => "That's neither a GM's character nor this player's."]);
             $seat["characterId"] = $characterId;
             if ($mine && in_array($characterId, $state["pregens"], true)) $seat["pregenId"] = $characterId;
@@ -1036,9 +1069,14 @@ function handle_campaigns(PDO $pdo, array $tail): void {
       if ($newRole === $targetRole) campaign_respond($pdo, 200, $row["id"], $user);
       if ($newRole === "gm") {
         if (count($gmIds) - 1 >= CAMPAIGN_COGMS_MAX) respond_error(409, "too_many_gms", ["max" => CAMPAIGN_COGMS_MAX, "message" => "A campaign has up to " . CAMPAIGN_COGMS_MAX . " co-GMs."]);
-        // A GM doesn't sit at the table: their seat opens up, keeping its character (theirs now counts as a GM's).
-        campaign_update($pdo, $row, function (array $state) use ($target) {
-          foreach ($state["seats"] as $i => $seat) if (($seat["userId"] ?? null) === $target) unset($state["seats"][$i]["userId"]);
+        // A GM doesn't sit at the table: their seat opens up. Their own character leaves with them (whoever sits there next could
+        // copy it); one the GMs held for the seat stays.
+        campaign_update($pdo, $row, function (array $state) use ($pdo, $target) {
+          foreach ($state["seats"] as $i => $seat) {
+            if (($seat["userId"] ?? null) !== $target) continue;
+            unset($state["seats"][$i]["userId"]);
+            if (isset($seat["characterId"]) && campaign_owns_character($pdo, $seat["characterId"], $target)) unset($state["seats"][$i]["characterId"], $state["seats"][$i]["pregenId"]);
+          }
           return $state;
         });
       } else {

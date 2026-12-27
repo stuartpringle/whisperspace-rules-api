@@ -189,7 +189,6 @@ function npc_image_files(array $record): array {
 /** Where media files are referred to (table => column): NPCs, homebrew, module covers, module versions. */
 const NPC_MEDIA_REFERENCES = ["npcs" => "data", "homebrew" => "data", "npc_lists" => "module", "npc_list_versions" => "snapshot", "characters" => "data"];
 
-/** Delete media files that nothing references any more (copies and versions share files). */
 /** Deletes an NPC: it leaves every list, and its pictures go unless something else uses them. */
 function npc_delete_row(PDO $pdo, array $row): void {
   $files = npc_image_files(npc_decode($row));
@@ -198,8 +197,13 @@ function npc_delete_row(PDO $pdo, array $row): void {
   npc_cleanup_media($pdo, $files);
 }
 
+/**
+ * Delete media files that nothing references any more (copies and versions share files). The names can come from text people
+ * wrote, so only ones with a file here are looked for: each takes a search of everything.
+ */
 function npc_cleanup_media(PDO $pdo, array $files): void {
   foreach (array_unique($files) as $file) {
+    if (!is_file(npc_media_dir() . "/" . $file)) continue;
     $count = 0;
     foreach (NPC_MEDIA_REFERENCES as $table => $column) {
       $stmt = $pdo->prepare("SELECT COUNT(*) AS count FROM {$table} WHERE {$column} LIKE :pattern");

@@ -476,7 +476,7 @@ Tests: `npm run test:community`, `npm run test:homebrew`, `npm run test:moderati
 
 `campaigns.php` (its header has every route, field and who may use it; tests `scripts/test-campaigns*.mjs`). A GM's long-running game: seats, the modules it runs and how far they are, quests, log, factions, merchants, lore, places, the party stash, downtime, journals and what players were shown.
 - A seat is a player who joined with the invite code, or one the GM added who never signs in. It has a character, and its player at the table: `obr` or `foundry` `{ id, name }`, one of each. 12 seats a campaign, 48 when its owner is a supporter.
-- The owner and up to 5 co-GMs run it. Only the owner deletes it, hands it on or makes co-GMs. Players see it without the GM's notes, module progress or anything not shown to them.
+- The owner and up to 5 co-GMs run it. Only the owner deletes it, hands it on or makes co-GMs. A module or place shows as the GM who brought it in has it (`by`, set by the server), never through another GM's copy; a GM's character is a pregen only when that GM adds it. Players see it without the GM's notes, module progress or anything not shown to them.
 - `PUT /campaigns/:id` takes the `revision` it was read at (`409 { campaign }` when it's old). Progress, seats, things shown, the stash, downtime and journals have their own routes, merged on the server, so the builder and a VTT can both write.
 
 #### Integrations (The Transcribinator)
