@@ -221,7 +221,7 @@ function campaign_clean_transcribinator($raw): ?array {
 }
 
 /** /campaigns/:id/transcribinator and /campaigns/:id/recaps */
-function campaign_transcribinator_route(PDO $pdo, array $row, array $tail, string $method, bool $gm, string $uid): void {
+function campaign_transcribinator_route(PDO $pdo, array $row, array $tail, string $method, bool $gm, string $uid, array $gmIds): void {
   $part = $tail[2];
   if (count($tail) !== 3) respond_error(404, "not_found");
   $link = campaign_state($row)["transcribinator"] ?? null;
@@ -231,7 +231,8 @@ function campaign_transcribinator_route(PDO $pdo, array $row, array $tail, strin
     rate_limit(600, 3600, "campaign-recaps");
     if (!$link) respond(200, ["linked" => false, "sessions" => [], "status" => "ok"]);
     $campaign = ["name" => $link["name"]] + (isset($link["url"]) ? ["url" => $link["url"]] : []);
-    $keys = transcribinator_keys_for($pdo, $link["by"]);
+    // Only a GM's own key, while they GM here.
+    $keys = in_array($link["by"], $gmIds, true) ? transcribinator_keys_for($pdo, $link["by"]) : [];
     if (!$keys) respond(200, ["linked" => true, "campaign" => $campaign, "sessions" => [], "status" => "relink"]);
     // The key that listed the campaign first; the GM's other keys if that one's gone (a relink with a new token).
     if (isset($link["tokenId"], $keys[$link["tokenId"]])) $keys = [$link["tokenId"] => $keys[$link["tokenId"]]] + $keys;

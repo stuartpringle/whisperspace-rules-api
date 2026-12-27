@@ -409,7 +409,8 @@ function homebrew_fetch_row(PDO $pdo, string $id): ?array {
 
 /**
  * An entry as someone other than its owner may see it. Encounters carry a snapshot of each NPC
- * record; the notes of an NPC that isn't public (or official) stay with its owner.
+ * record; the notes of an NPC that isn't public (or official) stay with its owner. (Public by someone else, only the notes it has
+ * itself: anyone can make a public NPC with the id of one that's gone.)
  */
 function homebrew_entry_for_viewer(PDO $pdo, array $row, array $entry, ?array $user): array {
   if (($row["kind"] ?? "") !== "encounter" || !is_array($entry["groups"] ?? null)) return $entry;
@@ -421,17 +422,22 @@ function homebrew_entry_for_viewer(PDO $pdo, array $row, array $entry, ?array $u
   }
   if (!$ids) return $entry;
   $shared = [];
+  $public = []; // someone else's: id => its notes
   try {
     $marks = implode(", ", array_fill(0, count($ids), "?"));
-    $stmt = $pdo->prepare("SELECT id FROM npcs WHERE visibility IN ('public', 'official') AND id IN ({$marks})");
-    $stmt->execute(array_keys($ids));
-    $shared = array_flip($stmt->fetchAll(PDO::FETCH_COLUMN) ?: []);
+    $stmt = $pdo->prepare("SELECT id, owner_user_id, visibility, data FROM npcs WHERE visibility IN ('official', 'public') AND id IN ({$marks})");
+    $stmt->execute(array_map("strval", array_keys($ids)));
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $npc) {
+      if ($npc["visibility"] === "official" || $npc["owner_user_id"] === ($row["owner_user_id"] ?? null)) $shared[$npc["id"]] = true;
+      else $public[$npc["id"]] = json_decode((string)$npc["data"], true)["notes"] ?? null;
+    }
   } catch (Throwable $e) {
-    $shared = [];
+    $shared = $public = [];
   }
   foreach ($entry["groups"] as $i => $g) {
     $id = $g["npc"]["id"] ?? null;
-    if (is_array($g["npc"]["record"] ?? null) && !isset($shared[$id])) unset($entry["groups"][$i]["npc"]["record"]["notes"]);
+    $record = $g["npc"]["record"] ?? null;
+    if (is_array($record) && !isset($shared[$id]) && (!isset($public[$id]) || ($record["notes"] ?? null) !== $public[$id])) unset($entry["groups"][$i]["npc"]["record"]["notes"]);
   }
   return $entry;
 }

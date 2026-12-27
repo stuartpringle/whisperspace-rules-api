@@ -71,6 +71,17 @@ function session_header_token(): string {
   return is_string($value) ? trim($value) : "";
 }
 
+/**
+ * Someone signed in here in the browser (the builder), not through a session link: what gives out more ways in, or changes
+ * the account, takes that. A link's session that leaks from a Foundry server can't make itself others that outlive it.
+ */
+function require_browser_session(PDO $pdo): array {
+  require_csrf();
+  $user = require_auth($pdo);
+  if (session_header_token() !== "") respond_error(403, "browser_session_required", ["message" => "Do this from the builder."]);
+  return $user;
+}
+
 function session_link_code(): string {
   $out = "";
   for ($i = 0; $i < 8; $i++) $out .= SESSION_LINK_ALPHABET[random_int(0, strlen(SESSION_LINK_ALPHABET) - 1)];
@@ -121,8 +132,7 @@ function handle_session_link(PDO $pdo, array $tail): void {
   }
 
   if ($action === "check") {
-    require_csrf();
-    require_auth($pdo);
+    require_browser_session($pdo);
     rate_limit(60, 3600, "session-link-check");
     $code = session_link_normalize((string)(parse_body()["code"] ?? ""));
     $stmt = $pdo->prepare("SELECT origin, app FROM " . SESSION_LINKS_TABLE . " WHERE code = :code AND expires_at > :now AND approved_user_id IS NULL ORDER BY created_at DESC LIMIT 1");
@@ -133,8 +143,7 @@ function handle_session_link(PDO $pdo, array $tail): void {
   }
 
   if ($action === "approve") {
-    require_csrf();
-    $user = require_auth($pdo);
+    $user = require_browser_session($pdo);
     rate_limit(30, 3600, "session-link-approve");
     $code = session_link_normalize((string)(parse_body()["code"] ?? ""));
     $stmt = $pdo->prepare("SELECT * FROM " . SESSION_LINKS_TABLE . " WHERE code = :code AND expires_at > :now AND approved_user_id IS NULL ORDER BY created_at DESC LIMIT 1");
@@ -154,10 +163,8 @@ function handle_session_link(PDO $pdo, array $tail): void {
     $stmt->execute([":hash" => hash_token($pollToken)]);
     $link = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$link || $link["claimed_at"] !== null) respond_error(404, "link_not_found");
-    if ($link["approved_user_id"] === null) {
-      if (strtotime((string)$link["expires_at"]) < time()) respond_error(410, "link_expired");
-      respond(200, ["status" => "pending"]);
-    }
+    if (strtotime((string)$link["expires_at"]) < time()) respond_error(410, "link_expired"); // approved or not
+    if ($link["approved_user_id"] === null) respond(200, ["status" => "pending"]);
     // One claim: whoever marks it claimed first gets the session.
     $claim = $pdo->prepare("UPDATE " . SESSION_LINKS_TABLE . " SET claimed_at = :now WHERE id = :id AND claimed_at IS NULL");
     $claim->execute([":now" => $now, ":id" => $link["id"]]);

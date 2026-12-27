@@ -88,7 +88,7 @@ async function run() {
   const s = put.data.campaign.state;
   assert.equal(put.data.campaign.name, "Neon Tide II");
   assert.equal(put.data.campaign.revision, rev + 1);
-  assert.deepEqual(s.modules, [{ listId: "list-1", sectionsDone: ["s1"], found: ["c1"], current: "s2" }], "one entry per module; ids checked");
+  assert.deepEqual(s.modules.map(({ by, ...m }) => m), [{ listId: "list-1", sectionsDone: ["s1"], found: ["c1"], current: "s2" }], "one entry per module; ids checked");
   assert.deepEqual(s.quests.map((q) => [q.title, q.status, q.shown]), [["Find the courier", "open", true], ["Secret: the courier is dead", "open", false]]);
   assert.ok(s.quests[1].id, "items get ids");
   assert.equal(s.log[1].kind, "milestone");

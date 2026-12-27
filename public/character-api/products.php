@@ -284,9 +284,12 @@ function handle_product_owner(PDO $pdo, array $list, array $user, array $tail): 
       $body = parse_body();
       [$column, $value] = is_string($body["email"] ?? null) ? ["LOWER(email)", mb_strtolower(trim($body["email"]))] : ["display_name_key", display_name_key((string)($body["displayName"] ?? ""))];
       if ($value === "") respond_error(400, "missing_fields");
-      $stmt = $pdo->prepare("SELECT id FROM users WHERE {$column} = :v");
+      $stmt = $pdo->prepare("SELECT id, email_verified_at FROM users WHERE {$column} = :v");
       $stmt->execute([":v" => $value]);
-      if (($id = $stmt->fetchColumn()) === false) respond_error(404, "user_not_found", ["message" => "No account has that " . ($column === "display_name_key" ? "display name" : "email address") . "."]);
+      $found = $stmt->fetch(PDO::FETCH_ASSOC);
+      // Anyone can sign up with an address: it says who they are only once they've confirmed it.
+      if ($found && $column !== "display_name_key" && empty($found["email_verified_at"])) respond_error(409, "email_unconfirmed", ["message" => "That account hasn't confirmed its email address yet, so it may not be theirs. Ask them to confirm it (builder, Settings), or use their display name."]);
+      if (($id = $found ? $found["id"] : false) === false) respond_error(404, "user_not_found", ["message" => "No account has that " . ($column === "display_name_key" ? "display name" : "email address") . "."]);
       if ($id === $list["owner_user_id"]) respond_error(400, "own_list", ["message" => "That's your own module."]);
       entitle($pdo, $list, ["id" => (string)$id], "gift");
       product_respond($pdo, $list);
