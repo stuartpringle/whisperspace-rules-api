@@ -23,6 +23,11 @@ async function run() {
   assert.match(pre.headers.get("access-control-allow-headers"), /X-Ws-Session|X-WS-Session/i);
   const listed = await new Client().req("GET", "/auth/session", at("https://builder.whisperspace.com"));
   assert.equal(listed.headers.get("access-control-allow-credentials"), "true");
+  // A browser asks first which methods it may use: every one the API answers to (Apache's answer on live has to match).
+  for (const origin of [FOUNDRY, "https://builder.whisperspace.com"]) {
+    const ask = await new Client().req("OPTIONS", "/account/preferences", at(origin, { headers: { "Access-Control-Request-Method": "PATCH" } }));
+    assert.deepEqual(ask.headers.get("access-control-allow-methods").split(/,\s*/).sort(), ["DELETE", "GET", "OPTIONS", "PATCH", "POST", "PUT"], origin);
+  }
   for (const bad of ["null", "chrome-extension://abc", "javascript:alert(1)"]) {
     assert.equal((await new Client().req("GET", "/auth/session", at(bad))).status, 403, bad);
   }
