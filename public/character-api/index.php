@@ -92,7 +92,7 @@ function apply_cors_headers(): bool {
     $GLOBALS["ws_open_origin"] = true;
     $_COOKIE = [];
   }
-  header("Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS");
+  header("Access-Control-Allow-Methods: GET,POST,PUT,PATCH,DELETE,OPTIONS");
   header("Access-Control-Allow-Headers: " . get_allowed_cors_headers_value());
   header("Access-Control-Max-Age: 600");
   return true;
