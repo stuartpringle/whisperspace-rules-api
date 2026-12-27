@@ -90,14 +90,20 @@ function account_change_password(PDO $pdo): void {
   rate_limit(10, 3600, "account-password-change", (string)$user["id"]);
   $pdo->prepare("UPDATE users SET password_hash = :hash, updated_at = :now WHERE id = :id")
     ->execute([":hash" => password_hash($new, PASSWORD_BCRYPT), ":now" => gmdate("c"), ":id" => $user["id"]]);
-  account_revoke_other_sessions($pdo, $user);
   cancel_pending_access($pdo, (string)$user["id"]);
+  account_revoke_other_sessions($pdo, $user);
+  // Other apps' tokens keep working (theirs to remove): the notice says there are some, in case one isn't theirs.
+  $tokens = $pdo->prepare("SELECT COUNT(*) FROM " . INTEGRATION_TOKENS_TABLE . " WHERE user_id = :u AND revoked_at IS NULL");
+  $tokens->execute([":u" => $user["id"]]);
+  $connected = (int)$tokens->fetchColumn();
   $app = mail_app_name();
   $had = $user["password_hash"] !== "";
   respond_then(200, ["ok" => true], fn() => account_notice(
     $user["email"],
     $had ? "Your $app password was changed" : "A password was set on your $app account",
-    ($had ? "Your $app password was just changed" : "A password was just set on your $app account") . ", and other devices were signed out.\n\nIf this wasn't you, reset your password now: Log in → Forgot password? at " . builder_url()
+    ($had ? "Your $app password was just changed" : "A password was just set on your $app account") . ", and other devices were signed out. Links we emailed you before this (to confirm a new address, say) no longer work."
+      . ($connected > 0 ? "\n\nApps still connected to your account: $connected. Remove any you don't know in Settings → Connections." : "")
+      . "\n\nIf this wasn't you, reset your password now: Log in → Forgot password? at " . builder_url()
   ));
 }
 
@@ -145,6 +151,7 @@ function account_confirm_email_change(PDO $pdo, string $token): bool {
   $now = gmdate("c");
   $pdo->prepare("UPDATE users SET email = :email, email_verified_at = :verified, updated_at = :now WHERE id = :id")
     ->execute([":email" => $newEmail, ":verified" => $now, ":now" => $now, ":id" => $row["user_id"]]);
+  cancel_pending_access($pdo, (string)$row["user_id"]); // a reset link in the old inbox, say
   $app = mail_app_name();
   respond_then(200, ["ok" => true, "email" => $newEmail], fn() => account_notice(
     (string)$oldEmail,

@@ -55,18 +55,39 @@ async function accounts() {
   sql("UPDATE session_links SET expires_at = '2026-01-01T00:00:00+00:00' WHERE approved_user_id = ?", kai.id);
   assert.equal((await expired()).status, 410, "an approved link expires too");
   const waiting = await approved();
+  const planted = (await thief.req("POST", "/integration-tokens", { json: { name: "planted" } })).data.token;
+  const usesToken = (token) => new Client({ Authorization: `Bearer ${token}` }).req("GET", "/integrations/me");
+  assert.equal((await usesToken(planted)).status, 200);
+  const pass = (await thief.req("POST", "/auth/obr-room-capability", { json: { roomId: "room-1" } })).data.capability;
+  const backups = () => new Client({ "X-WS-OBR-Room-Capability": pass }).req("GET", "/obr-room-backups?roomId=room-1");
+  assert.equal((await backups()).status, 200);
   await new Client().req("POST", "/auth/password/request", { json: { email: "kai@example.com" } });
   for (let i = 0; i < 50 && !sentMail().some((m) => /reset\?token/.test(m.TextBody)); i += 1) await new Promise((r) => setTimeout(r, 50));
   assert.equal((await new Client().req("POST", "/auth/password/reset", { json: { token: linkIn("kai@example.com", "token"), newPassword: "BrandNew!234" } })).status, 200);
   assert.equal(await who(thief), null);
+  assert.equal((await usesToken(planted)).status, 401, "nor does an app's token they made");
+  assert.equal((await backups()).status, 401, "nor a pass to a room's backups");
   assert.equal((await waiting()).status, 404, "nor does one approved before the reset work");
   assert.equal((await new Client().req("POST", "/auth/email/verify", { json: { token: linkIn("thief2@example.com", "verify") } })).status, 400, "nor the change of address");
 
-  // A changed password does the same.
+  // Moving to a new address closes what's waiting in the old inbox.
+  const mo = await signup("mo@example.com");
+  await new Client().req("POST", "/auth/password/request", { json: { email: "mo@example.com" } });
+  for (let i = 0; i < 50 && !sentMail().some((m) => m.To === "mo@example.com" && /reset\?token/.test(m.TextBody)); i += 1) await new Promise((r) => setTimeout(r, 50));
+  const oldReset = linkIn("mo@example.com", "token");
+  await mo.client.req("POST", "/auth/email/change", { json: { newEmail: "mo2@example.com", password: PASSWORD } });
+  assert.equal((await new Client().req("POST", "/auth/email/verify", { json: { token: linkIn("mo2@example.com", "verify") } })).status, 200);
+  assert.equal((await new Client().req("POST", "/auth/password/reset", { json: { token: oldReset, newPassword: "BrandNew!234" } })).status, 400);
+  assert.equal(await who(mo.client), "mo2@example.com", "and leaves them signed in");
+
+  // A changed password does the same; the owner's own apps stay connected, and the email says so.
   const bo = await signup("bo@example.com");
+  const kept = (await bo.client.req("POST", "/integration-tokens", { json: { name: "Mine" } })).data.token;
   await bo.client.req("POST", "/auth/email/change", { json: { newEmail: "thief3@example.com", password: PASSWORD } });
   assert.equal((await bo.client.req("POST", "/auth/password/change", { json: { currentPassword: PASSWORD, newPassword: "BrandNew!234" } })).status, 200);
   assert.equal((await new Client().req("POST", "/auth/email/verify", { json: { token: linkIn("thief3@example.com", "verify") } })).status, 400);
+  assert.equal((await usesToken(kept)).status, 200);
+  assert.match(sentMail().filter((m) => m.To === "bo@example.com").at(-1).TextBody, /Apps still connected to your account: 1\./);
 
   // A session link's session (a Foundry server's, say) can't make itself others.
   const link = (await new Client().req("POST", "/auth/link/start", { json: {} })).data;
@@ -138,6 +159,62 @@ async function campaigns() {
   const copy = (await mallory.req("POST", "/campaigns", { json: { name: "Forged", state: { transcribinator: { campaignId: "7", name: "x", by: holder.id } } } })).data.campaign;
   assert.equal(copy.state.transcribinator, undefined);
   assert.doesNotMatch(JSON.stringify((await mallory.req("GET", `/campaigns/${copy.id}/recaps`)).data), /PRIVATE/);
+  // One that came linked before that was so reads nothing either: the key's owner isn't a GM there.
+  const inDb = (id, change) => {
+    const state = JSON.parse(sql("SELECT state FROM campaigns WHERE id = ?", id)[0].state);
+    change(state);
+    sql("UPDATE campaigns SET state = ? WHERE id = ?", JSON.stringify(state), id);
+  };
+  inDb(copy.id, (s) => (s.transcribinator = { campaignId: "7", name: "x", by: holder.id }));
+  assert.deepEqual((await mallory.req("GET", `/campaigns/${copy.id}/recaps`)).data.status, "relink");
+
+  // Nor does handing them the campaign open what they have in it: neither what the old owner put in, nor what somebody since
+  // gone did, nor (as campaigns were before it was kept) what nobody is down for.
+  const town = (await holder.req("POST", "/npc-lists", { json: { name: "Holder's town" } })).data.list.id;
+  assert.equal((await holder.req("PUT", `/npc-lists/${town}/module`, { json: { sections: [], place: { kind: "town" }, lore } })).status, 200);
+  const both = { modules: [{ listId: list }], places: [{ listId: town, added: true }] };
+  for (const how of ["the owner's", "somebody's since gone", "nobody's"]) {
+    resetRateLimits();
+    const c = (await mallory.req("POST", "/campaigns", { json: { name: how, ...(how === "somebody's since gone" ? {} : { state: both }) } })).data.campaign.id;
+    const path = `/campaigns/${c}`;
+    const code = (await mallory.req("POST", `${path}/invite`)).data.code;
+    const cogm = async (u) => {
+      await u.req("POST", "/campaigns/join", { json: { code } });
+      assert.equal((await mallory.req("PUT", `${path}/members/${u.id}`, { json: { role: "gm" } })).status, 200);
+    };
+    if (how === "somebody's since gone") {
+      await cogm(alt);
+      assert.equal((await alt.req("PUT", path, { json: { state: { ...(await alt.req("GET", path)).data.campaign.state, ...both } } })).status, 200);
+      assert.equal((await mallory.req("DELETE", `${path}/members/${alt.id}`)).status, 200);
+    }
+    if (how === "nobody's") inDb(c, (s) => [...s.modules, ...s.places].forEach((e) => delete e.by));
+    await cogm(holder);
+    assert.equal((await mallory.req("POST", `${path}/transfer`, { json: { userId: holder.id } })).status, 200);
+    const now = (await mallory.req("GET", path)).data.campaign;
+    assert.equal(now.gm.userId, holder.id);
+    assert.doesNotMatch(JSON.stringify(now), /SECRET LORE/, how);
+    // A place nobody here can open isn't listed as added (there'd be nothing to remove). The holder adding it is another matter.
+    assert.deepEqual(now.state.places, [], how);
+    const theirs = (await holder.req("GET", path)).data.campaign;
+    await holder.req("PUT", path, { json: { state: { ...theirs.state, quests: [{ title: "Something else" }] } } });
+    assert.doesNotMatch(JSON.stringify((await mallory.req("GET", path)).data.campaign), /SECRET LORE/, `${how}: saving something else opens nothing`);
+    await holder.req("PUT", path, { json: { state: { ...theirs.state, places: both.places } } });
+    assert.match(JSON.stringify((await mallory.req("GET", path)).data.campaign.places), /SECRET LORE/, how);
+  }
+
+  // A co-GM's own place from before it was kept who added one: the owner can't open it, so it can be added again, by them.
+  const old = (await mallory.req("POST", "/campaigns", { json: { name: "Old" } })).data.campaign.id;
+  const code = (await mallory.req("POST", `/campaigns/${old}/invite`)).data.code;
+  await alt.req("POST", "/campaigns/join", { json: { code } });
+  await mallory.req("PUT", `/campaigns/${old}/members/${alt.id}`, { json: { role: "gm" } });
+  const own = (await alt.req("POST", "/npc-lists", { json: { name: "Alty's town" } })).data.list.id;
+  assert.equal((await alt.req("PUT", `/npc-lists/${own}/module`, { json: { sections: [], place: { kind: "town" } } })).status, 200);
+  inDb(old, (s) => (s.places = [{ listId: own, shown: true, added: true }]));
+  const was = (await alt.req("GET", `/campaigns/${old}`)).data.campaign;
+  assert.deepEqual([was.places, was.state.places], [[], [{ listId: own, shown: true, added: false }]]);
+  const again = (await alt.req("PUT", `/campaigns/${old}`, { json: { state: { ...was.state, places: [{ listId: own, shown: true, added: true }] } } })).data.campaign;
+  assert.deepEqual(again.places.map((p) => p.name), ["Alty's town"]);
+  assert.deepEqual((await mallory.req("GET", `/campaigns/${old}`)).data.campaign.places.map((p) => p.name), ["Alty's town"]);
 }
 
 async function content() {
@@ -150,6 +227,10 @@ async function content() {
   await owner.req("DELETE", `/npcs/${npc.id}`);
   assert.equal((await other.req("POST", "/npcs?visibility=public", { json: { ...npc, notes: "" } })).status, 201);
   assert.equal((await other.req("GET", `/homebrew/${encounter}`)).data.item.entry.groups[0].npc.record.notes, undefined);
+  // One built from someone else's public NPC keeps the notes that NPC shows anyway.
+  const theirs = (await other.req("POST", "/npcs?visibility=public", { json: { name: "P", tier: 1, type: "human", competencies: {}, attacks: [], armour: [], specials: [], tags: [], notes: "PUBLIC NOTES" } })).data.record;
+  const built = (await owner.req("POST", "/homebrew?visibility=public", { json: { kind: "encounter", entry: { name: "E2", groups: [{ npc: { id: theirs.id, record: theirs }, count: 1 }, { npc: { id: theirs.id, record: { ...theirs, notes: "MY OWN" } }, count: 1 }] } } })).data.item.id;
+  assert.deepEqual((await other.req("GET", `/homebrew/${built}`)).data.item.entry.groups.map((g) => g.npc.record.notes), ["PUBLIC NOTES", undefined]);
 
   // Thousands of made-up pictures in a module don't each search the database when it goes.
   const list = (await other.req("POST", "/npc-lists", { json: { name: "x" } })).data.list.id;

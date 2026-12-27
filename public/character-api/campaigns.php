@@ -494,12 +494,28 @@ function campaign_seat_of(array $state, string $userId): ?array {
 
 /**
  * Whose copy of a module or place a campaign shows: the GM's who brought it in (`by`), and no other's. A GM who has it isn't
- * asked before being made one, so their having it can't open it for whoever put its id here. Without a `by` (from before it
- * was kept, or they've left): the owner's.
+ * asked before being made one (or the owner), so their having it can't open it for whoever put its id here. Without a `by`
+ * (from before it was kept): the owner's, until they hand the campaign on (campaign_transfer). By someone who no longer GMs
+ * here: "", nobody's, which reads what anyone may.
  */
 function campaign_brought_by(array $entry, array $gmIds): string {
-  $by = (string)($entry["by"] ?? "");
-  return in_array($by, $gmIds, true) ? $by : (string)$gmIds[0];
+  if (!isset($entry["by"])) return (string)$gmIds[0];
+  return in_array($entry["by"], $gmIds, true) ? (string)$entry["by"] : "";
+}
+
+/**
+ * The state without the added places that can't be read any more (the GM who added one has left, or can't open it): they'd
+ * show nowhere, with nothing to remove, and adding one again wouldn't count as adding it.
+ */
+function campaign_without_lost_places(PDO $pdo, array $state, array $gmIds): array {
+  foreach ($state["places"] as $i => $p) {
+    if (!$p["added"] || module_for_user($pdo, (string)$p["listId"], ["id" => campaign_brought_by($p, $gmIds)]) !== null) continue;
+    unset($state["places"][$i]["by"]);
+    $state["places"][$i]["added"] = false;
+    if (!$p["shown"]) unset($state["places"][$i]);
+  }
+  $state["places"] = array_values($state["places"]);
+  return $state;
 }
 
 /** After a GM saves the campaign: what's new in it was brought in by them; the rest keeps who did (never what the request says). */
@@ -538,6 +554,7 @@ function campaign_public(PDO $pdo, array $row, string $role, array $user): array
   $gm = $role === "gm";
   $owner = (string)$row["owner_user_id"];
   $gmIds = campaign_gm_ids($pdo, $row);
+  $state = campaign_without_lost_places($pdo, $state, $gmIds);
   $mySeat = $gm ? null : campaign_seat_of($state, (string)$user["id"]);
   $characters = campaign_characters($pdo, array_merge(array_column($state["seats"], "characterId"), $state["pregens"]));
   $names = user_display_names($pdo, array_merge($gmIds, array_values(array_filter(array_column($state["seats"], "userId")))));
@@ -651,6 +668,14 @@ function campaign_has_room_to_own(PDO $pdo, string $userId): bool {
 
 /** Hands a campaign from its owner to one of its co-GMs; the old owner stays on as a co-GM when $keepOld. */
 function campaign_transfer(PDO $pdo, string $campaignId, string $from, string $to, bool $keepOld): void {
+  // What has no `by` was shown as the old owner has it, and still is: the new one's copy of it isn't theirs to open.
+  $bare = fn(array $state, string $key): array => array_keys(array_filter($state[$key], fn($e) => !isset($e["by"]) && ($key === "modules" || $e["added"])));
+  $row = campaign_row($pdo, $campaignId);
+  $state = $row ? campaign_state($row) : null;
+  if ($state && ($bare($state, "modules") || $bare($state, "places"))) campaign_update($pdo, $row, function (array $state) use ($bare, $from) {
+    foreach (["modules", "places"] as $key) foreach ($bare($state, $key) as $i) $state[$key][$i]["by"] = $from;
+    return $state;
+  });
   $pdo->beginTransaction();
   $pdo->prepare("UPDATE " . CAMPAIGNS_TABLE . " SET owner_user_id = :t, updated_at = :now WHERE id = :id AND owner_user_id = :o")->execute([":t" => $to, ":now" => gmdate("c"), ":id" => $campaignId, ":o" => $from]);
   $pdo->prepare("DELETE FROM " . CAMPAIGN_MEMBERS_TABLE . " WHERE campaign_id = :c AND user_id = :u")->execute([":c" => $campaignId, ":u" => $to]);
@@ -853,7 +878,7 @@ function handle_campaigns(PDO $pdo, array $tail): void {
       foreach (["seats", "shown", "party", "downtime"] as $own) $state[$own] = $current[$own];
       if (isset($current["transcribinator"])) $state["transcribinator"] = $current["transcribinator"];
       else unset($state["transcribinator"]);
-      $state = campaign_note_who($state, $current, $uid);
+      $state = campaign_note_who($state, campaign_without_lost_places($pdo, $current, $gmIds), $uid);
       // Pregens: the GMs' own characters, each added by the GM whose it is.
       $state["pregens"] = array_values(array_filter($state["pregens"], fn($id) => campaign_gm_owns_character($pdo, $id, in_array($id, $current["pregens"], true) ? $gmIds : [$uid])));
       if (!campaign_save_state($pdo, $row, $state, $fields)) respond(409, ["error" => "campaign_changed", "campaign" => campaign_public($pdo, campaign_row($pdo, $row["id"]), $role, $user)]);
@@ -1115,7 +1140,7 @@ function handle_campaigns(PDO $pdo, array $tail): void {
 
   if ($part === "journal") campaign_journal_route($pdo, $row, $tail, $method, $gm, $uid);
 
-  if ($part === "transcribinator" || $part === "recaps") campaign_transcribinator_route($pdo, $row, $tail, $method, $gm, $uid);
+  if ($part === "transcribinator" || $part === "recaps") campaign_transcribinator_route($pdo, $row, $tail, $method, $gm, $uid, $gmIds);
 
   respond_error(404, "not_found");
 }

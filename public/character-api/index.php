@@ -1453,12 +1453,22 @@ function revoke_all_user_sessions(PDO $pdo, string $userId): void {
 
 /**
  * What could still let someone into an account, or move it, after it's been taken back: emailed links not used yet (a new
- * address, a password reset) and approved session links nobody has picked up. Goes with every password change and reset.
+ * address, a password reset), approved session links nobody has picked up, and passes to a room's backups. Goes with every
+ * change of password or address; before ending sessions, so a link picked up meanwhile can't leave a new one.
  */
 function cancel_pending_access(PDO $pdo, string $userId): void {
   $pdo->prepare("UPDATE password_resets SET used_at = :now WHERE user_id = :u AND kind IN ('reset', 'email-change') AND used_at IS NULL")
     ->execute([":now" => gmdate("c"), ":u" => $userId]);
   $pdo->prepare("DELETE FROM " . SESSION_LINKS_TABLE . " WHERE approved_user_id = :u")->execute([":u" => $userId]);
+  $pdo->prepare("DELETE FROM obr_room_capabilities WHERE issued_by_user_id = :u")->execute([":u" => $userId]);
+}
+
+/** An account taken back by whoever holds its address (a password reset, signing in with Google): every way in made before it closes. */
+function close_every_way_in(PDO $pdo, string $userId): void {
+  cancel_pending_access($pdo, $userId);
+  $pdo->prepare("UPDATE " . INTEGRATION_TOKENS_TABLE . " SET revoked_at = :now WHERE user_id = :id AND revoked_at IS NULL")
+    ->execute([":now" => gmdate("c"), ":id" => $userId]);
+  revoke_all_user_sessions($pdo, $userId);
 }
 
 function find_user_by_email(PDO $pdo, string $email): ?array {
@@ -1854,10 +1864,7 @@ function disown_unverified_account(PDO $pdo, string $userId): void {
   if (column_exists($pdo, "users", "password")) {
     $pdo->prepare("UPDATE users SET password = NULL WHERE id = :id")->execute([":id" => $userId]);
   }
-  revoke_all_user_sessions($pdo, $userId);
-  cancel_pending_access($pdo, $userId);
-  $pdo->prepare("UPDATE " . INTEGRATION_TOKENS_TABLE . " SET revoked_at = :now WHERE user_id = :id AND revoked_at IS NULL")
-    ->execute([":now" => $now, ":id" => $userId]);
+  close_every_way_in($pdo, $userId);
 }
 
 function get_visibility_param(): ?string {
@@ -2044,8 +2051,7 @@ function handle_auth_routes(PDO $pdo, array $tail): void {
           ":updated" => gmdate("c"),
           ":id" => $reset["user_id"],
         ]);
-        revoke_all_user_sessions($pdo, $reset["user_id"]);
-        cancel_pending_access($pdo, (string)$reset["user_id"]);
+        close_every_way_in($pdo, (string)$reset["user_id"]);
         // The link reached the inbox, so the address is proven.
         mark_email_verified($pdo, (string)$reset["user_id"]);
         respond(200, ["ok" => true]);
