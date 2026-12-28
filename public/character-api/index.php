@@ -1041,6 +1041,7 @@ const CHARACTER_RECORD_MAX_BYTES = 262144;
 const OBR_ROOM_BACKUP_MAX_BYTES = 4194304;
 const OBR_ROOM_BACKUP_MAX_SHEETS = 300;
 const OBR_BACKUP_ROOMS_MAX_PER_USER = 200;
+const OBR_BACKUP_TOTAL_MAX_BYTES = 104857600; // all of an account's room backups together
 
 function record_size_walk($value, string $path, array &$errors): void {
   if (is_string($value)) {
@@ -2533,6 +2534,13 @@ function get_latest_obr_room_backup(PDO $pdo, string $roomId, ?string $ownerId):
   return query_obr_room_backups($pdo, $roomId, $ownerId, "id, room_id, source, entry_count, total_bytes, created_at, data", 1)[0] ?? null;
 }
 
+/** What a user's room backups will take up once one is saved for this room: every other room's, and the one of this room that stays with it. */
+function kept_obr_room_backup_bytes(PDO $pdo, string $userId, string $roomId): int {
+  $others = $pdo->prepare("SELECT COALESCE(SUM(total_bytes), 0) FROM obr_room_backups WHERE created_by_user_id = :user AND room_id <> :room");
+  $others->execute([":user" => $userId, ":room" => $roomId]);
+  return (int)$others->fetchColumn() + (int)(list_obr_room_backups($pdo, $roomId, $userId, 1)[0]["total_bytes"] ?? 0);
+}
+
 /** Keeps each user's newest $keep backups of the room. */
 function trim_obr_room_backups(PDO $pdo, string $roomId, string $ownerId, int $keep = 2): void {
   $rows = list_obr_room_backups($pdo, $roomId, $ownerId, 50);
@@ -2613,6 +2621,9 @@ function handle_obr_room_backups_route(PDO $pdo, array $tail, bool $hasValidApiK
     $serialized = json_encode($snapshot, JSON_UNESCAPED_SLASHES);
     $totalBytes = strlen($serialized);
     if ($totalBytes > OBR_ROOM_BACKUP_MAX_BYTES) respond_error(413, "backup_too_large", ["max" => OBR_ROOM_BACKUP_MAX_BYTES]);
+    if (kept_obr_room_backup_bytes($pdo, (string)$user["id"], $roomId) + $totalBytes > OBR_BACKUP_TOTAL_MAX_BYTES) {
+      respond_error(409, "backup_space_limit", ["message" => "Your account's space for room backups is full."]);
+    }
     $entryCount = count($snapshot["sheets"] ?? []);
     $id = uuid4();
     $createdAt = gmdate("c");

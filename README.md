@@ -285,6 +285,8 @@ OBR canonical instance endpoints (separate from Builder character records):
   - Removes canonical OBR instance sheet for the room+instance key.
   - Returns `{ ok: true }`.
   - Same auth requirement as `PUT`.
+- `GET|POST /character-api/obr-room-backups?roomId=:roomId`, `GET .../obr-room-backups/latest?roomId=:roomId`: a room's sheets, kept for the GM who saved them (room pass from `auth/obr-room-capability` in `X-WS-OBR-Room-Capability`).
+  - Kept: the 2 newest of a room. Limits: 4 MB and 300 sheets each (`413 backup_too_large`, `400 invalid_snapshot`), 200 rooms (`409 backup_room_limit`) and 100 MB altogether for an account (`409 backup_space_limit`). A refused one removes nothing; the extension keeps it in the browser.
 
 CORS for character-api:
 - Listed origins (below) get credentialed CORS (`Access-Control-Allow-Credentials: true`): the builder's cookie session works there.
