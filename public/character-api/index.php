@@ -214,8 +214,13 @@ function respond_error(int $code, string $error, array $details = []): void {
   respond($code, $body);
 }
 
+/** A path in the temp folder of this system user's own: something left there by another (a test server run by hand) can't be written to. */
+function temp_path(string $name): string {
+  return sys_get_temp_dir() . "/whisperspace_" . (function_exists("posix_geteuid") ? posix_geteuid() : "web") . "_{$name}";
+}
+
 function observability_file_path(): string {
-  return sys_get_temp_dir() . "/whisperspace_character_api_observability.json";
+  return temp_path("character_api_observability.json");
 }
 
 function observability_sample_gate(int $sampleRate): bool {
@@ -279,7 +284,7 @@ function client_network(): string {
 /** One request at a time for this $what and $id, until it ends; false: it couldn't be arranged. (A file, like the rate limits: the API runs on one server.) */
 function hold_until_done(string $what, string $id): bool {
   static $held = [];
-  $file = @fopen(sys_get_temp_dir() . "/whisperspace_{$what}_" . hash("sha256", $id), "c");
+  $file = @fopen(temp_path("{$what}_" . hash("sha256", $id)), "c");
   if (!$file || !flock($file, LOCK_EX)) return false;
   $held[] = $file;
   return true;
@@ -287,7 +292,7 @@ function hold_until_done(string $what, string $id): bool {
 
 /** $subject: what is counted (default the client's address), e.g. a hash of the email being logged in to. */
 function rate_limit(int $limit, int $windowSeconds, string $bucket = "", ?string $subject = null): void {
-  $dir = sys_get_temp_dir() . "/whisperspace_character_rate";
+  $dir = temp_path("character_rate");
   if (!is_dir($dir)) {
     @mkdir($dir, 0755, true);
   }
@@ -319,6 +324,8 @@ function rate_limit(int $limit, int $windowSeconds, string $bucket = "", ?string
     fflush($fh);
     flock($fh, LOCK_UN);
     fclose($fh);
+  } else {
+    error_log("character-api: can't count requests in {$dir}, so no limit applies");
   }
 
   $reset = (int)$data["windowStart"] + $windowSeconds;
