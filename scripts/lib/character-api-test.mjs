@@ -98,7 +98,7 @@ export function startCharacterApi(name, extraEnv = {}) {
 
   /** Clears the API's request counters (rate_limit keeps them under the server's TMPDIR), for long tests. */
   function resetRateLimits() {
-    rmSync(join(work, "whisperspace_character_rate"), { recursive: true, force: true });
+    rmSync(join(work, `whisperspace_${process.getuid()}_character_rate`), { recursive: true, force: true });
   }
 
   function makeAdmin(userId) {

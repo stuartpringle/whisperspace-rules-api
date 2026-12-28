@@ -4,7 +4,7 @@
 // admin delete-all needing CSRF, owlbear.rodeo not a trusted origin (no credentials), and pictures only from here.
 import assert from "node:assert/strict";
 import http from "node:http";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { startCharacterApi, ECOSYSTEM } from "./lib/character-api-test.mjs";
 
@@ -27,6 +27,14 @@ const now = new Date().toISOString();
 const character = (extra = {}) => ({ id: `c-${Math.random().toString(36).slice(2)}`, name: "Vey", attributes: { phys: 1, ref: 1, soc: 1, ment: 1 }, skills: {}, createdAt: now, updatedAt: now, version: 1, ...extra });
 
 async function run() {
+  // Requests are counted, also with a folder in the way that another system user left (this name was once shared).
+  const inTheWay = join(work, "whisperspace_character_rate");
+  rmSync(inTheWay, { recursive: true, force: true });
+  mkdirSync(inTheWay, { mode: 0o555 });
+  const left = async () => Number((await fetch(`${base}/health`)).headers.get("x-ratelimit-remaining"));
+  const atFirst = await left();
+  assert.equal(await left(), atFirst - 1, "each request counts towards the limit");
+
   const a = await signup("limits-a@example.com");
   const b = await signup("limits-b@example.com");
 
