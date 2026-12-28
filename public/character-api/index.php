@@ -276,6 +276,15 @@ function client_network(): string {
   return inet_ntop(substr($packed, 0, 8) . str_repeat("\0", 8)) . "/64";
 }
 
+/** One request at a time for this $what and $id, until it ends; false: it couldn't be arranged. (A file, like the rate limits: the API runs on one server.) */
+function hold_until_done(string $what, string $id): bool {
+  static $held = [];
+  $file = @fopen(sys_get_temp_dir() . "/whisperspace_{$what}_" . hash("sha256", $id), "c");
+  if (!$file || !flock($file, LOCK_EX)) return false;
+  $held[] = $file;
+  return true;
+}
+
 /** $subject: what is counted (default the client's address), e.g. a hash of the email being logged in to. */
 function rate_limit(int $limit, int $windowSeconds, string $bucket = "", ?string $subject = null): void {
   $dir = sys_get_temp_dir() . "/whisperspace_character_rate";
@@ -2606,11 +2615,6 @@ function handle_obr_room_backups_route(PDO $pdo, array $tail, bool $hasValidApiK
     $user = require_auth($pdo);
     if ($ownerId !== null && $ownerId !== (string)$user["id"]) respond_error(403, "forbidden");
     rate_limit(120, 3600, "obr-backup", (string)$user["id"]);
-    $rooms = $pdo->prepare("SELECT COUNT(DISTINCT room_id) FROM obr_room_backups WHERE created_by_user_id = :user AND room_id <> :room");
-    $rooms->execute([":user" => $user["id"], ":room" => $roomId]);
-    if ((int)$rooms->fetchColumn() >= OBR_BACKUP_ROOMS_MAX_PER_USER) {
-      respond_error(409, "backup_room_limit", ["message" => "You have backups of " . OBR_BACKUP_ROOMS_MAX_PER_USER . " rooms."]);
-    }
     $body = parse_body();
     $source = ($body["source"] ?? "manual") === "auto" ? "auto" : "manual";
     $snapshot = normalize_obr_room_backup_snapshot($body["snapshot"] ?? null);
@@ -2621,6 +2625,13 @@ function handle_obr_room_backups_route(PDO $pdo, array $tail, bool $hasValidApiK
     $serialized = json_encode($snapshot, JSON_UNESCAPED_SLASHES);
     $totalBytes = strlen($serialized);
     if ($totalBytes > OBR_ROOM_BACKUP_MAX_BYTES) respond_error(413, "backup_too_large", ["max" => OBR_ROOM_BACKUP_MAX_BYTES]);
+    // Two saves at once would each find room for itself.
+    if (!hold_until_done("room_backup", (string)$user["id"])) respond_error(503, "try_again", ["message" => "Couldn't save that just now: try again in a minute."]);
+    $rooms = $pdo->prepare("SELECT COUNT(DISTINCT room_id) FROM obr_room_backups WHERE created_by_user_id = :user AND room_id <> :room");
+    $rooms->execute([":user" => $user["id"], ":room" => $roomId]);
+    if ((int)$rooms->fetchColumn() >= OBR_BACKUP_ROOMS_MAX_PER_USER) {
+      respond_error(409, "backup_room_limit", ["message" => "You have backups of " . OBR_BACKUP_ROOMS_MAX_PER_USER . " rooms."]);
+    }
     if (kept_obr_room_backup_bytes($pdo, (string)$user["id"], $roomId) + $totalBytes > OBR_BACKUP_TOTAL_MAX_BYTES) {
       respond_error(409, "backup_space_limit", ["message" => "Your account's space for room backups is full."]);
     }

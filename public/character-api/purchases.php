@@ -274,12 +274,10 @@ function purchase_clean_price($raw): ?array {
 
 /**
  * One purchase at a time per person, held until this request ends: two at once would each see no form to close and leave two
- * that could both be paid. (A file, like the rate limits: the API runs on one server.)
+ * that could both be paid.
  */
 function purchase_hold(string $userId): void {
-  static $held = null;
-  $held = @fopen(sys_get_temp_dir() . "/whisperspace_purchase_" . hash("sha256", $userId), "c");
-  if (!$held || !flock($held, LOCK_EX)) respond_error(503, "try_again", ["message" => "Couldn't start that just now. Nothing was charged: try again in a minute."]);
+  if (!hold_until_done("purchase", $userId)) respond_error(503, "try_again", ["message" => "Couldn't start that just now. Nothing was charged: try again in a minute."]);
 }
 
 /** Settle an earlier try at the same thing: paid after all, or closed so it can't be paid twice. The caller holds purchase_hold(). */

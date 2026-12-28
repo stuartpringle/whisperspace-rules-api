@@ -19,7 +19,9 @@ const cdn = http.createServer((req, res) => {
 await new Promise((r) => cdn.listen(0, "127.0.0.1", r));
 const cdnOrigin = `http://127.0.0.1:${cdn.address().port}`;
 
-const { base, Client, signup, makeAdmin, php, sql, work, finish } = startCharacterApi("limits", { WS_IMAGE_IMPORT_ORIGINS: cdnOrigin, WS_CHARACTER_API_KEY: "test-api-key" });
+const { base, Client, signup, makeAdmin, php, sql, work, finish } = startCharacterApi("limits", { WS_IMAGE_IMPORT_ORIGINS: cdnOrigin, WS_CHARACTER_API_KEY: "test-api-key",
+  // On MySQL (test-on-mysql.sh, as live), requests really at once.
+  ...(process.env.WS_TEST_DB_DRIVER === "mysql" ? { PHP_CLI_SERVER_WORKERS: "6" } : {}) });
 const guard = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
 const now = new Date().toISOString();
 const character = (extra = {}) => ({ id: `c-${Math.random().toString(36).slice(2)}`, name: "Vey", attributes: { phys: 1, ref: 1, soc: 1, ment: 1 }, skills: {}, createdAt: now, updatedAt: now, version: 1, ...extra });
@@ -90,6 +92,13 @@ async function run() {
   insertBackup("old-3", a.id, room, 100);
   assert.equal((await backup(a.client, capA, "two")).status, 200, "the copy it pushes out doesn't");
   assert.deepEqual(sql("SELECT id FROM obr_room_backups WHERE id='old-1'"), [], "pushed out");
+
+  // Saved for six rooms at the same moment, with space for one: one is kept.
+  sql("DELETE FROM obr_room_backups WHERE created_by_user_id=?", a.id);
+  insertBackup("full-2", a.id, "another-room", limit - 1500);
+  const rooms = await Promise.all([1, 2, 3, 4, 5, 6].map(async (n) => ({ id: `room-at-once-${n}`, pass: (await a.client.req("POST", "/auth/obr-room-capability", { json: { roomId: `room-at-once-${n}` } })).data.capability })));
+  const atOnce = await Promise.all(rooms.map((r) => a.client.req("POST", `/obr-room-backups?roomId=${r.id}`, { json: { snapshot: snapshot("x".repeat(1000)) }, headers: { "X-WS-OBR-Room-Capability": r.pass } })));
+  assert.deepEqual(atOnce.map((r) => r.status).sort(), [200, 409, 409, 409, 409, 409], "together they can't pass the limit");
 
   // The retired per-room sheet store: not with a capability.
   assert.equal((await b.client.req("PUT", `/obr-instance/i1?roomId=${room}`, { json: { sheet: character() }, headers: { "X-WS-OBR-Room-Capability": capB } })).status, 403);
