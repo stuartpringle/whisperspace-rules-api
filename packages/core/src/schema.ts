@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 export const FeatSchema = z.object({
   name: z.string().default(""),
@@ -11,7 +11,7 @@ export type Feat = z.infer<typeof FeatSchema>;
 export const ArmourSchema = z.object({
   name: z.string().default(""),
   keywords: z.array(z.string()).default([]),
-  keywordParams: z.record(z.union([z.string(), z.number(), z.boolean()])).default({}),
+  keywordParams: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
   protection: z.number().int().nonnegative().default(0),
   durability: z
     .object({
@@ -34,7 +34,7 @@ export const WeaponSchema = z.object({
   useDC: z.number().int().default(8),
   damage: z.number().int().default(0),
   keywords: z.array(z.string()).default([]),
-  keywordParams: z.record(z.union([z.string(), z.number(), z.boolean()])).default({}),
+  keywordParams: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}),
   range: z.string().optional(),
   ammo: z.number().int().nonnegative().optional(),
   bulk: z.number().int().nonnegative().optional(),
