@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Limits and trust regression test: record size caps, Owlbear room backups kept per user, the
+// Limits and trust regression test: record size caps, Owlbear room backups kept per user (and
+// their total size), the
 // admin delete-all needing CSRF, owlbear.rodeo not a trusted origin (no credentials), and pictures only from here.
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -18,7 +19,9 @@ const cdn = http.createServer((req, res) => {
 await new Promise((r) => cdn.listen(0, "127.0.0.1", r));
 const cdnOrigin = `http://127.0.0.1:${cdn.address().port}`;
 
-const { base, Client, signup, makeAdmin, php, work, finish } = startCharacterApi("limits", { WS_IMAGE_IMPORT_ORIGINS: cdnOrigin, WS_CHARACTER_API_KEY: "test-api-key" });
+const { base, Client, signup, makeAdmin, php, sql, work, finish } = startCharacterApi("limits", { WS_IMAGE_IMPORT_ORIGINS: cdnOrigin, WS_CHARACTER_API_KEY: "test-api-key",
+  // On MySQL (test-on-mysql.sh, as live), requests really at once.
+  ...(process.env.WS_TEST_DB_DRIVER === "mysql" ? { PHP_CLI_SERVER_WORKERS: "6" } : {}) });
 const guard = JSON.parse(readFileSync(join(ECOSYSTEM, "sdk/fixtures/npc-record.station-guard.json"), "utf8"));
 const now = new Date().toISOString();
 const character = (extra = {}) => ({ id: `c-${Math.random().toString(36).slice(2)}`, name: "Vey", attributes: { phys: 1, ref: 1, soc: 1, ment: 1 }, skills: {}, createdAt: now, updatedAt: now, version: 1, ...extra });
@@ -67,6 +70,36 @@ async function run() {
   assert.equal((await backup(b.client, capA, "stolen cap")).status, 403, "someone else's capability can't write as them");
   const huge = { createdAt: Date.now(), source: "manual", sheets: Array(301).fill({ tokenId: "t", sheet: {} }) };
   assert.equal((await a.client.req("POST", `/obr-room-backups?roomId=${room}`, { json: { snapshot: huge }, headers: { "X-WS-OBR-Room-Capability": capA } })).status, 400, "too many sheets");
+  // All of an account's backups together: past 100 MB another is refused and nothing is lost. A room's
+  // own older copy doesn't count (saving replaces it), nor does anyone else's.
+  const backupsOf = (id) => sql("SELECT room_id, total_bytes FROM obr_room_backups WHERE created_by_user_id=? ORDER BY room_id", id);
+  const insertBackup = (id, user, inRoom, bytes) => sql("INSERT INTO obr_room_backups (id, room_id, created_by_user_id, source, data, entry_count, total_bytes, created_at) VALUES (?, ?, ?, 'manual', '{}', 0, ?, '2026-01-01T00:00:00+00:00')", id, inRoom, user, bytes);
+  const limit = 100 * 1024 * 1024;
+  insertBackup("full-1", a.id, "another-room", limit - 1000);
+  assert.equal((await backup(a.client, capA, "still fits")).status, 200, "under the limit");
+  const before = backupsOf(a.id);
+  assert.equal((await backup(a.client, capA, "x".repeat(900))).status, 409, "over the limit");
+  const refused = await backup(a.client, capA, "x".repeat(900));
+  assert.equal(refused.data.error, "backup_space_limit");
+  assert.match(refused.data.details.message, /space for room backups is full/);
+  assert.deepEqual(backupsOf(a.id), before, "a refused backup removes nothing");
+  assert.equal((await backup(b.client, capB, "x".repeat(900))).status, 200, "someone else's are their own");
+  sql("DELETE FROM obr_room_backups WHERE created_by_user_id=?", a.id);
+  insertBackup("old-1", a.id, room, limit);
+  insertBackup("old-2", a.id, "another-room", 5000);
+  sql("UPDATE obr_room_backups SET created_at='2025-01-01T00:00:00+00:00' WHERE id=?", "old-1");
+  assert.equal((await backup(a.client, capA, "one")).status, 409, "a room's newest copy counts: it stays beside the new one");
+  insertBackup("old-3", a.id, room, 100);
+  assert.equal((await backup(a.client, capA, "two")).status, 200, "the copy it pushes out doesn't");
+  assert.deepEqual(sql("SELECT id FROM obr_room_backups WHERE id='old-1'"), [], "pushed out");
+
+  // Saved for six rooms at the same moment, with space for one: one is kept.
+  sql("DELETE FROM obr_room_backups WHERE created_by_user_id=?", a.id);
+  insertBackup("full-2", a.id, "another-room", limit - 1500);
+  const rooms = await Promise.all([1, 2, 3, 4, 5, 6].map(async (n) => ({ id: `room-at-once-${n}`, pass: (await a.client.req("POST", "/auth/obr-room-capability", { json: { roomId: `room-at-once-${n}` } })).data.capability })));
+  const atOnce = await Promise.all(rooms.map((r) => a.client.req("POST", `/obr-room-backups?roomId=${r.id}`, { json: { snapshot: snapshot("x".repeat(1000)) }, headers: { "X-WS-OBR-Room-Capability": r.pass } })));
+  assert.deepEqual(atOnce.map((r) => r.status).sort(), [200, 409, 409, 409, 409, 409], "together they can't pass the limit");
+
   // The retired per-room sheet store: not with a capability.
   assert.equal((await b.client.req("PUT", `/obr-instance/i1?roomId=${room}`, { json: { sheet: character() }, headers: { "X-WS-OBR-Room-Capability": capB } })).status, 403);
 
