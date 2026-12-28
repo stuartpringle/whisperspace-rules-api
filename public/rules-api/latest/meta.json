@@ -1,6 +1,6 @@
 {
   "version": "0.2.0",
-  "generatedAt": "2026-12-25T02:51:25.966Z",
+  "generatedAt": "2026-12-28T06:34:56.954Z",
   "files": {
     "skills.json": {
       "sha256": "bfac1c04a8924cb564578fd830930191ffa9a4c674c19430f860a9e5dbf7c169",
@@ -59,7 +59,7 @@
       "bytes": 102
     },
     "core/index.js": {
-      "sha256": "80b980442e413a8876b9ec41daf1b4b00b7180fbb004b85af50a45a6f04a650a",
+      "sha256": "a315a74264b39057aac9f4c7c437b560029332923b58d486e4fc7d9f5c9ea57d",
       "bytes": 907
     },
     "core/roll.js": {
@@ -67,7 +67,7 @@
       "bytes": 122
     },
     "core/schema.js": {
-      "sha256": "661700a64fdb12b920b6a03264df9ca9ae67d0cca4d9beb8b84d47e61c09dcc5",
+      "sha256": "52ad8b840f1f09bf452501114a350d525cb947ebe8c243eaed9edb418b427253",
       "bytes": 142
     },
     "core/skills.js": {
